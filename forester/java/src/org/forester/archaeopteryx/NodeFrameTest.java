@@ -21,7 +21,6 @@
 package org.forester.archaeopteryx;
 
 import java.awt.GraphicsEnvironment;
-import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,6 +52,9 @@ public final class NodeFrameTest {
             final PhylogenyNode n = NodeDataDraftTest.richNode();
             final NodeFrame[] f = new NodeFrame[ 1 ];
             SwingUtilities.invokeAndWait( () -> f[ 0 ] = new NodeFrame( n, null, 0, NodeDataForm.Mode.EDIT ) );
+            // its size once it has settled, read off the event thread (TreeWindowsTest.settlesInsideUsableScreen: on an
+            // X server with no window manager a reading taken at once can be the stale, packed geometry)
+            check( ok, "fits the usable screen", TreeWindowsTest.settlesInsideUsableScreen( f[ 0 ] ) );
             SwingUtilities.invokeAndWait( () -> {
                 final NodeFrame fr = f[ 0 ];
                 check( ok, "edit title", "Edit Node: BRCA1 clade".equals( fr.getTitle() ) );
@@ -60,9 +62,6 @@ public final class NodeFrameTest {
                 check( ok, "write disabled while clean", !fr.writeButtonForTest().isEnabled() );
                 check( ok, "no document-modified mark", !fr.isDocumentModifiedMark() );
                 check( ok, "write is the default button", fr.getRootPane().getDefaultButton() == fr.writeButtonForTest() );
-                final Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-                check( ok, "fits the usable screen: " + fr.getBounds() + " vs " + usable,
-                       usable.contains( fr.getBounds() ) );
                 fr.getForm().setTextForTest( NodeDataDraft.NAME, "renamed" );
                 check( ok, "dirty title gets the dot", fr.getTitle().startsWith( "• " ) );
                 check( ok, "document-modified mark", fr.isDocumentModifiedMark() );

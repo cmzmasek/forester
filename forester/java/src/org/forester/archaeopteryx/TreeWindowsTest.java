@@ -66,21 +66,44 @@ public final class TreeWindowsTest {
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy, other }, new Configuration(), "fixture.xml" ) );
             final boolean[] ok = { true };
-            SwingUtilities.invokeAndWait( () -> {
-                try {
-                    menu( ok, mf[ 0 ] );
-                    propertiesFrame( ok, mf[ 0 ] );
-                    textFrame( ok, mf[ 0 ] );
-                    closedWithTab( ok, mf[ 0 ] );
+            final TreePropertiesFrame[] props = { null };
+            try {
+                SwingUtilities.invokeAndWait( () -> {
+                    try {
+                        menu( ok, mf[ 0 ] );
+                        mf[ 0 ].getMainPanel().getTabbedPane().setSelectedIndex( 0 ); // the fixture tree
+                        mf[ 0 ].showTreeProperties();
+                        props[ 0 ] = mf[ 0 ].getMainPanel().getCurrentTreePanel().treePropertiesFrameForTest();
+                    }
+                    catch ( final Throwable t ) {
+                        t.printStackTrace();
+                        ok[ 0 ] = false;
+                    }
+                } );
+                // the window's size once it has settled, read off the event thread (see settlesInsideUsableScreen);
+                // then it is closed, and propertiesFrame opens it afresh
+                check( ok, "Tree Properties opened", props[ 0 ] != null );
+                if ( props[ 0 ] != null ) {
+                    check( ok, "Tree Properties fits the usable screen", settlesInsideUsableScreen( props[ 0 ] ) );
                 }
-                catch ( final Throwable t ) {
-                    t.printStackTrace();
-                    ok[ 0 ] = false;
-                }
-                finally {
-                    mf[ 0 ].dispose();
-                }
-            } );
+                SwingUtilities.invokeAndWait( () -> {
+                    try {
+                        if ( props[ 0 ] != null ) {
+                            props[ 0 ].close();
+                        }
+                        propertiesFrame( ok, mf[ 0 ] );
+                        textFrame( ok, mf[ 0 ] );
+                        closedWithTab( ok, mf[ 0 ] );
+                    }
+                    catch ( final Throwable t ) {
+                        t.printStackTrace();
+                        ok[ 0 ] = false;
+                    }
+                } );
+            }
+            finally {
+                SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
+            }
             return ok[ 0 ];
         }
         catch ( final Throwable e ) {
@@ -132,8 +155,6 @@ public final class TreeWindowsTest {
         check( ok, "title: " + f.getTitle(), "Tree Properties: Fixture tree".equals( f.getTitle() ) );
         check( ok, "subtitle names the file and tips: " + f.getForm().headerSubtitleForTest(),
                f.getForm().headerSubtitleForTest().startsWith( tp.getTreeFile().getName() + " · 5 tips" ) );
-        final Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        check( ok, "fits the usable screen: " + f.getBounds(), usable.contains( f.getBounds() ) );
         check( ok, "time axis section (the panel provides it; the fixture has dates)",
                f.getForm().hasSectionForTest( TreeFacts.TIME_AXIS ) );
         // opening again: the same window
@@ -287,6 +308,35 @@ public final class TreeWindowsTest {
         check( ok, "node window closed with the tab", tp.openNodeFrameCountForTest() == 0 );
         check( ok, "properties window closed with the tab", ( pf != null ) && !pf.isDisplayable() );
         check( ok, "text window closed with the tab", ( tf != null ) && !tf.isDisplayable() );
+    }
+
+    /**
+     * Whether {@code w} lies inside the usable screen once its bounds have SETTLED -- two readings 50 ms apart agree --
+     * within 2 s; a window that settles outside fails, and says where it is. Call OFF the event thread. On an X server
+     * with no window manager the toolkit can report a window's earlier, PACKED geometry for a few milliseconds after
+     * the later resize that clamps it (caught on a bare Xvfb: the Tree Properties window at 0,0 441x1837 for 8 to
+     * 20 ms, then 262,0 576x972 -- 4 of 600 openings, the clamped size every time 1.5 s later), so a reading taken at
+     * once can be stale while the window itself is right. NodeFrameTest asks the same of the node window.
+     */
+    static boolean settlesInsideUsableScreen( final java.awt.Window w ) throws Exception {
+        final Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        final Rectangle[] b = { null };
+        Rectangle prev = null;
+        final long end = System.currentTimeMillis() + 2000;
+        while ( true ) {
+            SwingUtilities.invokeAndWait( () -> b[ 0 ] = w.getBounds() );
+            if ( b[ 0 ].equals( prev ) || ( System.currentTimeMillis() > end ) ) {
+                break;
+            }
+            prev = b[ 0 ];
+            Thread.sleep( 50 );
+        }
+        if ( !usable.contains( b[ 0 ] ) ) {
+            System.out.println( "  [TreeWindowsTest] " + w.getClass().getSimpleName() + " settled at " + b[ 0 ]
+                    + ", outside the usable screen " + usable );
+            return false;
+        }
+        return true;
     }
 
     private static void check( final boolean[] ok, final String what, final boolean condition ) {
