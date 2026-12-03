@@ -26,7 +26,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -85,11 +84,7 @@ final class ErrorLog {
     /** The log file: beside the persisted settings, so it moves with the {@code archaeopteryx.cache.dir} override
      *  (which is what keeps a test run out of the user's real directory). */
     static Path defaultFile() {
-        final String override = System.getProperty( GuiPreferences.DIR_PROPERTY );
-        final Path dir = ( ( override != null ) && !override.trim().isEmpty() )
-                ? Paths.get( override.trim() )
-                : Paths.get( System.getProperty( "user.home", "." ), GuiPreferences.DEFAULT_DIR );
-        return dir.resolve( FILE_NAME );
+        return GuiPreferences.stateDir().resolve( FILE_NAME );
     }
 
     /**

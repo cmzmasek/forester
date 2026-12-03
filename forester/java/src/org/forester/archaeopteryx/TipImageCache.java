@@ -323,11 +323,7 @@ final class TipImageCache {
     }
 
     private static File cacheDir() {
-        final String override = System.getProperty( "archaeopteryx.cache.dir" );
-        if ( ( override != null ) && !override.isEmpty() ) {
-            return new File( override );
-        }
-        return new File( System.getProperty( "user.home", "." ), ".archaeopteryx" );
+        return GuiPreferences.stateDir().toFile();
     }
 
     private static String md5Hex( final String s ) throws Exception {

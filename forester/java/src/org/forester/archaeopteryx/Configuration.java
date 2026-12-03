@@ -25,7 +25,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Hashtable;
 import java.util.Properties;
@@ -272,11 +271,8 @@ public final class Configuration {
      * over (the override is a switch for developers and tools; no user documentation names it).
      */
     private static Path uiFileUnderOverride() {
-        final String override = System.getProperty(GuiPreferences.DIR_PROPERTY);
-        if ((override == null) || override.trim().isEmpty()) {
-            return null;
-        }
-        return Paths.get(override.trim(), UI_FILE);
+        final Path dir = GuiPreferences.overrideDir();
+        return (dir == null) ? null : dir.resolve(UI_FILE);
     }
 
     boolean isValidatePhyloXmlAgainstSchema() {

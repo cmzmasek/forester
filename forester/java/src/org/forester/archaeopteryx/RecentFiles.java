@@ -24,7 +24,6 @@ import java.io.File;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -60,11 +59,7 @@ final class RecentFiles {
     }
 
     private static Path resolveDir() {
-        final String override = System.getProperty( GuiPreferences.DIR_PROPERTY );
-        if ( ( override != null ) && !override.trim().isEmpty() ) {
-            return Paths.get( override.trim() );
-        }
-        return Paths.get( System.getProperty( "user.home", "." ), GuiPreferences.DEFAULT_DIR );
+        return GuiPreferences.stateDir();
     }
 
     /**

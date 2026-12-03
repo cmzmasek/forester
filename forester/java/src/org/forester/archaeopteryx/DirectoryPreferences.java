@@ -25,7 +25,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Map;
 import java.util.Properties;
 
@@ -68,11 +67,7 @@ final class DirectoryPreferences {
     /** Same resolution as {@link GuiPreferences}, reusing its override property and default directory, so all of
      *  Archaeopteryx's state relocates together. */
     private static Path resolveDir() {
-        final String override = System.getProperty( GuiPreferences.DIR_PROPERTY );
-        if ( ( override != null ) && !override.trim().isEmpty() ) {
-            return Paths.get( override.trim() );
-        }
-        return Paths.get( System.getProperty( "user.home", "." ), GuiPreferences.DEFAULT_DIR );
+        return GuiPreferences.stateDir();
     }
 
     /** Overlays each persisted directory onto {@code dirs} (keyed by category). Paths are loaded WITHOUT touching

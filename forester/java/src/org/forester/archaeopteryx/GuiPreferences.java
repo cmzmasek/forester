@@ -306,11 +306,24 @@ final class GuiPreferences {
     }
 
     private static Path resolveDir() {
+        return stateDir();
+    }
+
+    /**
+     * The folder of Archaeopteryx's saved state -- display settings, recent files, directories, the theme while
+     * overridden, the error log, the tip-image cache: the {@value #DIR_PROPERTY} override when it is set (blank counts
+     * as not set), else {@code ~/.archaeopteryx}. Every one of them resolves its file through here, so all of it
+     * moves together. (The taxonomy cache, in another package, keeps its own copy of this rule.)
+     */
+    static Path stateDir() {
+        final Path override = overrideDir();
+        return ( override != null ) ? override : Paths.get( System.getProperty( "user.home", "." ), DEFAULT_DIR );
+    }
+
+    /** The {@value #DIR_PROPERTY} override's folder, or null when the override is not set (or blank). */
+    static Path overrideDir() {
         final String override = System.getProperty( DIR_PROPERTY );
-        if ( ( override != null ) && !override.trim().isEmpty() ) {
-            return Paths.get( override.trim() );
-        }
-        return Paths.get( System.getProperty( "user.home", "." ), DEFAULT_DIR );
+        return ( ( override != null ) && !override.trim().isEmpty() ) ? Paths.get( override.trim() ) : null;
     }
 
     /** Overlays the persisted settings onto {@code options}. Options whose key is not in the file (or whose stored

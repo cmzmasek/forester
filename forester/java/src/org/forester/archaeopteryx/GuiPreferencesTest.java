@@ -46,6 +46,49 @@ public final class GuiPreferencesTest {
     }
 
     public static boolean test() {
+        final boolean dirs = stateDirOk();
+        return roundTripsOk() & dirs;
+    }
+
+    /**
+     * {@link GuiPreferences#stateDir} and {@link GuiPreferences#overrideDir}, the ONE rule every piece of saved state
+     * finds its folder by (display settings, recent files, directories, the error log, the tip-image cache, the theme
+     * while overridden): the {@value GuiPreferences#DIR_PROPERTY} override, trimmed, when it is set; blank or absent
+     * counts as not set, and the folder is then {@code ~/.archaeopteryx}. The property is put back as it was.
+     */
+    private static boolean stateDirOk() {
+        final String prev = System.getProperty( GuiPreferences.DIR_PROPERTY );
+        final Path home = java.nio.file.Paths.get( System.getProperty( "user.home", "." ), GuiPreferences.DEFAULT_DIR );
+        try {
+            boolean ok = true;
+            System.setProperty( GuiPreferences.DIR_PROPERTY, "  /aptx/elsewhere  " );
+            final Path set = java.nio.file.Paths.get( "/aptx/elsewhere" );
+            if ( !set.equals( GuiPreferences.stateDir() ) || !set.equals( GuiPreferences.overrideDir() ) ) {
+                ok = fail( "an override (padded) must be the state folder, trimmed: " + GuiPreferences.stateDir() + " / "
+                        + GuiPreferences.overrideDir() );
+            }
+            System.setProperty( GuiPreferences.DIR_PROPERTY, "   " );
+            if ( !home.equals( GuiPreferences.stateDir() ) || ( GuiPreferences.overrideDir() != null ) ) {
+                ok = fail( "a blank override counts as none: " + GuiPreferences.stateDir() + " / "
+                        + GuiPreferences.overrideDir() );
+            }
+            System.clearProperty( GuiPreferences.DIR_PROPERTY );
+            if ( !home.equals( GuiPreferences.stateDir() ) || ( GuiPreferences.overrideDir() != null ) ) {
+                ok = fail( "without an override the state folder is ~/.archaeopteryx: " + GuiPreferences.stateDir() );
+            }
+            return ok;
+        }
+        finally {
+            if ( prev == null ) {
+                System.clearProperty( GuiPreferences.DIR_PROPERTY );
+            }
+            else {
+                System.setProperty( GuiPreferences.DIR_PROPERTY, prev );
+            }
+        }
+    }
+
+    private static boolean roundTripsOk() {
         Path dir = null;
         try {
             dir = Files.createTempDirectory( "aptx-guiprefs" );
