@@ -109,9 +109,10 @@ java -cp forester.jar org.forester.application.aptx_render \
 ```
 
 The output format comes from the file extension (`.pdf`, `.svg`, `.eps`, `.png`,
-`.jpg`, `.tiff`). The render starts from documented defaults plus the options you
-pass — never from settings saved by the Archaeopteryx GUI — so the same command
-yields the same figure on any machine. It does need a *display*, even though no
+`.jpg`, `.tiff`). The render starts from documented defaults, the figure saved with a
+phyloXML tree (`-nofigure` ignores it) and the options you pass — never from settings
+saved by the Archaeopteryx GUI — so the same command yields the same figure on any
+machine. It does need a *display*, even though no
 window is shown, because Archaeopteryx's display settings live in its control
 panel; on a headless server run it under `xvfb-run`. The full option list is in
 the [Archaeopteryx user manual](https://github.com/cmzmasek/archaeopteryx#rendering-figures-from-the-command-line),
