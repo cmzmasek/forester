@@ -42,7 +42,10 @@ import org.forester.phylogeny.data.Confidence;
  * bottom of the tree -- and decides the same numbers drawn and dropped wherever the view is;</li>
  * <li>the shortcut is taken: a zoomed-in paint draws a small part of the support values, not all;</li>
  * <li>the remembered support labels: a repaint builds none anew, and they follow what they are made from -- a support
- * value edited, the minimum confidence shown -- so the paint equals one that remembers nothing.</li>
+ * value edited, the minimum confidence shown -- so the paint equals one that remembers nothing;</li>
+ * <li>the overview's miniature tree drawn from its image equals the miniature drawn node by node (to one step of 255
+ * per channel, the rounding of blending through an image) -- zoomed in, after
+ * a scroll (which reuses the image), with search hits and without, with a collapsed clade, after an edit.</li>
  * </ul>
  * Headful; a green no-op when headless.
  */
@@ -76,6 +79,7 @@ public final class LargeTreePaintTest {
                     cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, true );
                     tp.getOptions().setShowOverview( false );
                     tp.setOvOn( false );
+                    tp.getOptions().setPulseFoundNodes( false ); // an animation: no two paints of it are alike
                     mf[ 0 ].showWhole();
                     int guard = 0;
                     while ( ( tp.getYdistance() < 8 ) && ( guard++ < 40 ) ) {
@@ -103,6 +107,9 @@ public final class LargeTreePaintTest {
                         ok[ 0 ] &= check( same( reference, culled ), "at " + at + " of the tree, the paint that culls "
                                 + "against the viewport must equal the one that culls nothing (" + differing( reference, culled )
                                 + " px differ)" );
+                        ok[ 0 ] &= check( ( tp.nodesSkippedUnseenForTest() * 2 ) > phy.getNodeCount(), "at " + at
+                                + ": a zoomed-in paint lays out, without drawing, the subtrees out of view -- most of the tree: "
+                                + tp.nodesSkippedUnseenForTest() + " of " + phy.getNodeCount() + " nodes" );
                         ok[ 0 ] &= check( ( drawn > 0 ) && ( ( drawn * 5 ) < all_drawn ), "at " + at + ": a zoomed-in paint "
                                 + "draws the support values in view, a small part of all: drew " + drawn + " of " + all_drawn );
                         if ( drawn0 < 0 ) {
@@ -153,6 +160,98 @@ public final class LargeTreePaintTest {
                             + "the picture" );
                     ok[ 0 ] &= check( same( fewer, fewer_fresh ), "after the minimum confidence shown changed the paint must "
                             + "equal one that remembers nothing (" + differing( fewer, fewer_fresh ) + " px differ)" );
+                    // (3) the overview (the miniature shown while zoomed in) drawn from its image
+                    tp.getOptions().setMinConfidenceFraction( 0.5 );
+                    tp.getOptions().setShowOverview( true );
+                    tp.setOvOn( true );
+                    scrollTo( mf[ 0 ], tp, 0.5 );
+                    paint( tp ); // the overview's box is placed by a paint
+                    ok[ 0 ] &= overviewMatches( tp, "zoomed in, mid-tree" );
+                    final int draws = tp.overviewImageDrawsForTest();
+                    ok[ 0 ] &= check( draws > 0, "precondition: zoomed in, the overview is shown and was drawn into its image" );
+                    paint( tp );
+                    scrollTo( mf[ 0 ], tp, 0.2 );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.overviewImageDrawsForTest() == draws, "a repaint and a scroll must reuse the "
+                            + "overview's image, drew it " + ( tp.overviewImageDrawsForTest() - draws ) + " more times" );
+                    ok[ 0 ] &= overviewMatches( tp, "after a scroll" );
+                    // search hits are marked in the overview
+                    final java.util.Set<Long> hits = new java.util.HashSet<>();
+                    for( final PhylogenyNode n : tp.getPhylogeny().getExternalNodes() ) {
+                        if ( ( n.getId() % 97 ) == 0 ) {
+                            hits.add( n.getId() );
+                        }
+                    }
+                    final BufferedImage no_hits = paint( tp );
+                    tp.setFoundNodes0( hits );
+                    final BufferedImage with_hits = paint( tp );
+                    ok[ 0 ] &= check( !same( no_hits, with_hits ), "precondition: search hits change the picture" );
+                    ok[ 0 ] &= overviewMatches( tp, "with search hits" );
+                    ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "with search hits and the overview" );
+                    // other hits, as many: only WHICH set it is tells them apart
+                    final java.util.Set<Long> others = new java.util.HashSet<>();
+                    for( final PhylogenyNode n : tp.getPhylogeny().getExternalNodes() ) {
+                        if ( ( others.size() < hits.size() ) && ( ( n.getId() % 97 ) != 0 ) && ( ( n.getId() % 7 ) == 3 ) ) {
+                            others.add( n.getId() );
+                        }
+                    }
+                    ok[ 0 ] &= check( others.size() == hits.size(), "precondition: a second hit set of the same size" );
+                    tp.setFoundNodes0( others );
+                    ok[ 0 ] &= overviewMatches( tp, "with other search hits, as many" );
+                    tp.setFoundNodes0( null );
+                    ok[ 0 ] &= overviewMatches( tp, "search hits cleared" );
+                    // a collapsed clade changes the miniature
+                    final PhylogenyNode clade = tp.getPhylogeny().getRoot().getChildNode( 0 ).getChildNode( 1 );
+                    tp.collapse( clade );
+                    paint( tp );
+                    ok[ 0 ] &= overviewMatches( tp, "with a collapsed clade" );
+                    ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "with a collapsed clade" );
+                    // ...and one opened again behind the panel's back (the flag alone, as shared code sets it)
+                    clade.setCollapse( false );
+                    ok[ 0 ] &= overviewMatches( tp, "with the clade opened again by its flag alone" );
+                    // an edit, and nothing else: a branch made five times longer (no re-fit, the layout is what it was)
+                    final PhylogenyNode long_one = tp.getPhylogeny().getRoot().getChildNode( 1 ).getChildNode( 0 );
+                    long_one.setDistanceToParent( long_one.getDistanceToParent() * 5 );
+                    tp.setEdited( true );
+                    ok[ 0 ] &= overviewMatches( tp, "after an edit" );
+                    ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "after an edit" );
+                    // auto-hidden labels (rows closer than the font is tall) and tip order reversed
+                    cp.zoomOutY( 0.6f ); // the factor multiplies the row distance
+                    cp.zoomOutY( 0.6f );
+                    mf[ 0 ]._window.validate();
+                    // a node out of view is still LAID OUT by a paint that does not draw it: after the zoom, the last
+                    // tip is where a full paint puts it
+                    scrollTo( mf[ 0 ], tp, 0.0 );
+                    final PhylogenyNode[] order = tp.paintOrderForTest();
+                    final PhylogenyNode last_tip = order[ order.length - 1 ];
+                    paint( tp );
+                    final float y_skipped = last_tip.getYcoord(), x_skipped = last_tip.getXcoord();
+                    tp.setNoViewCullForTest( true );
+                    paint( tp );
+                    tp.setNoViewCullForTest( false );
+                    ok[ 0 ] &= check( ( y_skipped == last_tip.getYcoord() ) && ( x_skipped == last_tip.getXcoord() ),
+                                      "a tip out of view must be laid out where a full paint lays it: " + x_skipped + ","
+                                              + y_skipped + " against " + last_tip.getXcoord() + "," + last_tip.getYcoord() );
+                    ok[ 0 ] &= check( tp.dynamicHidingFactorForTest() > 1, "precondition: zoomed out a little, labels are "
+                            + "auto-hidden (factor " + tp.dynamicHidingFactorForTest() + ")" );
+                    ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "with auto-hidden labels" );
+                    tp.getOptions().setReverseTipOrder( true );
+                    ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "with the tip order reversed" );
+                    tp.getOptions().setReverseTipOrder( false );
+                    // NOT skipped: branch-length numbers and support symbols claim space too, so with either shown the
+                    // whole tree is painted as before
+                    cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, true );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.nodesSkippedUnseenForTest() == 0, "with branch-length numbers shown nothing may be "
+                            + "skipped, skipped " + tp.nodesSkippedUnseenForTest() );
+                    cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, false );
+                    tp.getOptions().setSupportVisualization( Options.SUPPORT_VISUALIZATION.SIZE_SCALED );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.nodesSkippedUnseenForTest() == 0, "with support symbols shown nothing may be "
+                            + "skipped, skipped " + tp.nodesSkippedUnseenForTest() );
+                    tp.getOptions().setSupportVisualization( Options.SUPPORT_VISUALIZATION.NONE );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.nodesSkippedUnseenForTest() > 0, "...and skipped again without them" );
                 }
                 finally {
                     mf[ 0 ].dispose();
@@ -164,6 +263,58 @@ public final class LargeTreePaintTest {
             return check( false, "unexpected " + e );
         }
         return ok[ 0 ];
+    }
+
+    /** At five places down the tree, the paint that skips what is out of view equals the paint that skips nothing. */
+    private static boolean culledMatches( final MainFrame mf, final TreePanel tp, final String when ) {
+        boolean ok = true;
+        for( final double at : new double[] { 0.0, 0.13, 0.5, 0.77, 1.0 } ) {
+            scrollTo( mf, tp, at );
+            paint( tp ); // the overview's box follows the scroll
+            // the skipping paint FIRST: it must stand on its own, not on positions a full paint has just laid out
+            final BufferedImage culled = paint( tp );
+            final int culled_drawn = tp.numbersDrawnForTest(), culled_dropped = tp.numbersSuppressedForTest();
+            final int skipped = tp.nodesSkippedUnseenForTest();
+            tp.setNoViewCullForTest( true );
+            final BufferedImage reference = paint( tp );
+            final int drawn = tp.numbersDrawnForTest(), dropped = tp.numbersSuppressedForTest();
+            tp.setNoViewCullForTest( false );
+            ok &= check( same( reference, culled ), when + ", at " + at + ": the paint that skips what is out of view must "
+                    + "equal the one that skips nothing (" + differing( reference, culled ) + " px differ)" );
+            ok &= check( ( culled_drawn == drawn ) && ( culled_dropped == dropped ), when + ", at " + at
+                    + ": the same numbers drawn and dropped, " + drawn + "/" + dropped + " against " + culled_drawn + "/"
+                    + culled_dropped );
+            ok &= check( skipped > 0, when + ", at " + at + ": precondition: something was out of view" );
+        }
+        return ok;
+    }
+
+    /** The paint with the overview drawn from its image equals the paint with the overview drawn node by node. */
+    private static boolean overviewMatches( final TreePanel tp, final String when ) {
+        final BufferedImage from_image = paint( tp ); // FIRST: whatever image the panel holds, stale or not
+        final BufferedImage again = paint( tp );
+        tp.setNoOverviewImageForTest( true );
+        final BufferedImage reference = paint( tp );
+        tp.setNoOverviewImageForTest( false );
+        // to one step of 255 per channel: semi-transparent pixels blended through the image round differently from
+        // the same pixels blended one line at a time (57 px by 1 step under dense hit marks); a stale image is off by far more
+        final int d = largestDifference( reference, from_image );
+        return check( d <= 1, when + ": the overview from its image must equal the overview drawn node by node ("
+                + differing( reference, from_image ) + " px differ, largest channel difference " + d + ")" )
+                & check( same( from_image, again ), when + ": a repaint from the image must equal the first" );
+    }
+
+    private static int largestDifference( final BufferedImage a, final BufferedImage b ) {
+        int max = 0;
+        for( int x = 0; x < a.getWidth(); ++x ) {
+            for( int y = 0; y < a.getHeight(); ++y ) {
+                final int p = a.getRGB( x, y ), q = b.getRGB( x, y );
+                for( int sh = 0; sh <= 16; sh += 8 ) {
+                    max = Math.max( max, Math.abs( ( ( p >> sh ) & 0xFF ) - ( ( q >> sh ) & 0xFF ) ) );
+                }
+            }
+        }
+        return max;
     }
 
     /** A balanced tree of 2^depth tips, varied branch lengths, a support value with one decimal on every internal

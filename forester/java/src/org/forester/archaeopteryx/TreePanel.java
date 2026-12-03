@@ -31,6 +31,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
 import java.awt.Toolkit;
@@ -434,6 +435,26 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private int               _conf_memo_digits;
     private double            _conf_memo_min;
     private final java.util.HashMap<String, String> _conf_label_pool = new java.util.HashMap<>(); // few distinct texts
+    private int               _nodes_skipped_unseen;  // by the last rectangular paint: laid out, not drawn
+    /** How far (px) beyond its subtree's rows a node may draw: a label, a number, a node mark, a collapsed wedge. */
+    private static final int  UNSEEN_MARGIN           = 200;
+
+    /**
+     * Whether everything of {@code node} and its descendants lies above or below the viewport: its subtree takes the
+     * rows within {@code _y_distance * rowWeight} either side of the node (how paintNodeRectangular lays the children
+     * out), and nothing of a node is drawn farther than {@link #UNSEEN_MARGIN} from its rows.
+     */
+    private boolean nodeBandOutOfView(final PhylogenyNode node) {
+        final double half = (_y_distance * rowWeight(node)) + UNSEEN_MARGIN;
+        final double y = node.getYcoord();
+        return ((y + half) < _paint_visible.getMinY()) || ((y - half) > _paint_visible.getMaxY());
+    }
+
+    /** Test hook: how many nodes the last rectangular paint laid out without drawing (their subtrees out of view). */
+    final int nodesSkippedUnseenForTest() {
+        return _nodes_skipped_unseen;
+    }
+
     private int               _conf_strings_drawn;    // by the last rectangular paint
     private int               _conf_labels_built;     // by the last rectangular paint
     private boolean           _no_view_cull_for_test  = false;
@@ -867,6 +888,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _edited = edited;
         if (edited) {
             dropSupportLabelMemo(); // a support value may be what was edited
+            ++_tree_epoch;
         }
         markTreeWindowsStale(); // the Tree Properties / Tree as Text windows show the tree: let them re-read it
         // an EDIT makes it a different tree: re-derive the visualization candidates, KEEPING the chosen fields (an
@@ -4931,12 +4953,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                             final boolean dynamically_hide,
                                             final int dynamic_hiding_factor,
                                             final boolean to_graphics_file,
-                                            final boolean disallow_shortcutting) {
-        final boolean is_in_found_nodes = isInFoundNodes(node);
+                                            final boolean disallow_shortcutting,
+                                            final boolean out_of_view) {
+        // out_of_view: the node's whole subtree lies outside the viewport (see nodeBandOutOfView). Its children are
+        // still laid out, by this same arithmetic, and its support value still claims its space -- which numbers are
+        // drawn must not depend on where the view is -- but nothing is drawn or looked up for it.
         final boolean vertical = isVerticalOrientation();
         if (node.isCollapse()) {
             if ((!node.isRoot() && !node.getParent().isCollapse())) {
-                paintCollapsedClade(g, node, to_pdf, to_graphics_file);
+                if (!out_of_view) {
+                    paintCollapsedClade(g, node, to_pdf, to_graphics_file);
+                }
                 // A collapsed clade is still an internal node: show the support (and length) on its incoming branch.
                 if (vertical) {
                     paintBranchDataRightVertical(g, node, to_pdf, to_graphics_file);
@@ -4957,7 +4984,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             paintConfidenceValues(g, node, to_pdf, to_graphics_file);
         }
         // Draw a line to root:
-        if (node.isRoot() && _phylogeny.isRooted()) {
+        if (!out_of_view && node.isRoot() && _phylogeny.isRooted()) {
             paintRootBranch(g, node.getXcoord(), node.getYcoord(), node, to_pdf, to_graphics_file);
         }
         float new_x = 0;
@@ -5003,8 +5030,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
                 final float diff_y = node.getYcoord() - y2;
                 final float diff_x = node.getXcoord() - new_x;
-                if (disallow_shortcutting || (diff_y > min_dist) || (diff_y < -min_dist) || (diff_x > min_dist)
-                        || (diff_x < -min_dist)) {
+                if (!out_of_view && (disallow_shortcutting || (diff_y > min_dist) || (diff_y < -min_dist)
+                        || (diff_x > min_dist) || (diff_x < -min_dist))) {
                     paintBranchRectangular(g,
                             node.getXcoord(),
                             new_x,
@@ -5018,8 +5045,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 child_node.setYcoord(y2);
                 y2 += (float) (_y_distance * rowWeight(child_node));
             }
-            paintNodeBox(node.getXcoord(), node.getYcoord(), node, g, to_pdf, to_graphics_file);
+            if (!out_of_view) {
+                paintNodeBox(node.getXcoord(), node.getYcoord(), node, g, to_pdf, to_graphics_file);
+            }
         }
+        if (out_of_view) {
+            return;
+        }
+        final boolean is_in_found_nodes = isInFoundNodes(node);
         if (node.isExternal()) {
             paintPropertyDotRectangular(g, node, to_pdf, to_graphics_file); // every tip, hidden label or not
         }
@@ -5289,17 +5322,114 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     final private void paintPhylogenyLite(final Graphics2D g) {
         if (_nodes_in_preorder != null) {
-            _phylogeny.getRoot().setXSecondary((float) (getVisibleRect().x + getOvXPosition()
-                    + (MOVE / (getVisibleRect().width / getOvRectangle().getWidth()))));
-            _phylogeny.getRoot().setYSecondary((getVisibleRect().y + getOvYStart()));
-            final Stroke s = g.getStroke();
-            g.setStroke(STROKE_05);
-            for (final PhylogenyNode element : _nodes_in_preorder) {
-                paintNodeLite(g, element);
+            if (!paintOverviewTreeFromImage(g)) {
+                paintOverviewTree(g);
             }
-            g.setStroke(s);
             paintOvRectangle(g);
         }
+    }
+
+    /** The overview's miniature tree, drawn node by node -- a walk of the WHOLE tree. */
+    private void paintOverviewTree(final Graphics2D g) {
+        _phylogeny.getRoot().setXSecondary((float) (getVisibleRect().x + getOvXPosition()
+                + (MOVE / (getVisibleRect().width / getOvRectangle().getWidth()))));
+        _phylogeny.getRoot().setYSecondary((getVisibleRect().y + getOvYStart()));
+        final Stroke s = g.getStroke();
+        g.setStroke(STROKE_05);
+        for (final PhylogenyNode element : _nodes_in_preorder) {
+            paintNodeLite(g, element);
+        }
+        g.setStroke(s);
+    }
+
+    // The miniature tree as last drawn, and everything it was drawn from. The overview shows while the view is
+    // zoomed in, and redrawing it walked the whole tree in every paint (60-90 ms of a 250,000-tip paint, as much as
+    // the visible tree itself); it changes only when the tree, its layout, the search hits or the colours do.
+    // Blended through the image, a semi-transparent pixel can round one step of 255 away from the same pixel blended
+    // line by line (measured: 57 px under dense hit marks); nothing the eye can see.
+    private BufferedImage _ov_image       = null;
+    private Object[]      _ov_image_refs  = null;
+    private double[]      _ov_image_nums  = null;
+    private int           _tree_epoch     = 0;     // bumped by every edit (setEdited)
+    private boolean       _no_ov_image_for_test = false;
+    private int           _ov_image_draws = 0;
+    private static final int OV_IMAGE_PAD = 20;
+
+    /** Test hook: true draws the overview's tree node by node in every paint -- the reference the image must match.
+     *  The image is KEPT, so that switching back shows whether it had gone stale. */
+    final void setNoOverviewImageForTest(final boolean off) {
+        _no_ov_image_for_test = off;
+    }
+
+    /** Test hook: how often the overview's tree has been drawn into its image. */
+    final int overviewImageDrawsForTest() {
+        return _ov_image_draws;
+    }
+
+    /**
+     * Draws the overview's miniature tree from its image, drawing the image first when anything the miniature is made
+     * from has changed. False -- the caller then draws node by node -- when the image cannot stand in: a transform
+     * that is not a plain scale and shift, or no room.
+     */
+    private boolean paintOverviewTreeFromImage(final Graphics2D g) {
+        if (_no_ov_image_for_test) {
+            return false;
+        }
+        final AffineTransform at = g.getTransform();
+        if ((at.getShearX() != 0) || (at.getShearY() != 0) || (at.getScaleX() <= 0) || (at.getScaleX() != at.getScaleY())) {
+            return false;
+        }
+        final double scale = at.getScaleX();
+        final Rectangle vr = getVisibleRect();
+        final int w = (int) Math.ceil(getOvMaxWidth()) + (2 * OV_IMAGE_PAD);
+        final int h = (int) Math.ceil(getOvMaxHeight()) + (2 * OV_IMAGE_PAD);
+        final int pw = (int) Math.ceil(w * scale);
+        final int ph = (int) Math.ceil(h * scale);
+        if ((vr.width <= 0) || (vr.height <= 0) || (pw <= 0) || (ph <= 0) || (((long) pw * ph) > 16_000_000L)) {
+            return false;
+        }
+        final double root_dx = getOvXPosition() + (MOVE / (vr.width / getOvRectangle().getWidth()));
+        double collapsed = 0;
+        for (final Map.Entry<PhylogenyNode, Double> e : _collapsed_row_extra.entrySet()) {
+            collapsed += (System.identityHashCode(e.getKey()) * 31.0) + e.getValue();
+        }
+        final Set<Long> f0 = getFoundNodes0();
+        final Set<Long> f1 = getFoundNodes1();
+        final Object[] refs = { _nodes_in_preorder, _phylogeny, f0, f1,
+                g.getRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING),
+                g.getRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL), getPhylogenyGraphicsType() };
+        final double[] nums = { _tree_epoch, scale, vr.width, vr.height, getWidth(), getHeight(), getOvXPosition(),
+                getOvYPosition(), getOvYStart(), getOvMaxWidth(), getOvMaxHeight(), getOvXDistance(), getOvYDistance(),
+                getOvXcorrectionFactor(), root_dx, getControlPanel().isDrawPhylogram() ? 1 : 0,
+                isNonLinedUpCladogram() ? 1 : 0, breakLongBranchesActive() ? breakLongBranchCap() : -1,
+                getOptions().isReverseTipOrder() ? 1 : 0, (f0 == null) ? -1 : f0.size(), (f1 == null) ? -1 : f1.size(),
+                getTreeColorSet().getOvColor().getRGB(), getTreeColorSet().getFoundColor0().getRGB(),
+                getTreeColorSet().getFoundColor1().getRGB(), getTreeColorSet().getFoundColor0and1().getRGB(), collapsed };
+        boolean fresh = (_ov_image != null) && (_ov_image.getWidth() == pw) && (_ov_image.getHeight() == ph)
+                && java.util.Arrays.equals(nums, _ov_image_nums) && (refs.length == _ov_image_refs.length);
+        for (int i = 0; fresh && (i < refs.length); ++i) {
+            fresh = refs[i] == _ov_image_refs[i];
+        }
+        final int x0 = (vr.x + getOvXPosition()) - OV_IMAGE_PAD;
+        final int y0 = (vr.y + getOvYPosition()) - OV_IMAGE_PAD;
+        if (!fresh) {
+            final BufferedImage img = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_ARGB);
+            final Graphics2D ig = img.createGraphics();
+            try {
+                ig.setRenderingHints(g.getRenderingHints());
+                ig.scale(scale, scale);
+                ig.translate(-x0, -y0);
+                paintOverviewTree(ig);
+            } finally {
+                ig.dispose();
+            }
+            _ov_image = img;
+            _ov_image_refs = refs;
+            _ov_image_nums = nums;
+            ++_ov_image_draws;
+        }
+        g.drawImage(_ov_image, x0, y0, w, h, null);
+        return true;
     }
 
     /**
@@ -19175,16 +19305,32 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _paint_visible = (!to_graphics_file && !to_pdf && !_no_view_cull_for_test) ? logicalVisibleRect() : null;
             _conf_strings_drawn = 0;
             _conf_labels_built = 0;
+            // Subtrees outside the viewport are laid out but not drawn -- only where nothing else of an unseen node
+            // matters to what IS seen: the plain rectangular type, root at the left, and neither branch-length numbers
+            // nor support symbols shown (both claim space, as the support values do, and are left to the full loop).
+            final boolean skip_unseen = (_paint_visible != null) && !vertical
+                    && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
+                    && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
+                    && (getOptions().getSupportVisualization() == Options.SUPPORT_VISUALIZATION.NONE)
+                    && !_record_mark_depths;
+            final boolean hide = shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1);
+            _nodes_skipped_unseen = 0;
             try {
                 for (int i = 0; i < _nodes_in_preorder.length; ++i) {
                     _paint_index = i;
+                    final PhylogenyNode element = _nodes_in_preorder[i];
+                    final boolean out_of_view = skip_unseen && nodeBandOutOfView(element);
+                    if (out_of_view) {
+                        ++_nodes_skipped_unseen;
+                    }
                     paintNodeRectangular(g,
-                            _nodes_in_preorder[i],
+                            element,
                             to_pdf,
-                            shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1),
+                            hide,
                             dynamic_hiding_factor,
                             to_graphics_file,
-                            disallow_shortcutting);
+                            disallow_shortcutting,
+                            out_of_view);
                 }
             } finally {
                 _paint_index = -1;
