@@ -51,7 +51,8 @@ import org.forester.phylogeny.data.NodeVisualData.NodeShape;
  * <p>The {@code .archaeopteryx} directory and the {@value #DIR_PROPERTY} override are shared, on purpose, with
  * the taxonomy disk cache: one well-known Archaeopteryx state directory, and one override that relocates ALL of
  * that state together (which is exactly what the test harness wants -- see Test.main). A properties FILE (rather
- * than {@link java.util.prefs.Preferences}, which the theme setting in {@link Configuration} uses) is deliberate:
+ * than {@link java.util.prefs.Preferences}, which the theme setting in {@link Configuration} uses -- though the theme,
+ * too, moves to the override's folder while the override is set) is deliberate:
  * it keeps the growing set of display settings in one human-readable, test-isolatable place and is the backing
  * store the deferred "persist all GUI settings" goal is meant to extend.
  *

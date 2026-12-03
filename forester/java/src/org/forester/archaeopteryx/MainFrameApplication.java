@@ -202,7 +202,7 @@ public final class MainFrameApplication extends MainFrame {
         _embedded = embedded;
         if (embedded) {
             // the host owns the look and feel; the canvas takes the built-in light theme, not the one a standalone
-            // user saved (Configuration.getUi() would read it from java.util.prefs)
+            // user saved (Configuration.getUi() would read the saved one)
             _configuration.setUi(Configuration.UI.FLAT_LIGHT);
         } else {
             _window = new JFrame();

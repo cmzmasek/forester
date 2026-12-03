@@ -150,8 +150,16 @@ public final class Test {
         if (System.getProperty("archaeopteryx.cache.dir") == null) {
             try {
                 final java.nio.file.Path tmp = java.nio.file.Files.createTempDirectory("aptx-test-cache");
-                tmp.toFile().deleteOnExit();
                 System.setProperty("archaeopteryx.cache.dir", tmp.toString());
+                // deleteOnExit() removes only an EMPTY directory, and the tests leave files here (the saved theme at
+                // least): remove the contents, deepest first, then the folder, as the JVM ends
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                    try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(tmp)) {
+                        paths.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (final Exception e) {
+                        // best-effort: a leftover temp folder is harmless
+                    }
+                }));
             } catch (final Exception e) {
                 // best-effort: fall back to the real dir (tests still run, just not isolated)
             }

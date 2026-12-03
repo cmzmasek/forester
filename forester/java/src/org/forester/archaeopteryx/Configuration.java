@@ -21,8 +21,14 @@
 package org.forester.archaeopteryx;
 
 import java.awt.Color;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Hashtable;
+import java.util.Properties;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.prefs.Preferences;
@@ -47,8 +53,12 @@ public final class Configuration {
         FLAT_LIGHT, FLAT_DARK, UNKNOWN
     }
 
-    private static final String PREFS_NODE = "org/forester/archaeopteryx";
-    private static final String PREFS_KEY_UI = "ui";
+    static final String PREFS_NODE = "org/forester/archaeopteryx";
+    static final String PREFS_KEY_UI = "ui";
+    /** The {@link Preferences} node the theme lives in outside the override: {@link #PREFS_NODE}, or a test's own. */
+    private static volatile String _prefs_node = PREFS_NODE;
+    /** The theme's file in the {@value GuiPreferences#DIR_PROPERTY} folder, while that override is set. */
+    static final String UI_FILE = "theme.properties";
 
     // The node-menu entries and the "Display Data" options are the type-safe enums {@link NodeMenuEntry}
     // and {@link DisplayOption} (they replaced the old positional String[][] clickto_options /
@@ -178,8 +188,8 @@ public final class Configuration {
     /**
      * Returns the resolved look-and-feel selection. When no preference has been set yet
      * ({@code UNKNOWN}), the last theme the user chose at runtime (persisted via
-     * {@link java.util.prefs.Preferences}) is used; if none was ever saved, the modern
-     * FlatLaf light theme is the default.
+     * {@link java.util.prefs.Preferences}, or in the {@value GuiPreferences#DIR_PROPERTY} folder while that override
+     * is set) is used; if none was ever saved, the modern FlatLaf light theme is the default.
      */
     UI getUi() {
         if (_ui == UI.UNKNOWN) {
@@ -194,7 +204,7 @@ public final class Configuration {
 
     private static UI readUiPreference() {
         try {
-            final String saved = Preferences.userRoot().node(PREFS_NODE).get(PREFS_KEY_UI, null);
+            final String saved = savedUiName();
             if (saved != null) {
                 final UI ui = UI.valueOf(saved);
                 if (ui != UI.UNKNOWN) {
@@ -208,14 +218,65 @@ public final class Configuration {
     }
 
     /**
-     * Persists the user's runtime look-and-feel choice so it survives a restart.
+     * Persists the user's runtime look-and-feel choice so it survives a restart: in {@link Preferences}, or, while the
+     * {@value GuiPreferences#DIR_PROPERTY} override moves Archaeopteryx's saved state elsewhere, in a file there.
      */
     static void saveUiPreference(final UI ui) {
         try {
-            Preferences.userRoot().node(PREFS_NODE).put(PREFS_KEY_UI, ui.name());
+            final Path file = uiFileUnderOverride();
+            if (file == null) {
+                Preferences.userRoot().node(_prefs_node).put(PREFS_KEY_UI, ui.name());
+                return;
+            }
+            Files.createDirectories(file.getParent());
+            final Properties props = new Properties();
+            props.setProperty(PREFS_KEY_UI, ui.name());
+            try (OutputStream out = Files.newOutputStream(file)) {
+                props.store(out, "Archaeopteryx theme");
+            }
         } catch (final Exception e) {
             // failing to persist the preference is non-fatal
         }
+    }
+
+    /** Test hook: keeps the theme, outside the override, in the {@link Preferences} node {@code node} instead of
+     *  {@link #PREFS_NODE} (null: back to it), so that a test can stand in for the user's own store without it. */
+    static void usePreferencesNodeForTest(final String node) {
+        _prefs_node = (node == null) ? PREFS_NODE : node;
+    }
+
+    /** The saved theme's name, or null when none is saved. Read from {@link Preferences}, or, while the
+     *  {@value GuiPreferences#DIR_PROPERTY} override is set, from {@link #UI_FILE} in that folder. */
+    private static String savedUiName() throws Exception {
+        final Path file = uiFileUnderOverride();
+        if (file == null) {
+            return Preferences.userRoot().node(_prefs_node).get(PREFS_KEY_UI, null);
+        }
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        final Properties props = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            props.load(in);
+        }
+        return props.getProperty(PREFS_KEY_UI);
+    }
+
+    /**
+     * Where the theme lives while the {@value GuiPreferences#DIR_PROPERTY} override is set (null when it is not).
+     * That override moves ALL of Archaeopteryx's saved state together -- the display settings, recent files,
+     * directories and caches -- so that the test suite, the sabotage harness and aptx_render neither read nor change
+     * the user's; the theme, kept in {@link Preferences}, had escaped it, and the suite left every developer's saved
+     * theme at Light (five tests reset to defaults). It moves with the rest now. A GUI started with the override
+     * therefore keeps its theme in that folder too, and a theme saved earlier in {@link Preferences} is not carried
+     * over (the override is a switch for developers and tools; no user documentation names it).
+     */
+    private static Path uiFileUnderOverride() {
+        final String override = System.getProperty(GuiPreferences.DIR_PROPERTY);
+        if ((override == null) || override.trim().isEmpty()) {
+            return null;
+        }
+        return Paths.get(override.trim(), UI_FILE);
     }
 
     boolean isValidatePhyloXmlAgainstSchema() {

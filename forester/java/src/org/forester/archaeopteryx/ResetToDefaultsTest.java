@@ -378,9 +378,7 @@ public final class ResetToDefaultsTest {
 
     private static boolean guiResetOk() {
         final String prev_dir = System.getProperty( GuiPreferences.DIR_PROPERTY );
-        // the theme lives in java.util.prefs (NOT isolated by DIR_PROPERTY); setDarkMode below persists it, so
-        // snapshot and restore the developer's real theme choice
-        final Configuration.UI prev_ui = new Configuration().getUi();
+        // setDarkMode below saves the theme: like all saved state it goes to this test's own folder (DIR_PROPERTY)
         Path temp = null;
         try {
             temp = Files.createTempDirectory( "aptx-reset" );
@@ -639,7 +637,6 @@ public final class ResetToDefaultsTest {
             else {
                 System.setProperty( GuiPreferences.DIR_PROPERTY, prev_dir );
             }
-            Configuration.saveUiPreference( prev_ui ); // restore the developer's real theme
             deleteQuietly( temp );
         }
     }

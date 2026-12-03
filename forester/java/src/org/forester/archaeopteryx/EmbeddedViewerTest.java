@@ -60,8 +60,7 @@ public final class EmbeddedViewerTest {
             return true;
         }
         final String prev_dir = System.getProperty( GuiPreferences.DIR_PROPERTY );
-        // the theme is a java.util.prefs key, not redirected by DIR_PROPERTY: snapshot it, restore it
-        final Configuration.UI prev_ui = new Configuration().getUi();
+        // all saved state, the theme included, goes to a folder of this test's own while DIR_PROPERTY points there
         final LookAndFeel prev_laf = UIManager.getLookAndFeel();
         Path temp = null;
         try {
@@ -84,7 +83,6 @@ public final class EmbeddedViewerTest {
             else {
                 System.setProperty( GuiPreferences.DIR_PROPERTY, prev_dir );
             }
-            Configuration.saveUiPreference( prev_ui );
             try {
                 SwingUtilities.invokeAndWait( () -> {
                     try {

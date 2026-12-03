@@ -62,7 +62,7 @@ import com.formdev.flatlaf.FlatLaf;
  * <li>launch paints what the theme switch paints: each hovered title is pixel-identical after a round trip through
  * the other theme -- the re-install and re-skin of every window that {@link MainFrame#setDarkMode} (the control
  * panel's toggle) performs, the path that always worked; done here by those two steps rather than through
- * {@code setDarkMode}, which would also write the developer's REAL theme preference (java.util.prefs).</li>
+ * {@code setDarkMode}, which would also save the theme (the developer's own, when no settings override is set).</li>
  * </ol>
  * The installed look-and-feel is restored. Needs a display: a no-op when headless.
  */

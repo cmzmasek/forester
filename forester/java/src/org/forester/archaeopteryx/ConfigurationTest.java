@@ -20,6 +20,11 @@
 
 package org.forester.archaeopteryx;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.prefs.Preferences;
+
 import org.forester.io.parsers.nhx.NHXParser.TAXONOMY_EXTRACTION;
 
 /**
@@ -36,7 +41,97 @@ public final class ConfigurationTest {
     }
 
     public static boolean test() {
-        return testDefaults() && testOptionEnums();
+        return testDefaults() & testOptionEnums() & testThemeStores();
+    }
+
+    private static boolean fail( final String message ) {
+        System.out.println( "  [ConfigurationTest] " + message );
+        return false;
+    }
+
+    /**
+     * Where the saved theme lives. Outside the {@value GuiPreferences#DIR_PROPERTY} override: in {@link Preferences},
+     * read and written there. With the override set -- the test suite, the sabotage harness, aptx_render -- in a file
+     * in that folder, like every other piece of saved state, and the user's own store is neither read nor written
+     * (before, the suite left every developer's saved theme at Light). The user's store is stood in for by a scratch
+     * {@link Preferences} node ({@link Configuration#usePreferencesNodeForTest}), which holds a theme that is NOT the
+     * default whenever a read from it must show: the user's real theme is never touched, mutated code or not.
+     */
+    private static boolean testThemeStores() {
+        final String prev_override = System.getProperty( GuiPreferences.DIR_PROPERTY );
+        final String scratch = Configuration.PREFS_NODE + "-test-" + System.nanoTime();
+        final Preferences user = Preferences.userRoot().node( scratch );
+        Configuration.usePreferencesNodeForTest( scratch );
+        Path dir = null;
+        boolean ok = true;
+        try {
+            dir = Files.createTempDirectory( "aptx-theme-test" );
+            System.setProperty( GuiPreferences.DIR_PROPERTY, dir.toString() );
+            // (1) the override set, nothing saved in its folder, Dark in the user's store: the default, Light
+            user.put( Configuration.PREFS_KEY_UI, Configuration.UI.FLAT_DARK.name() );
+            if ( new Configuration().getUi() != Configuration.UI.FLAT_LIGHT ) {
+                ok = fail( "with the override set and nothing saved in its folder the theme must be the default, Light, "
+                        + "not the user's own Dark: got " + new Configuration().getUi() );
+            }
+            // (2) saving with the override set writes the folder and leaves the user's store alone
+            Configuration.saveUiPreference( Configuration.UI.FLAT_LIGHT );
+            if ( !Configuration.UI.FLAT_DARK.name().equals( user.get( Configuration.PREFS_KEY_UI, null ) ) ) {
+                ok = fail( "saving the theme with the override set changed the user's own: Dark -> "
+                        + user.get( Configuration.PREFS_KEY_UI, null ) );
+            }
+            if ( !Files.isRegularFile( dir.resolve( Configuration.UI_FILE ) ) ) {
+                ok = fail( "saving the theme with the override set must write " + Configuration.UI_FILE + " there" );
+            }
+            // (3) ...and reads it back from there: Dark saved in the folder, Light in the user's store
+            user.put( Configuration.PREFS_KEY_UI, Configuration.UI.FLAT_LIGHT.name() );
+            Configuration.saveUiPreference( Configuration.UI.FLAT_DARK );
+            if ( new Configuration().getUi() != Configuration.UI.FLAT_DARK ) {
+                ok = fail( "with the override set the theme must be read from its folder: saved Dark there, read "
+                        + new Configuration().getUi() );
+            }
+            // (4) without the override: the user's store, both ways
+            System.clearProperty( GuiPreferences.DIR_PROPERTY );
+            user.put( Configuration.PREFS_KEY_UI, Configuration.UI.FLAT_DARK.name() );
+            if ( new Configuration().getUi() != Configuration.UI.FLAT_DARK ) {
+                ok = fail( "without the override the theme must be read from Preferences: Dark there, read "
+                        + new Configuration().getUi() );
+            }
+            Configuration.saveUiPreference( Configuration.UI.FLAT_LIGHT );
+            if ( !Configuration.UI.FLAT_LIGHT.name().equals( user.get( Configuration.PREFS_KEY_UI, null ) ) ) {
+                ok = fail( "without the override saving the theme must write Preferences: Light saved, there "
+                        + user.get( Configuration.PREFS_KEY_UI, null ) );
+            }
+            return ok;
+        }
+        catch ( final Exception e ) {
+            e.printStackTrace();
+            return fail( "unexpected " + e );
+        }
+        finally {
+            Configuration.usePreferencesNodeForTest( null );
+            if ( prev_override == null ) {
+                System.clearProperty( GuiPreferences.DIR_PROPERTY );
+            }
+            else {
+                System.setProperty( GuiPreferences.DIR_PROPERTY, prev_override );
+            }
+            try {
+                user.removeNode();
+                Preferences.userRoot().flush();
+            }
+            catch ( final Exception e ) {
+                System.out.println( "  [ConfigurationTest] could not remove the scratch node " + scratch + ": " + e );
+            }
+            if ( dir != null ) {
+                final File[] files = dir.toFile().listFiles();
+                if ( files != null ) {
+                    for( final File f : files ) {
+                        f.delete();
+                    }
+                }
+                dir.toFile().delete();
+            }
+        }
     }
 
     /**
