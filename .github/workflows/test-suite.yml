@@ -1,0 +1,114 @@
+# Runs the full forester / Archaeopteryx test suite on Linux and Windows on every push to master.
+#
+# The suite is developed on macOS; these runs catch what only another system shows (fonts, line
+# endings, window managers, screen sizes). Linux runs twice: under a bare Xvfb (no window manager,
+# as in a Docker container) and under Xvfb with a window manager (openbox). Windows runs at
+# 1920x1080: the runner's own screen is 1024x768, where the checks that need a larger window
+# report NOT CHECKED instead of running.
+#
+# The suite always exits 0; the job reads its "Failed     tests:" line instead (proven to go red
+# on the failures it was set up to find, 2026-12-02). Each job keeps its log as a run artifact and
+# writes the failing lines to its summary. Also runnable by hand from the Actions tab.
+name: test-suite
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: suite (${{ matrix.kind }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  kind: linux-xvfb }      # bare Xvfb 1920x1080, no window manager
+          - { os: ubuntu-latest,  kind: linux-xvfb-wm }   # Xvfb 1920x1080 + openbox
+          - { os: windows-latest, kind: windows-1080 }    # set to 1920x1080
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Ant and Xvfb (Linux)
+        if: startsWith(matrix.kind, 'linux')
+        run: sudo apt-get update && sudo apt-get install -y ant xvfb openbox
+
+      - name: Screen 1920x1080 (Windows)
+        if: matrix.kind == 'windows-1080'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Build
+        shell: bash
+        working-directory: forester/java
+        run: ant all
+
+      - name: Run the environment probe and the suite
+        shell: bash
+        timeout-minutes: 60
+        run: |
+          # keep going after a crash so the exit status is logged; the Summarise step decides pass/fail
+          set +e
+          if [[ "${{ matrix.kind }}" == windows* ]]; then CP_SEP=';'; else CP_SEP=':'; fi
+          CP="forester/java/classes${CP_SEP}forester/java/resources/*"
+          RUN=()
+          case "${{ matrix.kind }}" in
+            linux-xvfb)
+              RUN=(xvfb-run -a -s "-screen 0 1920x1080x24")
+              ;;
+            linux-xvfb-wm)
+              Xvfb :99 -screen 0 1920x1080x24 &
+              export DISPLAY=:99
+              sleep 3
+              openbox &
+              sleep 3
+              ;;
+          esac
+          "${RUN[@]}" java .github/ci/EnvProbe.java 2>&1 | tee env.log
+          "${RUN[@]}" java -Dsun.java2d.uiScale=1 -cp "$CP" org.forester.test.Test 2>&1 | tee suite.log
+          echo "suite exit status: ${PIPESTATUS[0]}" | tee -a suite.log
+
+      - name: Summarise
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## ${{ matrix.kind }}"
+            echo '```'
+            cat env.log 2>/dev/null || echo "(no environment log)"
+            echo '```'
+            echo '```'
+            grep -E '^(Successful|Failed) +tests:|suite exit status' suite.log 2>/dev/null || echo "(no tally: the suite did not finish)"
+            echo '```'
+            echo "### Lines that report a failure"
+            echo '```'
+            grep -inE 'failed|FAIL|NOT CHECKED|exception|error' suite.log 2>/dev/null | head -400 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -qE '^Failed +tests: 0$' suite.log
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-${{ matrix.kind }}
+          path: |
+            env.log
+            suite.log
+          if-no-files-found: warn
