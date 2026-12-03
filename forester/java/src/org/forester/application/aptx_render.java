@@ -80,6 +80,7 @@ public final class aptx_render {
         allowed.add( "support" );
         allowed.add( "bl" );
         allowed.add( "color" );
+        allowed.add( "nofigure" );
         allowed.add( "help" );
         allowed.add( "h" );
         final String bad = cla.validateAllowedOptionsAsString( allowed );
@@ -144,6 +145,7 @@ public final class aptx_render {
             if ( cla.isOptionSet( "phylogram" ) ) {
                 spec.phylogram = Boolean.TRUE;
             }
+            spec.use_figure = !cla.isOptionSet( "nofigure" );
             spec.support = cla.isOptionSet( "support" );
             spec.branch_lengths = cla.isOptionSet( "bl" );
             if ( cla.isOptionSet( "color" ) ) {
@@ -163,8 +165,12 @@ public final class aptx_render {
                 ForesterUtil.printWarningMessage( PRG_NAME, in + " holds " + phys.length
                         + " trees; rendering the first" );
             }
+            final String figure = spec.use_figure ? FigureRenderer.figureSummary( phys[ 0 ] ) : null;
             final String report = FigureRenderer.render( phys[ 0 ], out, spec );
             System.out.println();
+            if ( figure != null ) {
+                System.out.println( "Saved figure: " + figure + " (a flag given wins; -nofigure ignores it)" );
+            }
             System.out.println( report );
             System.out.println();
         }
@@ -191,7 +197,8 @@ public final class aptx_render {
         System.out.println( "                     (default 180x130mm -- an ordinary journal figure)" );
         System.out.println( "  -dpi=<n>           dots per inch (default 300). With a mm or inch size this sets" );
         System.out.println( "                     the pixel count; with a pixel size it sets the physical size" );
-        System.out.println( "  -style=<s>         rectangular (default), circular or unrooted" );
+        System.out.println( "  -style=<s>         rectangular, circular or unrooted (default: the layout of the" );
+        System.out.println( "                     figure saved with the tree, else rectangular)" );
         System.out.println( "  -labels=<d>        in circular/unrooted: radial (default; along the spoke) or horizontal" );
         System.out.println( "  -phylogram         draw branch lengths to scale" );
         System.out.println( "  -cladogram         ignore branch lengths" );
@@ -199,6 +206,8 @@ public final class aptx_render {
         System.out.println( "  -support           show confidence/support values" );
         System.out.println( "  -bl                show branch-length values" );
         System.out.println( "  -color=<ref>       colour tips by a metadata field, e.g. data:host" );
+        System.out.println( "  -nofigure          ignore the figure saved with the tree (Color by, clade marks," );
+        System.out.println( "                     columns, layout, ...): documented defaults and these flags only" );
         System.out.println( "  -help              this message" );
         System.out.println();
         System.out.println( "Examples:" );

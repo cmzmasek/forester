@@ -1796,6 +1796,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("aptx_render and the saved figure (layout, flags win, -nofigure): ");
+        if (org.forester.archaeopteryx.AptxRenderFigureTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Command-line figure rendering (aptx_render): ");
         if (org.forester.archaeopteryx.AptxRenderTest.test()) {
             System.out.println("OK.");

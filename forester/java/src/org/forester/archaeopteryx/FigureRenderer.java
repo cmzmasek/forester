@@ -58,7 +58,15 @@ public final class FigureRenderer {
     /** What the figure should look like. Null means "leave at the default". */
     public static final class Spec {
 
-        public Style   style           = Style.RECTANGULAR;
+        /** null = the layout of the figure saved with the tree, else rectangular. A style given wins over it. */
+        public Style   style           = null;
+        /**
+         * Whether the figure saved with the tree (its {@code aptx:figure}) is applied, as the window applies it on
+         * opening: Color by, clade marks, annotation columns, label fields, display switches, the layout. Each flag
+         * given wins over it. false renders from the documented defaults and the flags only (aptx_render
+         * -nofigure), for a script whose figure must not change when the file is saved again from the window.
+         */
+        public boolean use_figure      = true;
         /** null = decide from the tree (a phylogram when it has branch lengths). */
         public Boolean phylogram       = null;
         public boolean support         = false;
@@ -206,6 +214,14 @@ public final class FigureRenderer {
         if ( ( phy == null ) || phy.isEmpty() ) {
             throw new IOException( "tree is empty" );
         }
+        final Phylogeny tree;
+        if ( !spec.use_figure && ( FigureSpec.readFrom( phy ) != null ) ) {
+            tree = phy.copy(); // without its figure; the caller's tree keeps it
+            FigureSpec.writeToTree( tree, null );
+        }
+        else {
+            tree = phy;
+        }
         final GraphicsExportType type = formatFor( output );
         if ( type == null ) {
             throw new IOException( "cannot tell the format from the file name \"" + output.getName()
@@ -230,14 +246,14 @@ public final class FigureRenderer {
         // the layout and the export from another thread lets a repaint re-run calcParametersForPainting in
         // between and quietly change the figure, which would defeat the determinism this class exists for.
         if ( javax.swing.SwingUtilities.isEventDispatchThread() ) {
-            return renderOnEdt( phy, output, type, size, spec );
+            return renderOnEdt( tree, output, type, size, spec );
         }
         final String[] out = new String[ 1 ];
         final IOException[] err = new IOException[ 1 ];
         try {
             javax.swing.SwingUtilities.invokeAndWait( () -> {
                 try {
-                    out[ 0 ] = renderOnEdt( phy, output, type, size, spec );
+                    out[ 0 ] = renderOnEdt( tree, output, type, size, spec );
                 }
                 catch ( final IOException e ) {
                     err[ 0 ] = e;
@@ -251,6 +267,26 @@ public final class FigureRenderer {
             throw err[ 0 ];
         }
         return out[ 0 ];
+    }
+
+    /**
+     * What the figure saved with {@code phy} sets, for aptx_render's report: null when it carries none (or one with
+     * nothing this version applies).
+     */
+    public static String figureSummary( final Phylogeny phy ) {
+        final FigureSpec f = FigureSpec.readFrom( phy );
+        if ( ( f == null ) || f.isEmpty() ) {
+            return null;
+        }
+        final String what = f.summary();
+        return what.isEmpty() ? null : what;
+    }
+
+    /** Test hook: called with the panel just before it is exported (the frame is disposed after). */
+    private static java.util.function.Consumer<TreePanel> _before_export_for_test = null;
+
+    static void inspectBeforeExportForTest( final java.util.function.Consumer<TreePanel> c ) {
+        _before_export_for_test = c;
     }
 
     private static String renderOnEdt( final Phylogeny phy,
@@ -287,6 +323,9 @@ public final class FigureRenderer {
             // circular figures then came out with a small ring and labels truncated to a few characters even
             // though the page had room for them.
             tp.setSize( w, h );
+            if ( _before_export_for_test != null ) {
+                _before_export_for_test.accept( tp );
+            }
             // PDF has its OWN exporter -- neither AptxUtil entry point handles it (the GUI routes it separately
             // too), and passing PDF to the raster path silently writes nothing at all.
             if ( type == GraphicsExportType.PDF ) {
@@ -316,16 +355,24 @@ public final class FigureRenderer {
 
     private static void applyStyle( final TreePanel tp, final ControlPanel cp, final Spec spec )
             throws IOException {
-        switch ( spec.style ) {
-            case CIRCULAR:
-                tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.CIRCULAR );
-                break;
-            case UNROOTED:
-                tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.UNROOTED );
-                break;
-            default:
-                tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
-                break;
+        if ( spec.style == null ) {
+            // the layout of the figure saved with the tree (applied when its tab opened), else the documented default
+            final FigureSpec f = FigureSpec.readFrom( tp.getPhylogeny() );
+            final Options.PHYLOGENY_GRAPHICS_TYPE g = ( f == null ) ? null : f.layout();
+            tp.setPhylogenyGraphicsType( ( g != null ) ? g : Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+        }
+        else {
+            switch ( spec.style ) {
+                case CIRCULAR:
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.CIRCULAR );
+                    break;
+                case UNROOTED:
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.UNROOTED );
+                    break;
+                default:
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+                    break;
+            }
         }
         if ( spec.label_direction != null ) {
             tp.getOptions().setNodeLabelDirection( spec.label_direction ); // the render's own Options, nobody's preference

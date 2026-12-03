@@ -228,6 +228,70 @@ final class FigureSpec {
         return _values.isEmpty();
     }
 
+    /** The layout this figure sets, or null when it names none this version knows (as {@link #applyTo}). */
+    Options.PHYLOGENY_GRAPHICS_TYPE layout() {
+        return enumOf( Options.PHYLOGENY_GRAPHICS_TYPE.class, get( K_GRAPHICS ) );
+    }
+
+    /**
+     * What this figure sets, in a few words -- for aptx_render's report, e.g. "layout unrooted, Color by vipr:Host,
+     * 1 clade level". Read as {@link #applyTo} reads it: a value this version does not know is left out.
+     */
+    String summary() {
+        final List<String> parts = new ArrayList<String>();
+        final Options.PHYLOGENY_GRAPHICS_TYPE g = layout();
+        if ( g != null ) {
+            parts.add( "layout " + words( g.name() ) );
+        }
+        final Options.TREE_ORIENTATION o = enumOf( Options.TREE_ORIENTATION.class, get( K_ORIENTATION ) );
+        if ( o != null ) {
+            parts.add( "orientation " + words( o.name() ) );
+        }
+        final Options.PHYLOGENY_DISPLAY_TYPE dt = enumOf( Options.PHYLOGENY_DISPLAY_TYPE.class, get( K_DISPLAY_TYPE ) );
+        if ( dt != null ) {
+            parts.add( words( dt.name() ) );
+        }
+        final Options.NODE_LABEL_DIRECTION ld = enumOf( Options.NODE_LABEL_DIRECTION.class, get( K_LABEL_DIR ) );
+        if ( ld != null ) {
+            parts.add( words( ld.name() ) + " labels" );
+        }
+        final String color_by = get( K_COLOR_BY );
+        if ( color_by != null ) {
+            parts.add( "Color by " + ( ( emptyToNull( color_by ) == null ) ? "off" : color_by ) );
+        }
+        if ( emptyToNull( get( K_SIZE_BY ) ) != null ) {
+            parts.add( "Size by " + get( K_SIZE_BY ) );
+        }
+        if ( emptyToNull( get( K_PIE_TRAIT ) ) != null ) {
+            parts.add( "pies of " + get( K_PIE_TRAIT ) );
+        }
+        final int levels = parseCladeLevels( get( K_CLADE_LEVELS ) ).size();
+        if ( ( levels > 0 ) && ( enumOf( TreePanel.CLADE_VIS.class, get( K_CLADE_MODE ) ) != null ) ) {
+            parts.add( levels + ( ( levels == 1 ) ? " clade level" : " clade levels" ) );
+        }
+        final int columns = parseColumns( get( K_COLUMNS ) ).size();
+        if ( columns > 0 ) {
+            parts.add( columns + ( ( columns == 1 ) ? " annotation column" : " annotation columns" ) );
+        }
+        if ( get( K_LABEL_PROPS ) != null ) {
+            parts.add( "label fields" );
+        }
+        int switches = 0;
+        for( final DisplayOption opt : DisplayOption.values() ) {
+            if ( shows( opt ) != null ) {
+                ++switches;
+            }
+        }
+        if ( switches > 0 ) {
+            parts.add( switches + ( ( switches == 1 ) ? " display switch" : " display switches" ) );
+        }
+        return String.join( ", ", parts );
+    }
+
+    private static String words( final String enum_name ) {
+        return enum_name.toLowerCase( java.util.Locale.ROOT ).replace( '_', ' ' );
+    }
+
     // --- serialization ----------------------------------------------------------------------------------------
 
     String toPropertyValue() {
