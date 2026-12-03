@@ -414,6 +414,40 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private boolean _hover_select_preview = false;
     private PhylogenyNode[] _nodes_in_preorder = null;
+    // ---- per-paint state of the rectangular node loop (paintPhylogenyImpl), and what it remembers between paints.
+    // Nothing here changes what is drawn; LargeTreePaintTest holds the paint to that.
+    /** The index in {@link #_nodes_in_preorder} of the node the loop is painting; -1 outside the loop. */
+    private int               _paint_index            = -1;
+    /** The viewport in logical coordinates, looked up ONCE per screen paint for the loop's culls (it was asked of
+     *  Swing per branch: 500,000 parent-chain walks a paint on a 250,000-tip tree); null in an export, where nothing
+     *  is culled, and when there is no viewport. Valid only while {@link #_paint_index} >= 0. */
+    private Rectangle2D.Double _paint_visible         = null;
+    /** Each node's support label as last built, and its width, by preorder index: building it (a sort, a number
+     *  format) and measuring it cost a third of a zoomed-in paint. Dropped whenever anything they are made from
+     *  changes: the tree or its data ({@link #setNodeInPreorderToNull}, every edit), the label options, the font. */
+    private String[]          _conf_label_memo        = null;
+    private float[]           _conf_width_memo        = null;
+    private Object            _conf_memo_nodes        = null;
+    private FontMetrics       _conf_memo_metrics      = null;
+    private boolean           _conf_memo_mad;
+    private boolean           _conf_memo_stddev;
+    private int               _conf_memo_digits;
+    private double            _conf_memo_min;
+    private final java.util.HashMap<String, String> _conf_label_pool = new java.util.HashMap<>(); // few distinct texts
+    private int               _conf_strings_drawn;    // by the last rectangular paint
+    private int               _conf_labels_built;     // by the last rectangular paint
+    private boolean           _no_view_cull_for_test  = false;
+
+    /** Test hook: support values the last rectangular paint drew / support labels it had to build anew. */
+    final int[] supportLabelWorkForTest() {
+        return new int[] { _conf_strings_drawn, _conf_labels_built };
+    }
+
+    /** Test hook: true makes the rectangular node loop of a screen paint cull nothing against the viewport -- the
+     *  reference a culled paint must match pixel for pixel. */
+    final void setNoViewCullForTest(final boolean off) {
+        _no_view_cull_for_test = off;
+    }
     private Options _options = null;
     private float _ov_max_height = 0;
     private float _ov_max_width = 0;
@@ -817,6 +851,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setEdited(edited, true);
     }
 
+    private void dropSupportLabelMemo() {
+        _conf_label_memo = null;
+        _conf_width_memo = null;
+        _conf_memo_nodes = null;
+        _conf_label_pool.clear();
+    }
+
     /**
      * {@code data_changed} false: the edit changed how the tree is SHOWN, which is saved with it -- a colour picked on
      * a legend, a column dragged -- not its nodes or their data, so nothing derived from the data is rebuilt (a picked
@@ -824,6 +865,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private void setEdited(final boolean edited, final boolean data_changed) {
         _edited = edited;
+        if (edited) {
+            dropSupportLabelMemo(); // a support value may be what was edited
+        }
         markTreeWindowsStale(); // the Tree Properties / Tree as Text windows show the tree: let them re-read it
         // an EDIT makes it a different tree: re-derive the visualization candidates, KEEPING the chosen fields (an
         // undo/redo restore does this itself, once the restored tree is installed)
@@ -2976,7 +3020,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final float x1a = x1;
             // the drawn coords (x1/y1/x2/y2) are LOGICAL (the canvas is rotated by R), so cull against the viewport
             // mapped back into logical space -- correct in a vertical orientation too (was skipped there before)
-            final Rectangle2D log_vis = (!to_graphics_file && !to_pdf) ? logicalVisibleRect() : null;
+            final Rectangle2D log_vis = (_paint_index >= 0) ? _paint_visible
+                    : ((!to_graphics_file && !to_pdf) ? logicalVisibleRect() : null);
             float y2_r = 0;
             if (node.isFirstChildNode() || node.isLastChildNode()
                     || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.EURO_STYLE)
@@ -3647,17 +3692,45 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                              final PhylogenyNode node,
                                              final boolean to_pdf,
                                              final boolean to_graphics_file) {
-        final List<Confidence> confidences = node.getBranchData().getConfidences();
-        Collections.sort(confidences);
         // "Min. confidence shown" is a fraction of the tree's detected support scale (computed once per paint in
         // _confidence_scale_max), so the same setting means the same thing on 0-1 posterior and 0-100 bootstrap.
         // Limitation: the scale is a single per-tree ceiling, so a node carrying confidences on TWO different
         // scales at once (e.g. a 0-1 posterior AND a 0-100 bootstrap) filters both against the one ceiling.
         final double min_confidence = getOptions().getMinConfidenceFraction() * _confidence_scale_max;
-        final StringBuilder sb = new StringBuilder(confidenceLabel(confidences, getOptions().isShowMadConfidence(),
-                min_confidence, getOptions().isShowConfidenceStddev(),
-                getOptions().getNumberOfDigitsAfterCommaForConfidenceValues()));
-        if (sb.length() > 0) {
+        final boolean show_mad = getOptions().isShowMadConfidence();
+        final boolean show_stddev = getOptions().isShowConfidenceStddev();
+        final int digits = getOptions().getNumberOfDigitsAfterCommaForConfidenceValues();
+        final FontMetrics small_metrics = getTreeFontSet().getFontMetricsSmall();
+        final int memo_i = _paint_index;
+        if ((memo_i >= 0) && ((_conf_memo_nodes != _nodes_in_preorder) || (_conf_memo_metrics != small_metrics)
+                || (_conf_memo_mad != show_mad) || (_conf_memo_stddev != show_stddev) || (_conf_memo_digits != digits)
+                || (_conf_memo_min != min_confidence))) {
+            // the first support label of this tree, or something the labels are made from has changed
+            _conf_label_pool.clear();
+            _conf_label_memo = new String[_nodes_in_preorder.length];
+            _conf_width_memo = new float[_nodes_in_preorder.length];
+            _conf_memo_nodes = _nodes_in_preorder;
+            _conf_memo_metrics = small_metrics;
+            _conf_memo_mad = show_mad;
+            _conf_memo_stddev = show_stddev;
+            _conf_memo_digits = digits;
+            _conf_memo_min = min_confidence;
+        }
+        String conf_label = (memo_i >= 0) ? _conf_label_memo[memo_i] : null;
+        float conf_label_w = (conf_label != null) ? _conf_width_memo[memo_i] : 0;
+        if (conf_label == null) {
+            final List<Confidence> confidences = node.getBranchData().getConfidences();
+            Collections.sort(confidences);
+            conf_label = confidenceLabel(confidences, show_mad, min_confidence, show_stddev, digits);
+            ++_conf_labels_built;
+            conf_label_w = conf_label.isEmpty() ? 0 : small_metrics.stringWidth(conf_label);
+            if (memo_i >= 0) {
+                final String pooled = _conf_label_pool.putIfAbsent(conf_label, conf_label);
+                _conf_label_memo[memo_i] = (pooled != null) ? pooled : conf_label;
+                _conf_width_memo[memo_i] = conf_label_w;
+            }
+        }
+        if (!conf_label.isEmpty()) {
             final float parent_x = node.getParent().getXcoord();
             float x = node.getXcoord();
             g.setFont(getTreeFontSet().getSmallFont());
@@ -3670,8 +3743,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // fade a non-hit's confidence value too (same dimNonMatch wash as the name/taxonomy labels)
             g.setColor(dimNonMatch(inkColor(to_pdf, to_graphics_file, getTreeColorSet().getConfidenceColor()),
                     isInFoundNodes(node), conf_bw));
-            final String conf_str = sb.toString();
-            final float conf_w = getTreeFontSet().getFontMetricsSmall().stringWidth(conf_str);
+            final String conf_str = conf_label;
+            final float conf_w = conf_label_w;
             final float conf_x = parent_x + ((x - parent_x - conf_w) / 2);
             final float conf_baseline = (node.getYcoord() + getTreeFontSet().getSmallMaxAscent()) - 1;
             // Centred on the branch, so on a short branch it reaches past BOTH ends -- harmless with nothing
@@ -3680,10 +3753,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // their boxes would otherwise share the single pixel at the line (conf top = Ycoord - 1, length
             // bottom = Ycoord) -- enough for a node's own two numbers to refuse each other on a short branch
             // although no ink overlaps.
-            if (!claimNumberSpace(node, conf_x, node.getYcoord(), conf_w,
-                    getTreeFontSet().getFontMetricsSmall().getHeight())) {
+            final int conf_h = small_metrics.getHeight();
+            if (!claimNumberSpace(node, conf_x, node.getYcoord(), conf_w, conf_h)) {
                 return;
             }
+            // claimed either way (which numbers are drawn must not depend on where the view is); drawn only when it
+            // can be seen -- a zoomed-in paint drew a quarter of a million of these off screen
+            if ((_paint_visible != null) && !_paint_visible.intersects(conf_x - 2, node.getYcoord() - conf_h,
+                    conf_w + 4, 3.0 * conf_h)) {
+                return;
+            }
+            ++_conf_strings_drawn;
             TreePanel.drawString(conf_str, conf_x, conf_baseline, g);
         }
     }
@@ -19092,14 +19172,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 // optional geologic grid lines ride R the same way (logical lines -> horizontal grid lines by depth)
                 paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
             }
-            for (final PhylogenyNode element : _nodes_in_preorder) {
-                paintNodeRectangular(g,
-                        element,
-                        to_pdf,
-                        shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1),
-                        dynamic_hiding_factor,
-                        to_graphics_file,
-                        disallow_shortcutting);
+            _paint_visible = (!to_graphics_file && !to_pdf && !_no_view_cull_for_test) ? logicalVisibleRect() : null;
+            _conf_strings_drawn = 0;
+            _conf_labels_built = 0;
+            try {
+                for (int i = 0; i < _nodes_in_preorder.length; ++i) {
+                    _paint_index = i;
+                    paintNodeRectangular(g,
+                            _nodes_in_preorder[i],
+                            to_pdf,
+                            shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1),
+                            dynamic_hiding_factor,
+                            to_graphics_file,
+                            disallow_shortcutting);
+                }
+            } finally {
+                _paint_index = -1;
+                _paint_visible = null;
             }
             if (!vertical) {
                 // These tree-riding overlays are DEFERRED in the vertical orientation (increment 1): they hardcode a
@@ -20601,6 +20690,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     final void setNodeInPreorderToNull() {
         _nodes_in_preorder = null;
+        dropSupportLabelMemo();
         // a tree-structure change (navigation, collapse, delete, ...) invalidates a branch-hover preview whose
         // node may now be detached/relaid-out; this is the shared chokepoint for those changes
         if (_hover_node != null) {

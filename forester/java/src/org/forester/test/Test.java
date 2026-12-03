@@ -803,6 +803,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Large-tree paint shortcuts (culled = unculled, remembered support labels): ");
+        if (org.forester.archaeopteryx.LargeTreePaintTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");
