@@ -95,6 +95,7 @@ public final class CrowdedBranchDataTest {
         final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
         final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
         final int[] depths = new int[ 2 ];
+        final PhylogenyNode[][] walked = { null };
         SwingUtilities.invokeAndWait( () -> {
             cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, true );
             cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
@@ -106,6 +107,7 @@ public final class CrowdedBranchDataTest {
             final int[] d = tp.markDepthsForTest();
             depths[ 0 ] = d[ 0 ];
             depths[ 1 ] = d[ 1 ];
+            walked[ 0 ] = tp.paintOrderForTest();
             tp.setRecordMarkDepthsForTest( false );
         } );
         if ( depths[ 0 ] == Integer.MAX_VALUE ) {
@@ -118,7 +120,7 @@ public final class CrowdedBranchDataTest {
         // rather than an iterator's. (archaeopteryx.js's suggestion, 2026-09-25 -- their equivalent is a direct
         // assertion on the emitted order rather than one read back off a drawing, which is the better home for it:
         // an order property should not have to be reached through a rendering.)
-        final PhylogenyNode[] order = tp.paintOrderForTest();
+        final PhylogenyNode[] order = walked[ 0 ];
         if ( ( order == null ) || ( order.length < 2 ) ) {
             fail( ok, "precondition: the paint must have walked a node order, got "
                     + ( ( order == null ) ? "null" : String.valueOf( order.length ) ) );
@@ -152,9 +154,13 @@ public final class CrowdedBranchDataTest {
                     + "between them" );
         }
         // recording must leave nothing behind once switched off, or every later paint pays for it
-        SwingUtilities.invokeAndWait( () -> paint( tp, 900, 600 ) );
-        if ( tp.markDepthsForTest()[ 0 ] != Integer.MAX_VALUE ) {
-            fail( ok, "with recording off the depths must stay unset, got " + tp.markDepthsForTest()[ 0 ] );
+        final int[] unrecorded = new int[ 1 ];
+        SwingUtilities.invokeAndWait( () -> {
+            paint( tp, 900, 600 );
+            unrecorded[ 0 ] = tp.markDepthsForTest()[ 0 ];
+        } );
+        if ( unrecorded[ 0 ] != Integer.MAX_VALUE ) {
+            fail( ok, "with recording off the depths must stay unset, got " + unrecorded[ 0 ] );
         }
         dispose( mf );
     }
@@ -166,6 +172,11 @@ public final class CrowdedBranchDataTest {
                 .createInstance( new Phylogeny[] { nest() }, new Configuration(), "crowded" ) );
         final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
         final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
+        // numbers drawn, numbers dropped, symbols drawn, symbols dropped -- read in the paint's OWN event-thread
+        // step, like every count below: each paint zeroes them first, and a real repaint of the shown panel
+        // follows the step within milliseconds (0.7-5 ms, measured), so a read from the test's thread can catch
+        // it mid-count (it read 0 on a Linux build machine)
+        final int[] first = new int[ 4 ];
         SwingUtilities.invokeAndWait( () -> {
             cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, true );
             cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
@@ -173,24 +184,27 @@ public final class CrowdedBranchDataTest {
             tp.getOptions().setShowOverview( false );
             tp.setOvOn( false );
             paint( tp, 900, 600 );
+            first[ 0 ] = tp.numbersDrawnForTest();
+            first[ 1 ] = tp.numbersSuppressedForTest();
+            first[ 2 ] = tp.symbolsDrawnForTest();
+            first[ 3 ] = tp.symbolsSuppressedForTest();
         } );
-        if ( ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) < 10 ) {
-            fail( ok, "precondition: the nest must offer plenty of numbers, got "
-                    + ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) );
+        if ( ( first[ 0 ] + first[ 1 ] ) < 10 ) {
+            fail( ok, "precondition: the nest must offer plenty of numbers, got " + ( first[ 0 ] + first[ 1 ] ) );
             dispose( mf );
             return;
         }
-        if ( tp.numbersSuppressedForTest() < 1 ) {
+        if ( first[ 1 ] < 1 ) {
             fail( ok, "a nest of near-zero branches must lose the numbers that would collide -- none were" );
         }
-        if ( tp.numbersDrawnForTest() < 1 ) {
+        if ( first[ 0 ] < 1 ) {
             fail( ok, "...but not ALL of them: the first claim on a free space must still be drawn" );
         }
-        if ( tp.symbolsSuppressedForTest() < 1 ) {
+        if ( first[ 3 ] < 1 ) {
             fail( ok, "the support symbols pile up in the same nest and must be thinned too" );
         }
-        final int tp_numbers = tp.numbersDrawnForTest();
-        final int tp_symbols = tp.symbolsDrawnForTest();
+        final int tp_numbers = first[ 0 ];
+        final int tp_symbols = first[ 2 ];
 
         // Repainting an unchanged view must give the SAME answer. This is what a per-paint reset buys: without
         // it the second paint meets a map still full of the first one's marks, drops everything, and the tree
@@ -228,6 +242,7 @@ public final class CrowdedBranchDataTest {
                 .createInstance( new Phylogeny[] { sparseWithAZero() }, new Configuration(), "sparse" ) );
         final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
         final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
+        final int[] numbers = new int[ 2 ]; // drawn, dropped: read in the paint's own step, see crowded()
         SwingUtilities.invokeAndWait( () -> {
             cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, true );
             cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, true );
@@ -235,16 +250,17 @@ public final class CrowdedBranchDataTest {
             tp.getOptions().setShowOverview( false );
             tp.setOvOn( false );
             paint( tp, 900, 600 );
+            numbers[ 0 ] = tp.numbersDrawnForTest();
+            numbers[ 1 ] = tp.numbersSuppressedForTest();
         } );
         // THE case a branch-length threshold got wrong: the branch is drawn 0 px, but nothing is near it, so the
         // number reads perfectly and hiding it would claim there is no value where there is one.
-        if ( tp.numbersSuppressedForTest() != 0 ) {
-            fail( ok, "in a sparse tree nothing collides, so nothing may be hidden -- "
-                    + tp.numbersSuppressedForTest() + " number(s) were, including on a zero-length branch" );
+        if ( numbers[ 1 ] != 0 ) {
+            fail( ok, "in a sparse tree nothing collides, so nothing may be hidden -- " + numbers[ 1 ]
+                    + " number(s) were, including on a zero-length branch" );
         }
-        if ( tp.numbersDrawnForTest() < 2 ) {
-            fail( ok, "precondition: the sparse tree must actually draw some numbers, got "
-                    + tp.numbersDrawnForTest() );
+        if ( numbers[ 0 ] < 2 ) {
+            fail( ok, "precondition: the sparse tree must actually draw some numbers, got " + numbers[ 0 ] );
         }
         dispose( mf );
     }

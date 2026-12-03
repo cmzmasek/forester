@@ -67,6 +67,11 @@ public final class LegendInteractionSurvivesPaintTest {
                     .createInstance( new Phylogeny[] { coloredTree() }, new Configuration(), "legendlive" ) );
             final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
             final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
+            // Every read of the legend sits in the event-thread step of the paint it reads: each paint rebuilds the
+            // legend's bounds, rows and controls, and a real repaint of the shown panel follows a step within
+            // milliseconds, so a read from the test's thread could catch one half-built.
+            final boolean[] drawn = { false };
+            final Rectangle[] more_at = { null };
             SwingUtilities.invokeAndWait( () -> {
                 tp.getOptions().setShowOverview( false );
                 tp.setOvOn( false );
@@ -76,84 +81,90 @@ public final class LegendInteractionSurvivesPaintTest {
                 // legend is drawn, so the damage was invisible.
                 tp.getOptions().setShowFps( true );
                 paint( tp );
+                final Rectangle box = tp.getPropertyLegendBounds();
+                if ( box == null ) {
+                    fail( ok, "precondition: the tree must draw a property-color legend" );
+                    return;
+                }
+                drawn[ 0 ] = true;
+                // (1) the legend box is ON SCREEN -- the bug left it at x ~99843 on a 1200 px panel
+                if ( ( box.x < 0 ) || ( box.y < 0 ) || ( box.x > W ) || ( box.y > H ) ) {
+                    fail( ok, "the legend's hit region must be on screen after a paint, got " + box );
+                }
+                // (2) ...and a click on it is actually recognised, which is what a drag and a recolour both start from
+                if ( !tp.isOnPropertyLegend( at( tp, box.x + ( box.width / 2 ), box.y + 3 ) ) ) {
+                    fail( ok, "a click on the drawn legend must hit it" );
+                }
+                if ( tp.isOnPropertyLegend( at( tp, box.x - 60, box.y + 3 ) ) ) {
+                    fail( ok, "a click well outside the legend must NOT hit it" );
+                }
+                // (3) the in-legend CONTROLS are on screen too: [by count]/[A-Z] and, when the legend is capped,
+                // "+N more". These are separate fields from the box, and the bug left them behind at the sentinel.
+                final Rectangle sort = tp.legendSortToggleBoundsForTest();
+                if ( sort == null ) {
+                    fail( ok, "a categorical legend must offer the [by count] / [A-Z] control" );
+                }
+                else if ( !box.contains( sort.x + 1, sort.y + 1 ) ) {
+                    fail( ok, "the sort control must sit INSIDE the legend box; box=" + box + " chip=" + sort );
+                }
+                final Rectangle more = tp.legendMoreBoundsForTest();
+                if ( more == null ) {
+                    fail( ok, "precondition: this fixture has more values than the cap, so '+N more' must be offered" );
+                }
+                else if ( !box.contains( more.x + 1, more.y + 1 ) ) {
+                    fail( ok, "the '+N more' control must sit INSIDE the legend box; box=" + box + " chip=" + more );
+                }
+                more_at[ 0 ] = more;
             } );
-            final Rectangle box = tp.getPropertyLegendBounds();
-            if ( box == null ) {
-                fail( ok, "precondition: the tree must draw a property-color legend" );
+            if ( !drawn[ 0 ] ) {
                 dispose( mf );
                 return ok[ 0 ];
             }
-            // (1) the legend box is ON SCREEN -- the bug left it at x ~99843 on a 1200 px panel
-            if ( ( box.x < 0 ) || ( box.y < 0 ) || ( box.x > W ) || ( box.y > H ) ) {
-                fail( ok, "the legend's hit region must be on screen after a paint, got " + box );
-            }
-            // (2) ...and a click on it is actually recognised, which is what a drag and a recolour both start from
-            if ( !tp.isOnPropertyLegend( at( tp, box.x + ( box.width / 2 ), box.y + 3 ) ) ) {
-                fail( ok, "a click on the drawn legend must hit it" );
-            }
-            if ( tp.isOnPropertyLegend( at( tp, box.x - 60, box.y + 3 ) ) ) {
-                fail( ok, "a click well outside the legend must NOT hit it" );
-            }
-            // (3) the in-legend CONTROLS are on screen too: [by count]/[A-Z] and, when the legend is capped,
-            // "+N more". These are separate fields from the box, and the bug left them behind at the sentinel.
-            final Rectangle sort = tp.legendSortToggleBoundsForTest();
-            if ( sort == null ) {
-                fail( ok, "a categorical legend must offer the [by count] / [A-Z] control" );
-            }
-            else if ( !box.contains( sort.x + 1, sort.y + 1 ) ) {
-                fail( ok, "the sort control must sit INSIDE the legend box; box=" + box + " chip=" + sort );
-            }
-            final Rectangle more = tp.legendMoreBoundsForTest();
-            if ( more == null ) {
-                fail( ok, "precondition: this fixture has more values than the cap, so '+N more' must be offered" );
-            }
-            else if ( !box.contains( more.x + 1, more.y + 1 ) ) {
-                fail( ok, "the '+N more' control must sit INSIDE the legend box; box=" + box + " chip=" + more );
-            }
-            // (4) the controls WORK: clicking them changes what the next paint draws
-            if ( more != null ) {
-                final int[] rows_before = { tp.legendRowCountForTest() };
-                SwingUtilities.invokeAndWait( () -> {
+            SwingUtilities.invokeAndWait( () -> {
+                // (4) the controls WORK: clicking them changes what the next paint draws
+                final Rectangle more = more_at[ 0 ];
+                if ( more != null ) {
+                    final int rows_before = tp.legendRowCountForTest();
                     tp.handleLegendClick( at( tp, more.x + ( more.width / 2 ), more.y + ( more.height / 2 ) ) );
                     paint( tp );
-                } );
-                if ( tp.legendRowCountForTest() <= rows_before[ 0 ] ) {
-                    fail( ok, "clicking '+N more' must show more rows, got " + rows_before[ 0 ] + " -> "
-                            + tp.legendRowCountForTest() );
-                }
-            }
-            // (5) a value ROW resolves to its value -- the click that opens the colour chooser for a swatch.
-            // The point is derived from the BOX, deliberately, not from the recorded row layout: computing it
-            // from _legend_rows_top/_legend_row_height would move the probe along with the very corruption this
-            // is meant to detect, and the check would pass however broken the layout was.
-            final Rectangle box_now = tp.getPropertyLegendBounds();
-            if ( box_now.height < 60 ) {
-                fail( ok, "precondition: the legend must be tall enough to have value rows, got " + box_now );
-            }
-            else {
-                boolean any_row_resolves = false;
-                for( int y = box_now.y + 20; y < ( box_now.y + box_now.height - 4 ); y += 4 ) {
-                    if ( tp.legendValueAtForTest( at( tp, box_now.x + 12, y ) ) != null ) {
-                        any_row_resolves = true;
-                        break;
+                    if ( tp.legendRowCountForTest() <= rows_before ) {
+                        fail( ok, "clicking '+N more' must show more rows, got " + rows_before + " -> "
+                                + tp.legendRowCountForTest() );
                     }
                 }
-                if ( !any_row_resolves ) {
-                    fail( ok, "no point inside the drawn legend resolves to a value -- the recolour gesture is "
-                            + "dead (row layout left at the measuring pass's coordinates?)" );
+                // (5) a value ROW resolves to its value -- the click that opens the colour chooser for a swatch.
+                // The point is derived from the BOX, deliberately, not from the recorded row layout: computing it
+                // from _legend_rows_top/_legend_row_height would move the probe along with the very corruption
+                // this is meant to detect, and the check would pass however broken the layout was.
+                final Rectangle box_now = tp.getPropertyLegendBounds();
+                if ( box_now.height < 60 ) {
+                    fail( ok, "precondition: the legend must be tall enough to have value rows, got " + box_now );
                 }
-            }
+                else {
+                    boolean any_row_resolves = false;
+                    for( int y = box_now.y + 20; y < ( box_now.y + box_now.height - 4 ); y += 4 ) {
+                        if ( tp.legendValueAtForTest( at( tp, box_now.x + 12, y ) ) != null ) {
+                            any_row_resolves = true;
+                            break;
+                        }
+                    }
+                    if ( !any_row_resolves ) {
+                        fail( ok, "no point inside the drawn legend resolves to a value -- the recolour gesture is "
+                                + "dead (row layout left at the measuring pass's coordinates?)" );
+                    }
+                }
+            } );
             // (6) and the legend still MOVES
-            final Rectangle before_drag = tp.getPropertyLegendBounds();
             SwingUtilities.invokeAndWait( () -> {
+                final Rectangle before_drag = tp.getPropertyLegendBounds();
                 tp.startLegendDrag( at( tp, before_drag.x + ( before_drag.width / 2 ), before_drag.y + 3 ) );
                 tp.dragLegend( at( tp, before_drag.x + ( before_drag.width / 2 ) + 90, before_drag.y + 70 ) );
                 paint( tp );
+                final Rectangle after = tp.getPropertyLegendBounds();
+                if ( ( after == null ) || after.getLocation().equals( before_drag.getLocation() ) ) {
+                    fail( ok, "the legend must move when dragged: " + before_drag + " -> " + after );
+                }
             } );
-            final Rectangle after = tp.getPropertyLegendBounds();
-            if ( ( after == null ) || after.getLocation().equals( before_drag.getLocation() ) ) {
-                fail( ok, "the legend must move when dragged: " + before_drag + " -> " + after );
-            }
             dispose( mf );
         }
         catch ( final Throwable e ) {

@@ -116,10 +116,14 @@ public final class SettingsDialogStackingTest {
         }
         final SettingsDialog settings = open.get( 0 );
         final boolean[] ok = { true };
+        // Settings opens centred on the main window, where a dialog centred on the MAIN window lies too: move it
+        // aside, so "over Settings" can only mean centred on Settings. A window manager places a window it has just
+        // mapped a moment later, and a move made before then is lost (openbox: Settings read at x=0 straight after
+        // the move), so Settings is moved once it has settled, and read once the move has.
+        settledBounds( settings );
+        SwingUtilities.invokeAndWait( () -> settings.setLocation( settings.getX() + 400, settings.getY() ) );
+        settledBounds( settings );
         SwingUtilities.invokeAndWait( () -> {
-            // Settings opens centred on the main window, where a dialog centred on the MAIN window lies too: move it
-            // aside, so "over Settings" can only mean centred on Settings
-            settings.setLocation( settings.getX() + 400, settings.getY() );
             final Rectangle s = settings.getBounds();
             final Rectangle m = mf._window.getBounds();
             ok[ 0 ] &= ck( Math.abs( s.getCenterX() - m.getCenterX() ) >= 300, "precondition: Settings sits aside the main "
@@ -138,14 +142,31 @@ public final class SettingsDialogStackingTest {
                 }
                 final Dialog[] seen = { null };
                 final Rectangle[] seen_bounds = { null };
+                final Rectangle[] first_bounds = { null };
+                final Rectangle[] settings_then = { null };
+                final Rectangle[] last_bounds = { null };
+                final int[] unmoved_ticks = { 0 };
                 final long start = System.currentTimeMillis();
                 final Timer watcher = new Timer( 100, null );
                 watcher.addActionListener( e -> {
                     for( final Window w : Window.getWindows() ) {
                         if ( ( w instanceof Dialog ) && ( w != settings ) && !before.containsKey( w ) && w.isShowing()
                                 && ( (Dialog) w ).isModal() ) {
+                            // A new window's place can be reported before it has settled: under openbox a dialog
+                            // that then passed was once read at (1,20) as it appeared. Its place counts once it has
+                            // held for three ticks (300 ms), or as it is when the 9 s run out.
+                            final Rectangle now = w.getBounds();
+                            if ( first_bounds[ 0 ] == null ) {
+                                first_bounds[ 0 ] = now;
+                                settings_then[ 0 ] = settings.getBounds();
+                            }
+                            unmoved_ticks[ 0 ] = now.equals( last_bounds[ 0 ] ) ? ( unmoved_ticks[ 0 ] + 1 ) : 0;
+                            last_bounds[ 0 ] = now;
+                            if ( ( unmoved_ticks[ 0 ] < 3 ) && ( ( System.currentTimeMillis() - start ) <= 9000 ) ) {
+                                return;
+                            }
                             seen[ 0 ] = (Dialog) w;
-                            seen_bounds[ 0 ] = w.getBounds();
+                            seen_bounds[ 0 ] = now;
                             watcher.stop();
                             w.dispose(); // closed unanswered: a cancel
                             return;
@@ -184,7 +205,8 @@ public final class SettingsDialogStackingTest {
                     ok[ 0 ] &= ck( ( Math.abs( db.getCenterX() - sb.getCenterX() ) <= 10 )
                             && ( Math.abs( db.getCenterY() - sb.getCenterY() ) <= 10 ), what
                                     + ": the dialog lies over Settings, centred on it: Settings " + sb + ", dialog at "
-                                    + db );
+                                    + db + " (first seen at " + first_bounds[ 0 ] + ", Settings then at "
+                                    + settings_then[ 0 ] + ")" );
                 }
             }
             // the ones that exist today: the tree font, the two time-axis calibrations, Reset to Defaults
@@ -242,6 +264,29 @@ public final class SettingsDialogStackingTest {
     }
 
     /** Picks "Settings" on the menu bar as a click does (its menu listener opens the dialog later on the EDT). */
+    /**
+     * Waits, off the event thread, until {@code w} has kept its bounds for 300 ms (at most 3 s), and returns them: a
+     * window manager can still be placing or decorating a window that has just appeared.
+     */
+    private static Rectangle settledBounds( final Window w ) throws Exception {
+        final Rectangle[] b = { null };
+        Rectangle last = null;
+        long unchanged_since = System.currentTimeMillis();
+        final long end = unchanged_since + 3000;
+        while ( System.currentTimeMillis() < end ) {
+            SwingUtilities.invokeAndWait( () -> b[ 0 ] = w.getBounds() );
+            if ( !b[ 0 ].equals( last ) ) {
+                last = b[ 0 ];
+                unchanged_since = System.currentTimeMillis();
+            }
+            else if ( ( System.currentTimeMillis() - unchanged_since ) >= 300 ) {
+                break;
+            }
+            Thread.sleep( 50 );
+        }
+        return b[ 0 ];
+    }
+
     private static void pickSettingsMenu( final MainFrame mf ) throws Exception {
         SwingUtilities.invokeAndWait( () -> {
             mf._settings_jmenu.setSelected( false );

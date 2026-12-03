@@ -233,6 +233,12 @@ public final class LayoutWidthBudgetTest {
         final int w = 1400, h = 900;
         final int usable = w - 40; // TreePanel.DEPTH_AXIS_FIXED_MARGIN (2 * MOVE), what the depth scale never gets
 
+        // Each layout's numbers are read in the event-thread step that laid it out: a real repaint of the shown
+        // panel follows a step within milliseconds and lays the tree out again, so a read from the test's thread
+        // could catch that pass half done.
+        final boolean[] tracks_on = { false };
+        final int[] granted = new int[ 3 ]; // the alignment's grant, the tree's, what the reserves actually take
+        final float[] depth_scale = new float[ 1 ];
         SwingUtilities.invokeAndWait( () -> {
             tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
             tp.setTreeOrientation( Options.TREE_ORIENTATION.ROOT_LEFT );
@@ -244,13 +250,18 @@ public final class LayoutWidthBudgetTest {
             cp.setCheckbox( DisplayOption.SHORTEN_LABELS, false );
             tp.setSize( w, h );
             tp.calcParametersForPainting( w, h );
+            tracks_on[ 0 ] = tp.isShowMsa() && tp.getControlPanel().isShowDomainArchitectures();
+            granted[ 0 ] = tp.grantedWidthForTest( Part.MSA );
+            granted[ 1 ] = tp.grantedTreeWidthForTest();
+            granted[ 2 ] = tp.actualSideWidthForTest();
+            depth_scale[ 0 ] = tp.getXcorrectionFactor();
         } );
         // (A) every track is really on -- otherwise the crowding this test is about never happened
-        if ( !tp.isShowMsa() || !tp.getControlPanel().isShowDomainArchitectures() ) {
+        if ( !tracks_on[ 0 ] ) {
             fail( "precondition: both the alignment and the domains must be on for this to test anything" );
             ok[ 0 ] = false;
         }
-        if ( tp.grantedWidthForTest( Part.MSA ) <= 0 ) {
+        if ( granted[ 0 ] <= 0 ) {
             fail( "precondition: the alignment must be asking for width" );
             ok[ 0 ] = false;
         }
@@ -261,23 +272,23 @@ public final class LayoutWidthBudgetTest {
         // happen again is the tree being left the NEGATIVE remainder, so the contract asserted here is the
         // minimum share, which is what the slider will not go below.
         final int floor = (int) Math.round( usable * AptxConstants.TREE_WIDTH_SHARE_MIN );
-        if ( tp.grantedTreeWidthForTest() < floor ) {
+        if ( granted[ 1 ] < floor ) {
             fail( "even crowded, the tree must keep the minimum share ("
                     + Math.round( AptxConstants.TREE_WIDTH_SHARE_MIN * 100 ) + "%, " + floor + " px) -- got "
-                    + tp.grantedTreeWidthForTest() );
+                    + granted[ 1 ] );
             ok[ 0 ] = false;
         }
         // ...and it is actually DRAWN: a zero depth scale is precisely what "there is only a line!" looked like
-        if ( tp.getXcorrectionFactor() <= 0 ) {
+        if ( depth_scale[ 0 ] <= 0 ) {
             fail( "the depth scale collapsed to zero -- the tree would draw as a single line" );
             ok[ 0 ] = false;
         }
         // (B2) the layout must OBEY the allocation: what the reserves actually take off the depth axis cannot
         // exceed what they were granted. Without this the reserve methods could ignore their grants entirely --
         // every number above would still be right, and the tree would still be squeezed on screen.
-        if ( tp.actualSideWidthForTest() > ( usable - tp.grantedTreeWidthForTest() ) ) {
-            fail( "the reserves take " + tp.actualSideWidthForTest() + " px but were granted only "
-                    + ( usable - tp.grantedTreeWidthForTest() ) + " -- the layout is ignoring the budget" );
+        if ( granted[ 2 ] > ( usable - granted[ 1 ] ) ) {
+            fail( "the reserves take " + granted[ 2 ] + " px but were granted only " + ( usable - granted[ 1 ] )
+                    + " -- the layout is ignoring the budget" );
             ok[ 0 ] = false;
         }
 
@@ -331,15 +342,19 @@ public final class LayoutWidthBudgetTest {
         // (G) the labels must not be shrunk past readability. On a window too narrow to hold everything the
         // labels OVERFLOW their cap -- the budget then squeezes the elastic tracks and, if it must, the tree --
         // rather than being drawn at an unreadable 3 px, which is where a budget-derived cap otherwise leads.
+        final int[] narrow_font = new int[ 1 ];
+        final float[] narrow_scale = new float[ 1 ];
         SwingUtilities.invokeAndWait( () -> {
             tp.getOptions().setTreeWidthShare( AptxConstants.TREE_WIDTH_SHARE_DEFAULT );
             tp.setSize( 700, h );
             tp.calcParametersForPainting( 700, h );
+            narrow_font[ 0 ] = tp.labelFontSizeForTest();
+            narrow_scale[ 0 ] = tp.getXcorrectionFactor();
         } );
         // Against the SHIPPED constant, deliberately -- not against autofitMinFontSize(), which is the code's own
         // answer: comparing the font to the floor the code just computed passes for every floor, including none.
-        if ( tp.labelFontSizeForTest() < AptxConstants.LABEL_AUTOFIT_MIN_FONT_SIZE ) {
-            fail( "the auto-fit shrank the labels to " + tp.labelFontSizeForTest() + " px, past the floor of "
+        if ( narrow_font[ 0 ] < AptxConstants.LABEL_AUTOFIT_MIN_FONT_SIZE ) {
+            fail( "the auto-fit shrank the labels to " + narrow_font[ 0 ] + " px, past the floor of "
                     + AptxConstants.LABEL_AUTOFIT_MIN_FONT_SIZE );
             ok[ 0 ] = false;
         }
@@ -349,7 +364,7 @@ public final class LayoutWidthBudgetTest {
             ok[ 0 ] = false;
         }
         // ...and the tree is still a tree, not a line, even on that narrow window
-        if ( tp.getXcorrectionFactor() <= 0 ) {
+        if ( narrow_scale[ 0 ] <= 0 ) {
             fail( "even on a narrow window the tree must keep a non-zero depth scale" );
             ok[ 0 ] = false;
         }
@@ -415,11 +430,13 @@ public final class LayoutWidthBudgetTest {
         } );
 
         // (F) a radial layout has no depth column to divide -- it must not be given a budget at all
+        final int[] circular_grant = new int[ 1 ];
         SwingUtilities.invokeAndWait( () -> {
             tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.CIRCULAR );
             tp.calcParametersForPainting( w, h );
+            circular_grant[ 0 ] = tp.grantedTreeWidthForTest();
         } );
-        if ( tp.grantedTreeWidthForTest() != -1 ) {
+        if ( circular_grant[ 0 ] != -1 ) {
             fail( "a circular layout has no width column to divide, so it must carry no budget" );
             ok[ 0 ] = false;
         }
