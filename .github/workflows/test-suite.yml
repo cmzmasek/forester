@@ -9,6 +9,11 @@
 # The suite always exits 0; the job reads its "Failed     tests:" line instead (proven to go red
 # on the failures it was set up to find, 2026-12-02). Each job keeps its log as a run artifact and
 # writes the failing lines to its summary. Also runnable by hand from the Actions tab.
+#
+# A suite that falls silent for five minutes is taken to have hung (a passing one is never silent
+# for more than half a minute): .github/ci/watch-suite.sh takes three thread dumps into hang.log,
+# kept with the log, and ends it. Run by hand with a few seconds as the silence limit to prove that
+# on every runner: each job must then say HUNG, keep three dumps and go red.
 name: test-suite
 
 on:
@@ -16,6 +21,10 @@ on:
     branches:
       - master
   workflow_dispatch:
+    inputs:
+      stall_seconds:
+        description: 'Seconds of silence before the suite is taken to have hung (a few, to prove the watchdog)'
+        default: '300'
 
 permissions:
   contents: read
@@ -81,8 +90,8 @@ jobs:
               ;;
           esac
           "${RUN[@]}" java .github/ci/EnvProbe.java 2>&1 | tee env.log
-          "${RUN[@]}" java -Dsun.java2d.uiScale=1 -cp "$CP" org.forester.test.Test 2>&1 | tee suite.log
-          echo "suite exit status: ${PIPESTATUS[0]}" | tee -a suite.log
+          STALL_SECONDS="${{ inputs.stall_seconds || '300' }}" bash .github/ci/watch-suite.sh suite.log hang.log \
+            org.forester.test.Test "${RUN[@]}" java -Dsun.java2d.uiScale=1 -cp "$CP" org.forester.test.Test
 
       - name: Summarise
         if: always()
@@ -98,8 +107,14 @@ jobs:
             echo '```'
             echo "### Lines that report a failure"
             echo '```'
-            grep -inE 'failed|FAIL|NOT CHECKED|exception|error' suite.log 2>/dev/null | head -400 || true
+            grep -inE 'failed|FAIL|NOT CHECKED|HUNG|exception|error' suite.log 2>/dev/null | head -400 || true
             echo '```'
+            if [ -s hang.log ]; then
+              echo "### The suite hung: the first thread dump (all three are in hang.log, kept with the log)"
+              echo '```'
+              awk '/^=== thread dump 2/ { exit } { print }' hang.log | head -600
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           grep -qE '^Failed +tests: 0$' suite.log
 
@@ -111,4 +126,5 @@ jobs:
           path: |
             env.log
             suite.log
+            hang.log
           if-no-files-found: warn
