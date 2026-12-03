@@ -52,7 +52,74 @@ public final class GeologicAxisRenderTest {
         if ( GraphicsEnvironment.isHeadless() ) {
             return true;
         }
-        return axisRendersOk() && fossilOnlyAlignmentOk() && stageBandOk();
+        final boolean subtree = subtreeDatesOk(); // one failed check must not skip the next
+        return axisRendersOk() && fossilOnlyAlignmentOk() && stageBandOk() && subtree;
+    }
+
+    /**
+     * The date facts (the axis's root age, the "Time tree" badge, the axis type) are those of the tree SHOWN: in a
+     * subtree view, the subtree's -- its oldest date is the root age, not the whole tree's -- and the whole tree's
+     * again on the way back up. (TreePanel.DateFacts, keyed on the tree object the panel shows.)
+     */
+    private static boolean subtreeDatesOk() {
+        try {
+            final File file = new File( System.getProperty( "user.dir" ), "forester/demo/dinosaur-time-tree.xml" );
+            final Phylogeny phy = ParserBasedPhylogenyFactory.getInstance()
+                    .create( file, PhyloXmlParser.createPhyloXmlParser() )[ 0 ];
+            final MainFrame[] mf = new MainFrame[ 1 ];
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
+                    .createInstance( new Phylogeny[] { phy }, new Configuration(), "geo-sub" ) );
+            final boolean[] ok = { true };
+            SwingUtilities.invokeAndWait( () -> {
+                try {
+                    final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+                    final double whole = tp.timeAxisRootAgeMa();
+                    // the root's child, not a tip, whose clade is the youngest
+                    PhylogenyNode young = null;
+                    double young_max = Double.MAX_VALUE;
+                    for( final PhylogenyNode c : tp.getPhylogeny().getRoot().getDescendants() ) {
+                        if ( !c.isExternal() && ( maxDate( c ) < young_max ) ) {
+                            young = c;
+                            young_max = maxDate( c );
+                        }
+                    }
+                    if ( ( young == null ) || !( young_max < whole ) ) {
+                        ok[ 0 ] = fail( "precondition: a clade below the root younger than the whole tree (" + whole
+                                + " Ma), got " + young_max );
+                        return;
+                    }
+                    tp.subTree( young );
+                    if ( Math.abs( tp.timeAxisRootAgeMa() - young_max ) > 1e-9 ) {
+                        ok[ 0 ] = fail( "in a subtree view the axis's root age must be the subtree's oldest date, " + young_max
+                                + " Ma, not the whole tree's " + whole + ": got " + tp.timeAxisRootAgeMa() );
+                    }
+                    tp.superTree();
+                    if ( Math.abs( tp.timeAxisRootAgeMa() - whole ) > 1e-9 ) {
+                        ok[ 0 ] = fail( "back up, the root age must be the whole tree's again, " + whole + ": got "
+                                + tp.timeAxisRootAgeMa() );
+                    }
+                }
+                finally {
+                    mf[ 0 ].dispose();
+                }
+            } );
+            return ok[ 0 ];
+        }
+        catch ( final Exception e ) {
+            e.printStackTrace();
+            return fail( "unexpected " + e );
+        }
+    }
+
+    /** The largest node date in the clade of {@code n}, itself included. */
+    private static double maxDate( final PhylogenyNode n ) {
+        double max = ( n.getNodeData().isHasDate() && ( n.getNodeData().getDate().getValue() != null ) )
+                ? n.getNodeData().getDate().getValue().doubleValue() : 0;
+        for( final PhylogenyNode d : n.getDescendants() ) {
+            max = Math.max( max, maxDate( d ) );
+        }
+        return max;
     }
 
     /** A FOSSIL-ONLY tree (no extant age-0 tip, so maxDistanceToRoot &lt; rootAge) must have its geologic axis aligned to

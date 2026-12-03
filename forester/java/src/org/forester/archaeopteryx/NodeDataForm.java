@@ -186,6 +186,11 @@ final class NodeDataForm extends JPanel implements EditorFrame.Form {
         return _node;
     }
 
+    /** Whether the node's data is no longer what this form was loaded with -- a write made elsewhere. */
+    boolean nodeChangedSinceLoaded() {
+        return !NodeDataDraft.from( _node ).equals( _baseline );
+    }
+
     /**
      * Re-attaches the form to {@code restored} -- the same node (by id) in the tree an undo or redo just installed.
      * Unwritten edits are KEPT and from now on measured against the restored node; a clean form is simply reloaded
@@ -408,8 +413,9 @@ final class NodeDataForm extends JPanel implements EditorFrame.Form {
                 final String existing = phy.getDescription();
                 phy.setDescription( ForesterUtil.isEmpty( existing ) ? prov : existing + " " + prov );
             }
+            // marks the tree edited, so an open read-only window on this node re-reads its values and links
+            // (TreePanel.afterDataEdit)
             refreshTreePanel( sections, length_changed );
-            _tree_panel.nodeDataWritten( _node ); // an open Display Node Data window on it re-reads its values + links
         }
         fireChanged();
         return true;

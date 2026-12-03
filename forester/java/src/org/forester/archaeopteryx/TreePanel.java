@@ -432,12 +432,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     private final Rectangle2D _rectangle = new Rectangle2D.Float();
     private final Path2D.Float _diamond = new Path2D.Float();
-    // "Time tree" badge state: the expensive DATED detection is cached per tree; a user-confirmed ULTRAMETRIC tree
-    // is remembered by the tree OBJECT it was confirmed for, so replacing the panel's tree (undo/paste/sub-tree)
-    // cleanly drops a stale confirmation without any per-path reset.
-    private Phylogeny _time_tree_cached_for    = null;
-    private boolean   _time_tree_dated         = false;
-    private String    _time_tree_unit          = null;
+    // "Time tree" badge state: a user-confirmed ULTRAMETRIC tree is remembered by the tree OBJECT it was confirmed for,
+    // so replacing the panel's tree (undo/paste/sub-tree) cleanly drops a stale confirmation without any per-path
+    // reset. The expensive DATED detection is one of the DateFacts below.
     private Phylogeny _confirmed_time_tree_for = null;
     // TIME AXIS -- per-tree (per-panel) state. The TYPE + the two refinement toggles are panel-scoped; the type is null
     // == "follow auto-derive" (AptxUtil.deriveTimeAxisType, cached below by tree identity). A saved aptx:time_axis
@@ -445,18 +442,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private Options.TIME_AXIS_TYPE _time_axis_type = null; // null == auto-derive
     private boolean   _time_axis_grid           = false;
     private boolean   _time_axis_ages           = false;
-    private Options.TIME_AXIS_TYPE _derived_time_axis_type = Options.TIME_AXIS_TYPE.NONE;
-    // what the dates MEAN by their unit (AptxUtil.dateUnitAxisType) -- NOT the axis: a divergence tree whose tips carry
-    // sampling dates means calendar years and draws no axis. Cached with the axis type, under the same key.
-    private Options.TIME_AXIS_TYPE _derived_date_unit_type = Options.TIME_AXIS_TYPE.NONE;
-    private Phylogeny _derived_time_axis_for    = null;   // identity key for the derived-type cache
     // time-AXIS calibration: an explicit user root-age (Ma) override wins; else derive from the oldest <date>, cached
     private double    _time_axis_root_age       = 0;
     private Phylogeny _time_axis_root_age_for    = null;
     private double    _time_axis_present_date    = 0;
     private Phylogeny _time_axis_present_date_for = null;
-    private Phylogeny _time_axis_age_cached_for = null;
-    private double    _time_axis_root_age_cache = 0;
+    private DateFacts _date_facts = null;
     // Auspice/Nextstrain: a per-panel, reversible time<->divergence branch-length display mode. Both metrics are
     // retained on the tree (the <date> values + the nextstrain:div properties), so switching just rewrites the branch
     // lengths from the retained metadata -- a pure display mode (no setEdited / no undo). Default TIME = the loaded default.
@@ -823,12 +814,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     public final void setEdited(final boolean edited) {
+        setEdited(edited, true);
+    }
+
+    /**
+     * {@code data_changed} false: the edit changed how the tree is SHOWN, which is saved with it -- a colour picked on
+     * a legend, a column dragged -- not its nodes or their data, so nothing derived from the data is rebuilt (a picked
+     * colour RECOLOURS the clade bands, never rebuilds them: RankPaletteTest).
+     */
+    private void setEdited(final boolean edited, final boolean data_changed) {
         _edited = edited;
         markTreeWindowsStale(); // the Tree Properties / Tree as Text windows show the tree: let them re-read it
         // an EDIT makes it a different tree: re-derive the visualization candidates, KEEPING the chosen fields (an
         // undo/redo restore does this itself, once the restored tree is installed)
         if (edited && !_restoring_snapshot) {
             rederiveVisualizationCandidates();
+            if (data_changed) {
+                afterDataEdit();
+            }
         }
         // Undo/redo safety net: any edit made outside of an undo/redo restore invalidates the redo history
         // (it no longer describes a reachable future). Checkpointed ops already clear redo via checkpoint();
@@ -844,6 +847,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
+
+    /**
+     * What is derived from the nodes' data follows an edit of it, wherever the edit came from -- the node editor's
+     * Write or a bulk write (an import, Extract Data from Labels, the clade taxa, a tool): before, only an undo/redo
+     * or a deletion rebuilt these, so the clade bands kept the old rank assignment, a colour-strip column drew no
+     * cell for a value it had not been built with, and a read-only node window showed the node as it had been.
+     * (The date facts are dropped by the date writers themselves, {@link #invalidateTimeAxisDerivation}: the node
+     * editor must do it BEFORE it refreshes the branch-length controls that read them.) {@link EditFollowersTest}.
+     */
+    private void afterDataEdit() {
+        rebuildAnnotationColumns();
+        rebuildCladeBands();
+        for (int i = 0; i < _node_frame_index; ++i) {
+            if (_node_frames[i] != null) {
+                _node_frames[i].rereadAfterEdit();
+            }
+        }
+    }
 
     /**
      * Set a phylogeny tree.
@@ -6217,13 +6238,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  {@code <date>}s) is auto-labeled -- with its declared unit if any; an ULTRAMETRIC tree is labeled only after
      *  the user confirmed the load-time offer. The expensive DATED detection is cached per tree. */
     String timeTreeBadgeLabel() {
-        if (_time_tree_cached_for != _phylogeny) {
-            _time_tree_cached_for = _phylogeny;
-            _time_tree_dated = (AptxUtil.detectTimeTree(_phylogeny) == AptxUtil.TIME_TREE_KIND.DATED);
-            _time_tree_unit = _time_tree_dated ? AptxUtil.timeTreeUnit(_phylogeny) : null;
-        }
-        if (_time_tree_dated) {
-            return ForesterUtil.isEmpty(_time_tree_unit) ? "Time tree" : ("Time tree · " + _time_tree_unit);
+        final DateFacts facts = dateFacts();
+        if (facts.dated()) {
+            return ForesterUtil.isEmpty(facts.unit()) ? "Time tree" : ("Time tree · " + facts.unit());
         }
         if (_confirmed_time_tree_for == _phylogeny) { // confirmation is bound to THIS tree object
             return "Time tree";
@@ -6260,20 +6277,78 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  for a geologic tree (ages before present) it is the OLDEST age (the root age); for a calendar tip-dated tree
      *  (calendar-year dates) it is the MOST-RECENT tip's date (the present). 0 when the tree carries no dates. */
     private double maxNodeDateValue() {
-        if (_time_axis_age_cached_for != _phylogeny) {
-            _time_axis_age_cached_for = _phylogeny;
-            double max = 0;
-            if (_phylogeny != null) {
-                for (final PhylogenyNodeIterator it = _phylogeny.iteratorPreorder(); it.hasNext(); ) {
-                    final PhylogenyNode n = it.next();
-                    if (n.getNodeData().isHasDate() && (n.getNodeData().getDate().getValue() != null)) {
-                        max = Math.max(max, n.getNodeData().getDate().getValue().doubleValue());
+        return dateFacts().maxDate();
+    }
+
+    /**
+     * What the tree's node {@code <date>}s say, derived from ONE tree object and dropped as a whole: when the panel's
+     * tree is replaced (a subtree, an undo, a paste -- another object) or its dates change in place
+     * ({@link #invalidateTimeAxisDerivation}). Each fact is derived when first asked. Before,
+     * three caches each keyed on the tree object answered parts of this, kept in step by hand.
+     */
+    private static final class DateFacts {
+
+        final Phylogeny        tree;
+        private Boolean        dated;          // the "Time tree" badge: a DATED tree, and its declared unit
+        private String         unit;
+        private Options.TIME_AXIS_TYPE axis_type;      // AptxUtil.deriveTimeAxisType
+        private Options.TIME_AXIS_TYPE date_unit_type; // what the dates MEAN by their unit (AptxUtil.dateUnitAxisType)
+        private Double         max_date;
+
+        DateFacts(final Phylogeny tree) {
+            this.tree = tree;
+        }
+
+        boolean dated() {
+            if (dated == null) {
+                dated = (AptxUtil.detectTimeTree(tree) == AptxUtil.TIME_TREE_KIND.DATED);
+                unit = dated ? AptxUtil.timeTreeUnit(tree) : null;
+            }
+            return dated;
+        }
+
+        String unit() {
+            dated();
+            return unit;
+        }
+
+        Options.TIME_AXIS_TYPE axisType() {
+            if (axis_type == null) {
+                axis_type = AptxUtil.deriveTimeAxisType(tree);
+                date_unit_type = AptxUtil.dateUnitAxisType(tree);
+            }
+            return axis_type;
+        }
+
+        Options.TIME_AXIS_TYPE dateUnitType() {
+            axisType();
+            return date_unit_type;
+        }
+
+        /** The largest node date value; 0 when the tree carries none. */
+        double maxDate() {
+            if (max_date == null) {
+                double max = 0;
+                if (tree != null) {
+                    for (final PhylogenyNodeIterator it = tree.iteratorPreorder(); it.hasNext(); ) {
+                        final PhylogenyNode n = it.next();
+                        if (n.getNodeData().isHasDate() && (n.getNodeData().getDate().getValue() != null)) {
+                            max = Math.max(max, n.getNodeData().getDate().getValue().doubleValue());
+                        }
                     }
                 }
+                max_date = max;
             }
-            _time_axis_root_age_cache = max;
+            return max_date;
         }
-        return _time_axis_root_age_cache;
+    }
+
+    /** The date facts of the tree now shown, derived afresh for another tree object or after an invalidation. */
+    private DateFacts dateFacts() {
+        if ((_date_facts == null) || (_date_facts.tree != _phylogeny)) {
+            _date_facts = new DateFacts(_phylogeny);
+        }
+        return _date_facts;
     }
 
     /** The calendar date (decimal year) at the MOST-RECENT tip (the "present"), calibrating the calendar time axis: an
@@ -6317,12 +6392,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** The auto-derived Time-Axis type for the current tree ({@link AptxUtil#deriveTimeAxisType}), cached by tree
      *  identity (recomputed when {@code _phylogeny} is replaced by a subtree / undo / paste). */
     private Options.TIME_AXIS_TYPE derivedTimeAxisType() {
-        if (_derived_time_axis_for != _phylogeny) {
-            _derived_time_axis_for = _phylogeny;
-            _derived_time_axis_type = AptxUtil.deriveTimeAxisType(_phylogeny);
-            _derived_date_unit_type = AptxUtil.dateUnitAxisType(_phylogeny);
-        }
-        return _derived_time_axis_type;
+        return dateFacts().axisType();
     }
 
     /** What the current tree's {@code <date>} unit says its dates MEAN ({@link AptxUtil#dateUnitAxisType}: ages before
@@ -6330,8 +6400,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  tips carry sampling dates in years derives no axis, and its dates still mean calendar years -- its tip intervals
      *  are sampling-date uncertainty, not fossil ranges, and its bars run toward the tips. */
     private Options.TIME_AXIS_TYPE derivedDateUnitType() {
-        derivedTimeAxisType();
-        return _derived_date_unit_type;
+        return dateFacts().dateUnitType();
     }
 
     /** Sets an explicit per-tab Time-Axis type override (Off / Geologic / Calendar); wins over auto-derive and survives
@@ -6886,9 +6955,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  node {@code <date>}s on the SAME tree object (e.g. Extract Dates from Labels) -- the caches are keyed by tree
      *  identity, which does not change on an in-place edit, so the Calendar axis would otherwise stay stale. */
     void invalidateTimeAxisDerivation() {
-        _derived_time_axis_for = null;
-        _time_axis_age_cached_for = null;
-        _time_tree_cached_for = null; // the "Time tree" badge reads the same dates, under the same identity key
+        _date_facts = null; // the axis type, what the dates mean, the oldest date and the "Time tree" badge, together
     }
 
     /** Whether the two-band geologic time axis is ON and drawable in a RECTANGULAR-family layout: mode GEOLOGIC, a
@@ -9450,7 +9517,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         _rank_color_overrides.computeIfAbsent(rank, k -> new HashMap<>()).put(taxon, color);
         reapplyRankColorization(rank);
-        setEdited(true);
+        setEdited(true, false);
         repaint();
     }
 
@@ -9459,7 +9526,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (per_rank != null) {
             per_rank.remove(taxon);
             reapplyRankColorization(rank);
-            setEdited(true);
+            setEdited(true, false);
             repaint();
         }
     }
@@ -9483,7 +9550,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         per_ref.put(key, color);
         rebuildPropertyColorScheme();
-        setEdited(true);
+        setEdited(true, false);
         repaint();
     }
 
@@ -9492,7 +9559,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (per_ref != null) {
             per_ref.remove(key);
             rebuildPropertyColorScheme();
-            setEdited(true);
+            setEdited(true, false);
             repaint();
         }
     }
@@ -12144,6 +12211,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         labelTextChanged(); // both halves of the reset change the label text
     }
 
+    /** Test hook: the annotation column model as last built (null when no columns are shown). */
+    AnnotationColumns annotationColumnsForTest() {
+        return _annotation_columns;
+    }
+
     /** Rebuilds the column model from the stored specs against the currently displayed tree (visible tips). */
     final void rebuildAnnotationColumns() {
         _annotation_col_widths = null; // invalidate the cached widths -- the model (and its text) may have changed
@@ -13107,7 +13179,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _column_drag_source = -1;
         _column_drag_slot = -1;
         if (drop && moveAnnotationColumn(from, slot)) {
-            setEdited(true);
+            setEdited(true, false); // the arrangement is saved with the tree; the data is what it was
             if ((getMainPanel() != null) && (getMainPanel().getMainFrame() != null)) {
                 getMainPanel().getMainFrame().syncMatrixColumnOrderMenu();
             }
@@ -19520,16 +19592,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         }
         return false;
-    }
-
-    /** After a Write from a node window changed {@code node}: every read-only window on it re-reads it, so its
-     *  values -- and the links they make -- are the node's as it now is. */
-    final void nodeDataWritten(final PhylogenyNode node) {
-        for (int i = 0; i < _node_frame_index; ++i) {
-            if (_node_frames[i] != null) {
-                _node_frames[i].reread(node);
-            }
-        }
     }
 
     /** After an undo/redo installed {@code phy}, or a delete changed the live tree: every open node window

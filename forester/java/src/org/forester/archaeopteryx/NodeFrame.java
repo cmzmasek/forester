@@ -77,7 +77,19 @@ final class NodeFrame extends EditorFrame {
         }
     }
 
-    /** A read-only window on {@code node} re-reads it (a Write in another window changed it); else nothing. */
+    /**
+     * After an edit of the tree's data -- the node editor, an import, a bulk write, a tool: a read-only window whose
+     * node's data is no longer what it shows re-reads it. An editable window keeps what is being typed (asked first,
+     * it also spares building a snapshot of the node), and a window on an unchanged node is left alone, its page not
+     * rebuilt -- which also leaves a window whose node has left the tree saying so: nothing changes a node outside it.
+     */
+    void rereadAfterEdit() {
+        if ( !_form.isEditable() && _form.nodeChangedSinceLoaded() ) {
+            reread( _form.node() );
+        }
+    }
+
+    /** A read-only window on {@code node} re-reads it (its data changed); else nothing. */
     void reread( final PhylogenyNode node ) {
         if ( !_form.isEditable() && ( _form.node() == node ) ) {
             _form.rebind( node );

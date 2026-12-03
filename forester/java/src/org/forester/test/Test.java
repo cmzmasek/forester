@@ -381,6 +381,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Edit followers (clade bands, columns, node windows follow a data edit): ");
+        if (org.forester.archaeopteryx.EditFollowersTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Visualization lifecycle (view never reclassifies, edit keeps the choice): ");
         if (org.forester.archaeopteryx.VisualizationLifecycleTest.test()) {
             System.out.println("OK.");
