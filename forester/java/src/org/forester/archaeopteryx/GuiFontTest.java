@@ -189,24 +189,31 @@ public final class GuiFontTest {
         final int expected = Math.round( UIScale.scale( (float) SIZE ) );
         // (1) the developer default alone
         com.formdev.flatlaf.FlatDarkLaf.setup();
-        ok &= ck( sizeIs( expected ), "after a bare dark setup() the developer default carries the GUI font: "
-                + UIManager.getFont( "defaultFont" ) );
-        // (2) the re-apply alone
+        ok &= ck( sizeIs( expected ) && hasDeveloperDefault(), "after a bare dark setup() the developer default carries "
+                + "the GUI font: " + UIManager.getFont( "defaultFont" ) );
+        // (2) the re-apply alone. Asked by WHERE the font comes from as well as by its size: on Windows FlatLaf's own
+        // default is Segoe UI at 12, the GUI size itself, so a size alone cannot tell the re-apply from no re-apply
         UIManager.put( "defaultFont", null );
-        ok &= ck( !sizeIs( expected ), "precondition: the developer default is cleared: " + UIManager.getFont( "defaultFont" ) );
+        ok &= ck( !hasDeveloperDefault(), "precondition: the developer default is cleared: " + UIManager.getFont( "defaultFont" ) );
         MainFrame.installLookAndFeel( Configuration.UI.FLAT_LIGHT );
-        ok &= ck( sizeIs( expected ), "after installLookAndFeel with no developer default the re-apply sets the GUI font: "
-                + UIManager.getFont( "defaultFont" ) );
+        ok &= ck( sizeIs( expected ) && hasDeveloperDefault(), "after installLookAndFeel with no developer default the "
+                + "re-apply sets the GUI font: " + UIManager.getFont( "defaultFont" ) );
         // the switch as the application makes it
         for( final Configuration.UI ui : new Configuration.UI[] { Configuration.UI.FLAT_DARK, Configuration.UI.FLAT_LIGHT } ) {
             MainFrame.installLookAndFeel( ui );
-            ok &= ck( sizeIs( expected ), "after installing " + ui + " the GUI font is " + expected + ": "
-                    + UIManager.getFont( "defaultFont" ) );
+            ok &= ck( sizeIs( expected ) && hasDeveloperDefault(), "after installing " + ui + " the GUI font is "
+                    + expected + ", set by the application: " + UIManager.getFont( "defaultFont" ) );
             ok &= ck( sameFace( UIManager.getFont( "defaultFont" ), UIManager.getFont( "MenuItem.font" ) ),
                       "after installing " + ui + " the menu items follow: " + UIManager.getFont( "MenuItem.font" ) );
         }
         MainFrame.installLookAndFeel( original );
         return ok;
+    }
+
+    /** Whether {@code defaultFont} is a DEVELOPER default ({@code UIManager.put}), not the look-and-feel's own: the
+     *  application's re-apply puts a derived font, another object than the one the look-and-feel holds. */
+    private static boolean hasDeveloperDefault() {
+        return UIManager.getFont( "defaultFont" ) != UIManager.getLookAndFeelDefaults().getFont( "defaultFont" );
     }
 
     private static boolean sizeIs( final int size ) {

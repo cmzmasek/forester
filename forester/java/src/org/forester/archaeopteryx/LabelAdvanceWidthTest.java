@@ -36,8 +36,7 @@ import java.awt.image.BufferedImage;
  * rounding deficit accumulates over a long label until the next label (placed at the integer width)
  * overlaps it by a character or two. The fix measures the advance with a fractional
  * {@link FontRenderContext}; this test pins that contract so a revert to integer
- * {@code stringWidth} is caught, and confirms the fractional advance is not narrower than the
- * integer one at a small font (the direction that prevents the overlap).
+ * {@code stringWidth} is caught on any platform whose integer and fractional advances differ.
  *
  * <p>Pure font math on an offscreen {@link BufferedImage} graphics -- no display -- so it runs in
  * the headless suite.
@@ -87,18 +86,12 @@ public final class LabelAdvanceWidthTest {
                 }
             }
 
-            // the overlap-preventing direction: at the small label font, the fractional advance for a
-            // long label is at least the integer stringWidth, so the next label is never placed left of
-            // where the (wider) vector glyphs actually end.
-            final Font small = new Font( Font.SANS_SERIF, Font.PLAIN, 6 );
-            g.setFont( small );
-            final String label = "Ochlerotatus scapularis flavivirus Ochlerotatus_scapularis_flavivirus";
-            final int frac = TreePanel.fractionalAdvanceWidth( g, label );
-            final int integer = g.getFontMetrics().stringWidth( label );
-            if ( frac < integer ) {
-                return fail( "fractional advance (" + frac + ") < integer stringWidth (" + integer
-                        + ") for a long small-font label -- would still let the next label overlap" );
-            }
+            // The contract above is what keeps the next label clear of the vector glyphs on every platform: they end
+            // at the fractional advance, and the next label starts at its ceiling. Whether the INTEGER stringWidth
+            // falls short of the fractional advance (the bug on macOS, where small sizes round each glyph down) is a
+            // property of the platform's rasterizer, not of this code, and is not asserted: on Linux, hinting rounds
+            // the other way (6 px DejaVu Sans: 210 px integer, 205 px fractional for a long label).
+            g.setFont( new Font( Font.SANS_SERIF, Font.PLAIN, 6 ) );
 
             // monotonicity sanity: a longer string never advances less than its prefix
             if ( TreePanel.fractionalAdvanceWidth( g, "flavivirus" ) > TreePanel

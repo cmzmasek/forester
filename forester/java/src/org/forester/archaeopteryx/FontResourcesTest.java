@@ -36,20 +36,18 @@ import org.forester.phylogeny.Phylogeny;
 /**
  * Tests for {@link FontResources} -- the bundled Source Sans 3 default figure font.
  *
- * <p>{@link #test()} is headless-suite-safe: it registers the bundled faces and checks they are visible
- * to the default-font selection and resolve (no fallback), plus that the bundled face ships on the
- * classpath (staged by the build's {@code copy_resources}). The full export proof
- * ({@link #headfulExportUsesFont()}, in {@link #main}) drives a real {@link TreePanel} -> SVG and so
- * needs FlatLaf + a display; it is a no-op when headless (the established pattern for GUI tests here).
+ * <p>{@link #test()} registers the bundled faces and checks they are visible to the default-font selection and
+ * resolve (no fallback), that the bundled face ships on the classpath (staged by the build's
+ * {@code copy_resources}), that a program which never runs {@link Archaeopteryx#main} gets it as its default
+ * (in a fresh process), and -- headful only, a no-op when headless -- that a real {@link TreePanel} exported to
+ * SVG names it.
  */
 public final class FontResourcesTest {
 
     public static void main( final String[] args ) {
-        final boolean unit = test();
-        System.out.println( "FontResources (registration): " + ( unit ? "OK." : "FAILED." ) );
-        final boolean e2e = headfulExportUsesFont();
-        System.out.println( "FontResources (export uses font): " + ( e2e ? "OK/skipped." : "FAILED." ) );
-        System.exit( ( unit && e2e ) ? 0 : 1 );
+        final boolean ok = test();
+        System.out.println( "FontResources: " + ( ok ? "OK." : "FAILED." ) );
+        System.exit( ok ? 0 : 1 );
     }
 
     public static boolean test() {
@@ -74,7 +72,62 @@ public final class FontResourcesTest {
                 || !FontResources.DEFAULT_FIGURE_FONT.equals( AptxConstants.DEFAULT_FONT_CHOICES[ 0 ] ) ) {
             return fail( "DEFAULT_FONT_CHOICES[0] / PREFERRED[0] should be the bundled default font" );
         }
-        return true;
+        // the export proof runs in the (headful) suite too: run only from main, it had failed unseen since vector
+        // export began drawing text as outlines, which name no font
+        final boolean fresh = freshProcessDrawsInBundledFont();
+        return headfulExportUsesFont() && fresh;
+    }
+
+    /**
+     * A program that never runs {@link Archaeopteryx#main} -- aptx_render, a host embedding the viewer, the test
+     * suite -- must get the bundled font as its default too. That can only be seen in a NEW process: in this one
+     * the default was chosen long ago, by whatever loaded {@link Configuration} first, and this test registered
+     * the fonts itself above. The child loads Configuration and nothing else ({@link FreshDefault}).
+     */
+    private static boolean freshProcessDrawsInBundledFont() {
+        try {
+            final String java_bin = System.getProperty( "java.home" ) + File.separator + "bin" + File.separator + "java";
+            final java.util.List<String> cmd = new java.util.ArrayList<>( Arrays.asList( java_bin, "-Djava.awt.headless=true",
+                    "-cp", System.getProperty( "java.class.path" ) ) );
+            if ( System.getProperty( "archaeopteryx.cache.dir" ) != null ) {
+                cmd.add( 1, "-Darchaeopteryx.cache.dir=" + System.getProperty( "archaeopteryx.cache.dir" ) );
+            }
+            cmd.add( FreshDefault.class.getName() );
+            // output to a file, not a pipe: reading a pipe blocks until the child ends, so a hung child would hang
+            // the suite instead of failing at the timeout
+            final File out = File.createTempFile( "aptx-fresh-default", ".txt" );
+            out.deleteOnExit();
+            final Process p = new ProcessBuilder( cmd ).redirectErrorStream( true ).redirectOutput( out ).start();
+            if ( !p.waitFor( 60, java.util.concurrent.TimeUnit.SECONDS ) ) {
+                p.destroyForcibly();
+                return fail( "the fresh process did not finish within 60 s" );
+            }
+            final String said = new String( Files.readAllBytes( out.toPath() ), StandardCharsets.UTF_8 ).trim();
+            if ( ( p.exitValue() != 0 ) || !said.startsWith( FreshDefault.PREFIX ) ) {
+                return fail( "the fresh process did not report its default font (exit " + p.exitValue() + "): " + said );
+            }
+            final String family = said.substring( FreshDefault.PREFIX.length() ).trim();
+            if ( !FontResources.DEFAULT_FIGURE_FONT.equals( family ) ) {
+                return fail( "a program that never runs Archaeopteryx.main draws in '" + family + "', not the bundled '"
+                        + FontResources.DEFAULT_FIGURE_FONT + "'" );
+            }
+            return true;
+        }
+        catch ( final Exception e ) {
+            e.printStackTrace();
+            return fail( "could not run the fresh process: " + e );
+        }
+    }
+
+    /** The child of {@link #freshProcessDrawsInBundledFont()}: loads Configuration, as aptx_render does, and says
+     *  which default font family it chose. Touches nothing else first. */
+    static final class FreshDefault {
+
+        static final String PREFIX = "default font family: ";
+
+        public static void main( final String[] args ) {
+            System.out.println( PREFIX + Configuration.getDefaultFontFamilyName() );
+        }
     }
 
     /** Full tree -> SVG export must carry the bundled family as the figure font. No-op (true) when headless. */
@@ -83,8 +136,7 @@ public final class FontResourcesTest {
             return true;
         }
         try {
-            FontResources.registerBundledFonts(); // before Configuration loads, so the default flips to it
-            final Configuration conf = new Configuration();
+            final Configuration conf = new Configuration(); // which registers the bundled fonts before its default
             final Phylogeny phy = Phylogeny.createInstanceFromNhxString( "((Apis,Bombus)x,(Felis,Canis)y)root" );
             final MainFrame[] mf = new MainFrame[ 1 ];
             SwingUtilities.invokeAndWait(
@@ -103,7 +155,9 @@ public final class FontResourcesTest {
                         return; // no usable viewport in this environment
                     }
                     final String dir = System.getProperty( "java.io.tmpdir" );
-                    // SVG keeps text as <text>, so we can assert the figure font by name
+                    // SVG keeps text as <text> -- once the default outlines are off -- so the figure font can be
+                    // asserted by name
+                    mp.getOptions().setOutlineFontsInVectorExport( false );
                     final File svgf = new File( dir, "aptx_font_tree.svg" );
                     AptxUtil.writePhylogenyToGraphicsFile( svgf.getAbsolutePath(), tp.getWidth(), tp.getHeight(), tp,
                                                            mp.getControlPanel(), GraphicsExportType.SVG, mp.getOptions() );

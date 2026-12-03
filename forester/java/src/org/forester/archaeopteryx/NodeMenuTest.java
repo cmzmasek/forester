@@ -537,32 +537,31 @@ public final class NodeMenuTest {
         //          next edit OF ITS OWN TAB (the clipboard is shared by the tabs; the highlight is the tab's) ---
         mf.getMainPanel().setCutOrCopiedTree( null );
         mf.getMainPanel().setCopiedAndPastedNodes( null );
-        final int before = clipboardInk( shot( tp ) );
         tp.runNodeMenuEntry( NodeMenuEntry.COPY_SUBTREE, cd );
-        final int after = clipboardInk( shot( tp ) );
-        ok &= ck( ( before == 0 ) && ( after > 20 ), "a copied clade is highlighted at once (" + before + " -> " + after + " px)" );
+        final int after = highlightInk( mf, tp );
+        ok &= ck( after > 20, "a copied clade is highlighted at once (" + after + " px)" );
         // an edit in ANOTHER tab is not an edit here
         tabs.setSelectedIndex( 1 );
         final TreePanel other = mf.getMainPanel().getCurrentTreePanel();
         ok &= ck( ( other != tp ) && ( other.getPhylogeny().getNumberOfExternalNodes() == 2 ), "precondition: the second tab" );
         other.runNodeMenuEntry( NodeMenuEntry.SWAP, other.getPhylogeny().getRoot() );
         tabs.setSelectedIndex( 0 );
-        ok &= ck( clipboardInk( shot( tp ) ) > 20, "an edit in another tab leaves this tab's highlight" );
+        ok &= ck( highlightInk( mf, tp ) > 20, "an edit in another tab leaves this tab's highlight" );
         // ... the next edit HERE fades it (every tool checkpoints before it mutates), the clipboard itself kept
         tp.runNodeMenuEntry( NodeMenuEntry.SWAP, root );
-        ok &= ck( clipboardInk( shot( tp ) ) == 0, "the next edit fades the highlight" );
+        ok &= ck( highlightInk( mf, tp ) == 0, "the next edit fades the highlight" );
         ok &= ck( tp.isCanPaste(), "...but the clipboard still holds the clade: Paste stays possible" );
         // ... and at an undo or redo (the restored tree is another copy)
         tp.runNodeMenuEntry( NodeMenuEntry.COPY_SUBTREE, cd );
-        ok &= ck( clipboardInk( shot( tp ) ) > 20, "precondition: copied again, highlighted again" );
+        ok &= ck( highlightInk( mf, tp ) > 20, "precondition: copied again, highlighted again" );
         ok &= ck( tp.undo(), "precondition: the swap can be undone" );
-        ok &= ck( clipboardInk( shot( tp ) ) == 0, "an undo fades the highlight too" );
+        ok &= ck( highlightInk( mf, tp ) == 0, "an undo fades the highlight too" );
         tp.redo();
         // ... and it needs the clipboard: a fresh copy, then the clipboard emptied under it
         tp.runNodeMenuEntry( NodeMenuEntry.COPY_SUBTREE, cd );
-        ok &= ck( clipboardInk( shot( tp ) ) > 20, "precondition: copied once more" );
+        ok &= ck( highlightInk( mf, tp ) > 20, "precondition: copied once more" );
         mf.getMainPanel().setCutOrCopiedTree( null );
-        ok &= ck( clipboardInk( shot( tp ) ) == 0, "...and only while the clipboard holds it" );
+        ok &= ck( highlightInk( mf, tp ) == 0, "...and only while the clipboard holds it" );
         mf.getMainPanel().setCopiedAndPastedNodes( null );
         return ok;
     }
@@ -705,6 +704,28 @@ public final class NodeMenuTest {
         tp.printAll( g );
         g.dispose();
         return img;
+    }
+
+    /**
+     * The highlight's own ink: the pixels near its colour that the clipboard adds to this tab's paint. The reference
+     * is the same paint with the clipboard emptied, so antialiased text that comes near the colour by chance (3 px
+     * in the application's font, 11 in Linux's DejaVu Sans, none in Arial Unicode MS) is in both and cancels, and
+     * "faded" can still mean exactly zero. The clipboard is put back as it was.
+     */
+    private static int highlightInk( final MainFrame mf, final TreePanel tp ) {
+        final MainPanel mp = mf.getMainPanel();
+        final Phylogeny held = mp.getCutOrCopiedTree();
+        final java.util.Set<Long> nodes = mp.getCopiedAndPastedNodes();
+        final int with = clipboardInk( shot( tp ) );
+        mp.setCutOrCopiedTree( null );
+        mp.setCopiedAndPastedNodes( null );
+        try {
+            return with - clipboardInk( shot( tp ) );
+        }
+        finally {
+            mp.setCutOrCopiedTree( held );
+            mp.setCopiedAndPastedNodes( nodes );
+        }
     }
 
     /** Pixels within a small distance of the clipboard highlight colour. */

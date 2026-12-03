@@ -80,7 +80,8 @@ public final class FontResources {
 
     /**
      * Registers every bundled face with the local {@link GraphicsEnvironment}. Idempotent and
-     * best-effort; safe in headless mode. Call once at startup, before the default font is chosen.
+     * best-effort; safe in headless mode. {@link Configuration} calls it before it chooses the default
+     * font, so every way in gets the bundled font, not only {@link Archaeopteryx#main}.
      */
     public static synchronized void registerBundledFonts() {
         if ( _registered ) {

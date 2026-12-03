@@ -1628,6 +1628,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Demo README counts (as a user sees them, at the window size quoted and 20 px either side): ");
+        if (org.forester.archaeopteryx.DemoReadmeCountsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Demo Trees gallery: ");
         if (org.forester.archaeopteryx.DemoTreesGalleryTest.test()) {
             System.out.println("OK.");

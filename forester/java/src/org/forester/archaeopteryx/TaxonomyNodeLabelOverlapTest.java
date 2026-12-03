@@ -525,7 +525,8 @@ public final class TaxonomyNodeLabelOverlapTest {
                     tp.getControlPanel().setCheckbox( DisplayOption.SHOW_TAXONOMY_SCIENTIFIC_NAMES, true );
                     tp.getControlPanel().setCheckbox( DisplayOption.SHOW_SEQ_NAMES, true );
                     final Options o = frame.getOptions();
-                    o.setAntialiasExport( false ); // crisp single-color glyphs, so a pixel is exactly one segment's color
+                    o.setAntialiasExport( false ); // as crisp as the platform draws them: core ink is classified by
+                                                   // COVERAGE (isInk), since macOS antialiases text regardless
                     o.setUseItalicScientificNames( true );
                     o.setGraphicsExportWhiteBackground( false ); // keep our forced colors (no light-theme override)
                     // Markers deliberately magenta / cyan, NOT pure red/green/blue/yellow: a scheme's own
@@ -545,10 +546,10 @@ public final class TaxonomyNodeLabelOverlapTest {
                     for( int y = 0; y < img.getHeight(); ++y ) {
                         for( int x = 0; x < img.getWidth(); ++x ) {
                             final int p = img.getRGB( x, y ) & 0xFFFFFF;
-                            if ( ( p == tax_rgb ) && ( x > tax_max_x ) ) {
+                            if ( isInk( p, tax_rgb ) && ( x > tax_max_x ) ) {
                                 tax_max_x = x;
                             }
-                            if ( ( p == seq_rgb ) && ( x < seq_min_x ) ) {
+                            if ( isInk( p, seq_rgb ) && ( x < seq_min_x ) ) {
                                 seq_min_x = x;
                             }
                         }
@@ -687,10 +688,10 @@ public final class TaxonomyNodeLabelOverlapTest {
         for( int y = y0; y < y1; ++y ) {
             for( int x = 0; x < img.getWidth(); ++x ) {
                 final int p = img.getRGB( x, y ) & 0xFFFFFF;
-                if ( p == tax ) {
+                if ( isInk( p, tax ) ) {
                     tax_max = Math.max( tax_max, x );
                 }
-                else if ( p == seq ) {
+                else if ( isInk( p, seq ) ) {
                     seq_min = Math.min( seq_min, x );
                 }
             }

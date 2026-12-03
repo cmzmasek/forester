@@ -322,7 +322,11 @@ public final class EmbeddedViewerTest {
                             + "fallback 600, is " + expected + " (" + viewport + ")" );
                 }
                 final int diameter = viewer.getMainPanel().getTreePanels().get( 0 ).radialDiameter();
-                if ( diameter != expected ) {
+                // fitted to the viewport as it was when the host laid the panel out. Under a Linux window manager the
+                // title bar arrives after the window is shown and the viewport then grows a few pixels (439 -> 444,
+                // measured under openbox); the diameter is the tab's zoom and, as everywhere, a resize keeps it. So the
+                // fit is allowed that much, and still tells a fitted tab from one left at the 600 px fallback
+                if ( Math.abs( diameter - expected ) > Math.max( 2, expected / 50 ) ) {
                     ok[ 0 ] = fail( "a radial tab not in front must be fitted to the viewport: diameter " + diameter
                             + ", viewport " + viewport );
                 }

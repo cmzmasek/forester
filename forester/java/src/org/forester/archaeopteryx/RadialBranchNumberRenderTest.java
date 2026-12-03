@@ -124,6 +124,14 @@ public final class RadialBranchNumberRenderTest {
                         PHYLOGENY_GRAPHICS_TYPE.CIRCULAR, PHYLOGENY_GRAPHICS_TYPE.UNROOTED } ) {
                     tp.setPhylogenyGraphicsType( gt );
                     checkDenseFan( tp, gt, ok, 900 );
+                    // the split the fixture is built to give, in any font: every long spoke's number, no short one's
+                    tp.getControlPanel().setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
+                    render( tp, 900, true, true );
+                    if ( ( tp.numbersDrawnForTest() != 24 ) || ( tp.numbersRefusedForBranchesForTest() != 72 ) ) {
+                        fail( ok, gt + ": the dense fan keeps the 24 long spokes' numbers and refuses the 72 short ones'"
+                                + " for a branch; got " + tp.numbersDrawnForTest() + " drawn, "
+                                + tp.numbersRefusedForBranchesForTest() + " refused for a branch" );
+                    }
                 }
                 // (5) short inner legs in CIRCULAR: a number on a leg a few px long reaches inward past the parent's
                 // radius, where the parent's ARC runs -- an arc is a branch line too. Circular only: the unrooted
@@ -414,20 +422,12 @@ public final class RadialBranchNumberRenderTest {
         // inside it): on a larger canvas the same 32 spokes have room, and a fan that crowds nowhere shows nothing
         checkDenseFan( tp, PHYLOGENY_GRAPHICS_TYPE.UNROOTED, ok, 513 ); // refuses some, keeps some, crosses nothing;
                                                                         // with auto-hide off the crossings appear
-        // the exact split is QUOTED -- the demo catalogue row and the file's own description both say "16 of the 32
-        // are drawn, 12 dropped for a spoke and 4 more for another number" -- so it is asserted, not printed: a
-        // quoted number that only a note reports rots without anyone noticing (a review find, 2026-09-27)
+        // what the demo catalogue row and the file's own description QUOTE -- the share drawn at a 900x600 window,
+        // and why the rest are dropped -- is checked where a user sees it, in DemoReadmeCountsTest: opened as File >
+        // Open does, in that window, painted as the screen paints. The split this harness once asserted here (16
+        // drawn, 12 for a spoke, 4 for another number) was its own square canvas without the tip names, not the
+        // window's: 3 drawn there in the font the suite drew in, 7 in the application's.
         cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
-        render( tp, 513, true, true );
-        final int drawn = tp.numbersDrawnForTest();
-        final int for_branch = tp.numbersRefusedForBranchesForTest();
-        final int for_number = tp.numbersSuppressedForTest() - for_branch - tp.numbersRefusedForLabelsForTest();
-        if ( ( drawn != 16 ) || ( for_branch != 12 ) || ( for_number != 4 ) ) {
-            fail( ok, "radial-numbers-crowded.xml at the 900x600 window: the README row and the generator's description "
-                    + "quote 16 drawn, 12 dropped for a spoke and 4 for another number; got " + drawn + " / " + for_branch
-                    + " / " + for_number + " -- if the rule or the font changed on purpose, update BOTH sentences and "
-                    + "regenerate the demo (demosAreFreshOk insists)" );
-        }
     }
 
     private static Phylogeny demo( final String name, final boolean[] ok ) {
@@ -464,16 +464,20 @@ public final class RadialBranchNumberRenderTest {
     }
 
     /**
-     * A star of 96 short tips, blank names, a length on every branch: in both radial layouts the spokes at a
-     * number's midpoint are closer than the number is tall, so some numbers cannot be placed without lying across
-     * a neighbour -- and some can.
+     * A star of 96 tips, blank names, a length on every branch: three short spokes, then a long one. In both
+     * radial layouts a short spoke's midpoint lies where the spokes are closer than a number is tall, so its number
+     * cannot be placed without lying across a neighbour; a long spoke's midpoint lies past the ends of the short
+     * ones, where its only neighbours are the other long spokes, four times as far apart, so its number has room.
+     * Some refused and some kept BY CONSTRUCTION, not by a fraction of a pixel: the earlier fan of lengths 0.25 /
+     * 0.30 / 0.35 kept 16 numbers in one font and none in the font the application draws in (Source Sans 3);
+     * this one keeps the 24 long spokes' numbers and refuses the 72 short ones' in either.
      */
     private static Phylogeny denseStar() {
         final PhylogenyNode root = new PhylogenyNode();
         for( int i = 0; i < 96; ++i ) {
             final PhylogenyNode tip = new PhylogenyNode();
             tip.setName( "" );
-            tip.setDistanceToParent( 0.25 + ( ( i % 3 ) * 0.05 ) );
+            tip.setDistanceToParent( ( ( i % 4 ) == 0 ) ? 0.8 : 0.25 );
             root.addAsChild( tip );
         }
         final Phylogeny phy = new Phylogeny();

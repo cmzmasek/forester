@@ -135,8 +135,8 @@ public final class NodeSupportSymbolTest {
                                     + scaled + " px)" );
                         }
                         // The dot takes the size the user sets (Settings > "Support dot size"; Christian, 2026-11-05):
-                        // at 3 and at 9 px it measures as a disc of THAT size, while the size-scaled dot -- whose
-                        // diameter IS the value -- ignores the setting. A 9 px dot is LARGER than the scaled dot, so
+                        // at 3, 9 and 12 px it measures as a disc of THAT size, while the size-scaled dot -- whose
+                        // diameter IS the value -- ignores the setting. A 12 px dot is LARGER than the scaled dot, so
                         // the default's "smaller than" above is a fact of the default, not of the mode.
                         final int default_size = mp.getOptions().getSupportDotSize();
                         if ( default_size != AptxConstants.SUPPORT_DOT_SIZE_DEFAULT ) {
@@ -145,7 +145,7 @@ public final class NodeSupportSymbolTest {
                                     + AptxConstants.SUPPORT_DOT_SIZE_DEFAULT + ", was " + default_size );
                         }
                         try {
-                            for( final int px : new int[] { 3, 9 } ) {
+                            for( final int px : new int[] { 3, 9, 12 } ) {
                                 mp.getOptions().setSupportDotSize( px );
                                 final int sized = verticalExtent( renderImage( tp, mp, SUPPORT_VISUALIZATION.THRESHOLD_MARKS ), i99 );
                                 final int want_sized = verticalExtent( referenceDisc( px, i99, bare ), i99 );
@@ -160,9 +160,11 @@ public final class NodeSupportSymbolTest {
                                     System.out.println( "  the size-scaled dot must ignore the support dot size: " + scaled
                                             + " px at the default, " + scaled_again + " px at " + px );
                                 }
-                                if ( ( px == 9 ) && !( sized > scaled ) ) {
+                                // compared at 12, not 9: the scaled dot is at most 8 px (7.94 at 99 %), and an antialiased
+                                // disc measures a pixel under its diameter -- 9 and 7.94 both measure 8 on Linux
+                                if ( ( px == 12 ) && !( sized > scaled ) ) {
                                     ok[ 0 ] = false;
-                                    System.out.println( "  a 9 px support dot (" + sized + " px) must be larger than the size-scaled dot ("
+                                    System.out.println( "  a 12 px support dot (" + sized + " px) must be larger than the size-scaled dot ("
                                             + scaled + " px)" );
                                 }
                             }

@@ -166,8 +166,26 @@ public final class SettingsDialogStackingTest {
                 }
                 ok[ 0 ] &= ck( seen[ 0 ].getOwner() == settings, what + ": the dialog is owned by Settings, not by "
                         + describe( seen[ 0 ].getOwner(), mf ) );
-                ok[ 0 ] &= ck( settings.getBounds().contains( seen_bounds[ 0 ] ), what
-                        + ": the dialog lies over Settings " + settings.getBounds() + ", at " + seen_bounds[ 0 ] );
+                // "over Settings" = centred on it, which is what an owner-relative placement promises. Not
+                // "inside it": on Linux the Reset to Defaults confirmation is 955 px wide, Settings 900. Only where
+                // the screen can hold the dialog centred there: a window system moves a dialog that would hang off
+                // the screen (a 1024x768 build machine), and that says nothing about who placed it
+                final Rectangle sb = settings.getBounds(), db = seen_bounds[ 0 ];
+                final Rectangle centred = new Rectangle( (int) Math.round( sb.getCenterX() - ( db.width / 2.0 ) ),
+                        (int) Math.round( sb.getCenterY() - ( db.height / 2.0 ) ), db.width, db.height );
+                final Rectangle screen = settings.getGraphicsConfiguration().getBounds();
+                if ( !screen.contains( centred ) ) {
+                    System.out.println( "  [SettingsDialogStackingTest] NOT CHECKED: " + what + " centred on Settings "
+                            + sb + " would leave the screen " + screen );
+                }
+                else {
+                    // within 10 px: under a Linux window manager the decorated windows' centres differ by 4-5 px
+                    // (openbox); the main window's centre is at least 300 px away (the precondition above)
+                    ok[ 0 ] &= ck( ( Math.abs( db.getCenterX() - sb.getCenterX() ) <= 10 )
+                            && ( Math.abs( db.getCenterY() - sb.getCenterY() ) <= 10 ), what
+                                    + ": the dialog lies over Settings, centred on it: Settings " + sb + ", dialog at "
+                                    + db );
+                }
             }
             // the ones that exist today: the tree font, the two time-axis calibrations, Reset to Defaults
             ok[ 0 ] &= ck( clicked.size() >= 4, "precondition: the ellipsis buttons were reached, " + clicked );

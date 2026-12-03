@@ -73,6 +73,9 @@ public final class PropertyDotAutoHideTest {
                 final MainPanel mp = mf[ 0 ].getMainPanel();
                 final TreePanel tp = mp.getCurrentTreePanel();
                 mp.getOptions().setDefaultNodeShapeSize( (short) 1 ); // 4 px dots: apart on 5 px rows
+                // the overview is not under test, and its viewport box -- drawn in the look-and-feel's accent, #2675BF,
+                // close to the first tip's #4E79A7 -- ran past the first tip on Linux, where the overview was shown
+                tp.getOptions().setShowOverview( false );
                 tp.setColorByPropertyRef( REF );
                 layRows( tp );
                 if ( tp.baseDotSize() != 4 ) {
@@ -143,16 +146,20 @@ public final class PropertyDotAutoHideTest {
                 if ( tp.isShowExternalDataForThisTab() ) {
                     ok[ 0 ] = fail( "fixture: the click must turn Show External Data off" );
                 }
-                else if ( !noneDrawn( countDots( tp, phy, colors ) ) ) {
-                    ok[ 0 ] = fail( "with Show External Data off no tip draws a dot" );
+                else {
+                    _first_found = null;
+                    if ( !noneDrawn( countDots( tp, phy, colors ) ) ) {
+                        ok[ 0 ] = fail( "with Show External Data off no tip draws a dot; found " + _first_found );
+                    }
                 }
                 mp.getControlPanel().checkboxForTest( DisplayOption.DISPLAY_EXTERNAL_DATA ).doClick();
                 if ( countDots( tp, phy, colors )[ 0 ] != 0 ) {
                     ok[ 0 ] = fail( "precondition: with Show External Data back on every tip has its dot again" );
                 }
                 tp.setColorByPropertyRef( null );
+                _first_found = null;
                 if ( !noneDrawn( countDots( tp, phy, colors ) ) ) {
-                    ok[ 0 ] = fail( "with Color-by off no tip draws a dot" );
+                    ok[ 0 ] = fail( "with Color-by off no tip draws a dot; found " + _first_found );
                 }
             } );
         }
@@ -215,6 +222,11 @@ public final class PropertyDotAutoHideTest {
                 for( int x = cx - 1; ( x <= ( cx + 1 ) ) && !found; ++x ) {
                     found = ( x >= 0 ) && ( y >= 0 ) && ( x < img.getWidth() ) && ( y < img.getHeight() )
                             && close( new Color( img.getRGB( x, y ) ), colors[ i ] );
+                    if ( found && ( _first_found == null ) ) {
+                        _first_found = "tip " + i + " '" + tip.getName() + "' at (" + cx + "," + cy + "), colour "
+                                + hex( colors[ i ] ) + ": pixel (" + x + "," + y + ") is " + hex( new Color( img.getRGB( x, y ) ) )
+                                + "; its 7x3 neighbourhood " + neighbourhood( img, cx, cy );
+                    }
                 }
             }
             if ( !found ) {
@@ -223,6 +235,27 @@ public final class PropertyDotAutoHideTest {
             ++i;
         }
         return new int[] { missing, TIPS - under_legend };
+    }
+
+    /** The first tip at which {@link #countDots} found a pixel of its colour, described, for the failure message: a
+     *  "no dot" check that fails must say WHAT it saw (it failed on Linux only, where no one could look). */
+    private static String _first_found;
+
+    private static String hex( final Color c ) {
+        return String.format( "#%06X", c.getRGB() & 0xFFFFFF );
+    }
+
+    private static String neighbourhood( final BufferedImage img, final int cx, final int cy ) {
+        final StringBuilder sb = new StringBuilder();
+        for( int y = cy - 1; y <= ( cy + 1 ); ++y ) {
+            sb.append( "[" );
+            for( int x = cx - 1; x <= ( cx + 5 ); ++x ) {
+                sb.append( ( ( x >= 0 ) && ( y >= 0 ) && ( x < img.getWidth() ) && ( y < img.getHeight() ) )
+                        ? hex( new Color( img.getRGB( x, y ) ) ) : "-" ).append( x < ( cx + 5 ) ? " " : "" );
+            }
+            sb.append( "]" );
+        }
+        return sb.toString();
     }
 
     private static boolean close( final Color a, final Color b ) {

@@ -98,9 +98,15 @@ public final class ClustergramRenderTest {
                     else {
                         final int below_on = darkText( on, on_bottom + 3, on_bottom + 60 );
                         final int below_off = darkText( off, off_bottom + 3, off_bottom + 60 );
-                        if ( below_on < 300 ) {
-                            fail( ok, "clustergram: tip labels should draw BELOW the columns when the option is on, "
-                                    + "got " + below_on + " dark px" );
+                        // counted by LABEL, not by pixel: in this orientation each tip's name is its own column of ink,
+                        // a tip spacing apart, so "every label is below" is the number of separate columns there.
+                        // (A floor of dark pixels measured one font: 428 px in Arial Unicode MS, 283 in Source Sans 3.)
+                        final int tips = tp.getPhylogeny().getNumberOfExternalNodes();
+                        final int labels_below = labelColumns( on, on_bottom + 3, on.getHeight() );
+                        if ( labels_below != tips ) {
+                            fail( ok, "clustergram: every tip label should draw BELOW the columns when the option is on, "
+                                    + "found " + labels_below + " separate labels there for " + tips + " tips (" + below_on
+                                    + " dark px)" );
                         }
                         if ( below_off > ( below_on / 3 ) ) {
                             fail( ok, "without the clustergram layout, the tip labels should NOT be below the columns "
@@ -154,6 +160,27 @@ public final class ClustergramRenderTest {
             }
         }
         return -1;
+    }
+
+    /** How many separate columns of dark ink the row band [y0, y1) holds: runs of x with any dark pixel, a gap of
+     *  up to 4 px closing (a vertical label's strokes leave such gaps; neighbouring tips' labels are ~60 px apart). */
+    private static int labelColumns( final BufferedImage img, final int y0, final int y1 ) {
+        int columns = 0;
+        int last = -100;
+        for( int x = 0; x < img.getWidth(); ++x ) {
+            boolean any = false;
+            for( int y = Math.max( 0, y0 ); ( y < Math.min( img.getHeight(), y1 ) ) && !any; ++y ) {
+                final int rgb = img.getRGB( x, y );
+                any = ( ( ( rgb >> 16 ) & 0xFF ) < 120 ) && ( ( ( rgb >> 8 ) & 0xFF ) < 120 ) && ( ( rgb & 0xFF ) < 120 );
+            }
+            if ( any ) {
+                if ( ( x - last ) > 4 ) {
+                    ++columns;
+                }
+                last = x;
+            }
+        }
+        return columns;
     }
 
     /** Count of clearly-dark (text ink) pixels in the row band [y0, y1). */

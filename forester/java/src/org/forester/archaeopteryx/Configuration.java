@@ -75,6 +75,12 @@ public final class Configuration {
 
 
     static {
+        // Every way in -- the application, aptx_render, a viewer embedded in another program, the tests -- draws in
+        // the bundled font, so the default is chosen only after it is registered. Archaeopteryx.main registers it
+        // earlier too, for its own AWT ordering; registering twice is a no-op. Without this, only the application
+        // drew in it and everything else in the first installed family of DEFAULT_FONT_CHOICES (Arial Unicode MS
+        // on macOS, Liberation Sans or DejaVu on Linux, Arial on Windows).
+        FontResources.registerBundledFonts();
         for (final String font_name : AptxConstants.DEFAULT_FONT_CHOICES) {
             if (Arrays.binarySearch(AptxUtil.getAvailableFontFamiliesSorted(), font_name) >= 0) {
                 DEFAULT_FONT_FAMILY = font_name;

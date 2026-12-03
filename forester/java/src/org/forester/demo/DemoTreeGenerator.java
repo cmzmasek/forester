@@ -3483,7 +3483,7 @@ public final class DemoTreeGenerator {
                              + "the number is tall, so that number could only be drawn ACROSS a neighbour's spoke -- "
                              + "where it would read as that branch's length. \"Auto-hide Labels\" (on by default) "
                              + "drops exactly those and keeps the rest, which ride the LONG spokes farther out where "
-                             + "the fan has opened up (at a 900x600 window 16 of the 32 are drawn, 12 dropped for a spoke and 4 more for another number); switch it off to see every number drawn and the "
+                             + "the fan has opened up (at a 900x600 window fewer than half of the 32 are drawn, all of them on the longer spokes; the others are dropped where they would cross a spoke or another number); switch it off to see every number drawn and the "
                              + "crossings it was hiding, or zoom in (Y+) and watch them return as the spokes "
                              + "spread apart. A branch is an obstacle to a number just as another number is, and "
                              + "nothing is hidden unless a line really runs through the ink. Compare "
@@ -3502,7 +3502,8 @@ public final class DemoTreeGenerator {
         // 60 deep, NOT a dozen: the numbers only actually collide once the rows are closer than a line of text,
         // and at a normal window a 17-tip tree leaves them ~35 px apart -- a demo of crowding that does not crowd.
         // MEASURED on the generated file at 900x600: 0 of 16 numbers suppressed at the original 17 tips; here
-        // 30 of 41 numbers and 24 of 61 symbols, all of them back when "Auto-hide Labels" is switched off.
+        // 30 of 41 numbers and, with size-scaled support dots, about half of the 61 symbols (28 to 30 over a
+        // window 20 px either side), all of them back when "Auto-hide Labels" is switched off. DemoReadmeCountsTest.
         for( int i = 0; i < 60; ++i ) {
             final PhylogenyNode inner = clade( 0.0004,
                                                conf( blLeaf( "nested_tip_" + ( i + 1 ), 0.40 ), 41 + ( i % 55 ) ) );
@@ -3517,15 +3518,16 @@ public final class DemoTreeGenerator {
         cursor.addAsChild( conf( clade( 0.0, blLeaf( "zero_branch_tip_a", 0.30 ),
                                         blLeaf( "zero_branch_tip_b", 0.30 ) ), 88 ) );
         return tree( root, "Auto-hide crowded data (zero-length nest)",
-                     "Fourteen internal branches of essentially no length, each carrying a bootstrap value -- an "
+                     "Sixty internal branches of essentially no length, each carrying a bootstrap value -- an "
                              + "arbitrarily resolved polytomy, the shape real consensus trees have. A support "
                              + "number is drawn CENTRED on its branch, so here each one reaches far past both ends "
                              + "and lands on its neighbours. With \"Auto-hide Labels\" on (the default) a number "
                              + "is drawn only where nothing already drawn is in its way, and the support SYMBOLS "
                              + "are thinned the same way -- never shrunk, because in the size-scaled mode a "
                              + "symbol's diameter IS its value. Switch the checkbox off to draw every number and "
-                             + "see what it is hiding (30 of 41 numbers and 24 of 61 symbols are dropped at a "
-                             + "900x600 window), or zoom in (Y+) and watch them come back as room appears -- "
+                             + "see what it is hiding (at a 900x600 window 30 of the 41 numbers are dropped, and "
+                             + "with \"Show support as: size-scaled dots\" about half of the 61 symbols), or zoom in "
+                             + "(Y+) and watch them come back as room appears -- "
                              + "nothing is hidden except where something already drawn is in the way. The branch "
                              + "of length EXACTLY zero near the bottom is the reason the rule asks about overlap "
                              + "rather than about branch length: give it room (zoom in, or switch auto-hide off) "

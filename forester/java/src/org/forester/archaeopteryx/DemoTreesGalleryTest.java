@@ -295,7 +295,9 @@ public final class DemoTreesGalleryTest {
             // documented, undoable tree mutation (provenance + undo), exactly as the menu item would perform it
             java.util.List<String> table_order = null;
             try {
-                final String[] header = DemoTrees.loadText( "pangenome-presence-absence.tsv" ).split( "\n", 2 )[ 0 ]
+                // the header is the first LINE however it ends: a Windows checkout (git's autocrlf) gives the
+                // bundled copy \r\n, and a bare "\n" split left "mobA\r" as the last gene
+                final String[] header = DemoTrees.loadText( "pangenome-presence-absence.tsv" ).split( "\r?\n", 2 )[ 0 ]
                         .split( "\t", -1 );
                 table_order = new java.util.ArrayList<String>();
                 for( int c = 1; c < header.length; ++c ) {
@@ -347,7 +349,7 @@ public final class DemoTreesGalleryTest {
             // teach nothing, and nothing else here would say so.
             java.util.List<String> table_order = null;
             try {
-                final String[] header = DemoTrees.loadText( "sparse-accessory-genome.tsv" ).split( "\n", 2 )[ 0 ]
+                final String[] header = DemoTrees.loadText( "sparse-accessory-genome.tsv" ).split( "\r?\n", 2 )[ 0 ]
                         .split( "\t", -1 );
                 table_order = new java.util.ArrayList<String>();
                 for( int c = 1; c < header.length; ++c ) {

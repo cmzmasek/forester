@@ -49,6 +49,11 @@ import org.forester.phylogeny.PhylogenyNode;
 public final class RadialTipLabelRenderTest {
 
     private static final int TIPS = 96;
+    /** The unrooted crowded fan's tip count. With 96 the short tips' labels, once the tree share has shrunk them,
+     *  were 8.5 px tall in one font and 8.0 in the font the application draws in (Source Sans 3), and the spokes
+     *  ran between the two: crowded in the first, not at all in the second. At 144 the spokes are a third closer
+     *  and the fan crowds alike in both (72 overlapping pairs; 108 drawn, 36 hidden). */
+    private static final int UNROOTED_TIPS = 144;
 
     public static void main( final String[] args ) {
         final boolean ok = test();
@@ -61,7 +66,8 @@ public final class RadialTipLabelRenderTest {
             return true;
         }
         try {
-            return labelsOk();
+            final boolean labels = labelsOk();
+            return unrootedCrowdedOk() && labels;
         }
         catch ( final Exception e ) {
             e.printStackTrace();
@@ -86,14 +92,9 @@ public final class RadialTipLabelRenderTest {
                 frame.showWhole();
                 tp.setRecordLabelBoxesForTest( true );
 
-                // (1) UNROOTED, labels along the spoke: the short tips crowd, the long ones do not
+                // (1) and (2), the UNROOTED crowded fan and the found node on it, run on their own denser fan:
+                // unrootedCrowdedOk
                 frame.getOptions().setNodeLabelDirection( NODE_LABEL_DIRECTION.RADIAL );
-                tp.setPhylogenyGraphicsType( PHYLOGENY_GRAPHICS_TYPE.UNROOTED );
-                crowdedFan( tp, cp, "UNROOTED radial", ok, true );
-                inkInsideBoxes( tp, "UNROOTED radial", ok );
-
-                // (2) the found node: a label that the rule would hide is drawn all the same, and claims its place
-                foundNode( tp, frame, phy, "UNROOTED radial", 900, ok );
 
                 // (3) CIRCULAR along the spoke: every tip label on the ring at even spacing -- nothing overlaps,
                 // nothing is hidden -- as a cladogram AND as a phylogram, because every circular phylogram carries
@@ -122,7 +123,7 @@ public final class RadialTipLabelRenderTest {
                 // (4) CIRCULAR lying flat, as a phylogram: flat labels stack on each other, and the rule hides the
                 // ones that would -- exactly, so the rest are clear
                 frame.getOptions().setNodeLabelDirection( NODE_LABEL_DIRECTION.HORIZONTAL );
-                crowdedFan( tp, cp, "CIRCULAR horizontal", ok, false );
+                crowdedFan( tp, cp, "CIRCULAR horizontal", ok, false, TIPS );
                 inkInsideBoxes( tp, "CIRCULAR horizontal", ok );
                 frame.getOptions().setNodeLabelDirection( NODE_LABEL_DIRECTION.RADIAL );
 
@@ -301,12 +302,50 @@ public final class RadialTipLabelRenderTest {
     }
 
     /**
+     * (1) UNROOTED, labels along the spoke, on {@link #UNROOTED_TIPS} tips of two lengths: the short tips crowd, the
+     * long ones do not. (2) The found node on that fan: a label the rule would hide is drawn all the same, and claims
+     * its place. In a window of its own, opened as the main one is, so the load-time fit is the same.
+     */
+    private static boolean unrootedCrowdedOk() throws Exception {
+        final Phylogeny phy = starOfTwoLengths( UNROOTED_TIPS );
+        final MainFrame[] mf = new MainFrame[ 1 ];
+        SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] { phy },
+                new Configuration(), "radiallabels-unrooted" ) );
+        final boolean[] ok = { true };
+        SwingUtilities.invokeAndWait( () -> {
+            final MainFrame frame = mf[ 0 ];
+            try {
+                final TreePanel tp = frame.getMainPanel().getCurrentTreePanel();
+                final ControlPanel cp = tp.getControlPanel();
+                frame.getOptions().setSupportVisualization( Options.SUPPORT_VISUALIZATION.NONE );
+                cp.setTreeDisplayType( Options.PHYLOGENY_DISPLAY_TYPE.UNALIGNED_PHYLOGRAM );
+                cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
+                frame.showWhole();
+                tp.setRecordLabelBoxesForTest( true );
+                frame.getOptions().setNodeLabelDirection( NODE_LABEL_DIRECTION.RADIAL );
+                tp.setPhylogenyGraphicsType( PHYLOGENY_GRAPHICS_TYPE.UNROOTED );
+                crowdedFan( tp, cp, "UNROOTED radial", ok, true, UNROOTED_TIPS );
+                inkInsideBoxes( tp, "UNROOTED radial", ok );
+                foundNode( tp, frame, phy, "UNROOTED radial", 900, ok );
+            }
+            catch ( final Exception e ) {
+                e.printStackTrace();
+                fail( ok, "UNROOTED radial: threw: " + e );
+            }
+            finally {
+                frame.dispose();
+            }
+        } );
+        return ok[ 0 ];
+    }
+
+    /**
      * On a fan too dense for its labels: auto-hide ON hides some, keeps some, and the kept ones never overlap;
      * auto-hide OFF draws every one, and they do overlap (so the fixture is really crowded). {@code all_fit_expected}
      * is not asserted -- it only names the layout in the messages.
      */
     private static void crowdedFan( final TreePanel tp, final ControlPanel cp, final String what, final boolean[] ok,
-                                    final boolean unrooted ) {
+                                    final boolean unrooted, final int tips ) {
         cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
         render( tp, 900, false, true );
         final List<double[]> on = tp.labelBoxesForTest();
@@ -318,9 +357,9 @@ public final class RadialTipLabelRenderTest {
         final int drawn_off = tp.labelsDrawnForTest(), hidden_off = tp.labelsHiddenForTest();
         final int pairs_off = overlappingPairs( tp.labelBoxesForTest(), -1 );
         cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
-        if ( ( drawn_off != TIPS ) || ( hidden_off != 0 ) ) {
+        if ( ( drawn_off != tips ) || ( hidden_off != 0 ) ) {
             fail( ok, what + ": with auto-hide off every label is drawn (drawn " + drawn_off + " hidden " + hidden_off
-                    + " of " + TIPS + ")" );
+                    + " of " + tips + ")" );
         }
         if ( pairs_off == 0 ) {
             fail( ok, what + ": precondition -- with auto-hide off the labels must overlap (0 pairs), so this fan "
@@ -337,9 +376,9 @@ public final class RadialTipLabelRenderTest {
         if ( drawn_on == 0 ) {
             fail( ok, what + ": the rule must hide what overlaps, not everything (0 drawn, " + hidden_on + " hidden)" );
         }
-        if ( ( drawn_on + hidden_on ) != TIPS ) {
+        if ( ( drawn_on + hidden_on ) != tips ) {
             fail( ok, what + ": drawn + hidden must account for every tip (" + drawn_on + " + " + hidden_on + " != "
-                    + TIPS + ")" );
+                    + tips + ")" );
         }
     }
 
@@ -1166,15 +1205,19 @@ public final class RadialTipLabelRenderTest {
     }
 
     /**
-     * A star of 96 named tips whose lengths alternate short and long: in the unrooted layout the short tips sit at
-     * a third of the fan's radius, where the spokes are closer than a label is tall, while the long tips at the rim
-     * have room -- so the rule must hide some and keep some. The long spokes' branch-length numbers sit at half
+     * A star of named tips ({@link #TIPS}, or as many as asked) whose lengths alternate short and long: in the
+     * unrooted layout the short tips sit at a third of the fan's radius, where the spokes are closer than a label is
+     * tall, while the long tips at the rim have room -- so the rule must hide some and keep some. The long spokes' branch-length numbers sit at half
      * their length, level with the short tips' labels on the neighbouring spokes, which is where a number meets a
      * label.
      */
     private static Phylogeny starOfTwoLengths() {
+        return starOfTwoLengths( TIPS );
+    }
+
+    private static Phylogeny starOfTwoLengths( final int tips ) {
         final PhylogenyNode root = new PhylogenyNode();
-        for( int i = 0; i < TIPS; ++i ) {
+        for( int i = 0; i < tips; ++i ) {
             final PhylogenyNode tip = new PhylogenyNode();
             tip.setName( "tip_" + i + "_named" );
             tip.setDistanceToParent( ( ( i % 2 ) == 0 ) ? 0.2 : 0.6 );

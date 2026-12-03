@@ -20297,8 +20297,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** Test hook: the box {@code node}'s branch numbers claimed in the last paint, or null: {@code {x, y, w, h}} in
      *  device space, then the geometry it was built from -- {@code mid_x, mid_y, m} (the frame's rotation) and the
      *  local box {@code box_w} wide from {@code top} to {@code bottom} in that frame -- so a test can reason about
-     *  the ROTATED box and not only its axis-aligned bounds -- and last whether the claim was GRANTED (1) or the
-     *  numbers were dropped as crowded (0). */
+     *  the ROTATED box and not only its axis-aligned bounds -- then, at index 10, whether the claim was GRANTED (1) or
+     *  the numbers were dropped as crowded (0), and last the ink's top and bottom in that frame. */
     final float[] radialNumberClaimForTest(final PhylogenyNode node) {
         return (_radial_number_claims == null) ? null : _radial_number_claims.get(Long.valueOf(node.getId()));
     }
