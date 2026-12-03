@@ -90,8 +90,11 @@ public final class LegendStackingTest {
         try {
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy }, new Configuration(), "stacking" ) );
+            final java.awt.Dimension frame_size = settledSize( mf[ 0 ]._window );
+            final TreePanel[] tp_of = { null };
+            SwingUtilities.invokeAndWait( () -> tp_of[ 0 ] = mf[ 0 ].getMainPanel().getCurrentTreePanel() );
+            final TreePanel tp = tp_of[ 0 ];
             SwingUtilities.invokeAndWait( () -> {
-                final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                 for ( final Object[] layout : LAYOUTS ) {
                     final String name = (String) layout[ 0 ];
                     // (1) Color-by + pies: the pies go to the bottom LEFT in EVERY layout, clear of the Color-by key
@@ -155,19 +158,28 @@ public final class LegendStackingTest {
                     }
                     tp.setSizeLegendOffsetForTest( null );
                 }
-                // (6) a SHORT window: the Color-by key (top right) and the Size-by key (bottom right, beside it) meet.
-                // Stacking up would push the Size-by key off the top, so it goes sideways -- left of the Color-by key,
-                // inside the view; and in a view too small for that too, it keeps its plain corner (overlap beats
-                // out of sight)
-                set( tp, "beast:location", "data:sz", null );
-                final java.awt.Dimension frame_size = mf[ 0 ]._window.getSize();
-                for ( final Object[] layout : LAYOUTS ) {
-                    final String name = (String) layout[ 0 ];
+            } );
+            // (6) a SHORT window: the Color-by key (top right) and the Size-by key (bottom right, beside it) meet.
+            // Stacking up would push the Size-by key off the top, so it goes sideways -- left of the Color-by key,
+            // inside the view; and in a view too small for that too, it keeps its plain corner (overlap beats
+            // out of sight). Every resize is waited out OFF the event thread before anything is measured: a window
+            // system can report a size it was asked for EARLIER after a new one was set (macOS read 298 px tall
+            // straight after setSize(900, 900), the shrink then asked for a negative height, and the view read 0x0).
+            SwingUtilities.invokeAndWait( () -> set( tp, "beast:location", "data:sz", null ) );
+            for ( final Object[] layout : LAYOUTS ) {
+                final String name = (String) layout[ 0 ];
+                final int[] key_h = new int[ 2 ];
+                SwingUtilities.invokeAndWait( () -> {
                     paint( mf[ 0 ], tp, layout );
-                    final int color_h = tp.getPropertyLegendBounds().height;
-                    final int size_h = tp.getSizeLegendBounds().height;
-                    // a view in which the two keys, each at its corner, are closer than the gap
-                    shrinkViewTo( mf[ 0 ], tp, ( color_h + size_h + INSET + INSET ) - 4, frame_size );
+                    key_h[ 0 ] = tp.getPropertyLegendBounds().height;
+                    key_h[ 1 ] = tp.getSizeLegendBounds().height;
+                } );
+                final int color_h = key_h[ 0 ];
+                final int size_h = key_h[ 1 ];
+                // a view in which the two keys, each at its corner, are closer than the gap
+                shrinkViewTo( mf[ 0 ], tp, ( color_h + size_h + INSET + INSET ) - 4, frame_size );
+                final boolean[] view_ok = { true };
+                SwingUtilities.invokeAndWait( () -> {
                     paint( mf[ 0 ], tp, layout );
                     final Rectangle view = tp.getVisibleRect();
                     final Rectangle color = tp.getPropertyLegendBounds();
@@ -176,9 +188,8 @@ public final class LegendStackingTest {
                             || ( view.height < ( Math.max( color_h, size_h ) + INSET + INSET ) ) ) {
                         ok[ 0 ] = fail( name + ": precondition: a view where the two corners meet but one key fits, got "
                                 + view );
-                        mf[ 0 ]._window.setSize( frame_size );
-                        mf[ 0 ]._window.validate();
-                        continue;
+                        view_ok[ 0 ] = false;
+                        return;
                     }
                     if ( !view.contains( size ) || !view.contains( color ) ) {
                         ok[ 0 ] = fail( name + ": in a short window both keys stay in view, got " + color + " / " + size
@@ -193,25 +204,31 @@ public final class LegendStackingTest {
                     if ( ( size.x + size.width ) > color.x ) {
                         ok[ 0 ] = fail( name + ": the Size-by key goes LEFT of the Color-by key, got " + size + " / " + color );
                     }
+                } );
+                if ( view_ok[ 0 ] ) {
                     // too small for either way: the plain bottom-right corner
                     shrinkViewTo( mf[ 0 ], tp, size_h + INSET + INSET + 2, frame_size );
-                    mf[ 0 ]._window.setSize( 260, mf[ 0 ]._window.getHeight() );
-                    mf[ 0 ]._window.validate();
-                    paint( mf[ 0 ], tp, layout );
-                    final Rectangle tiny = tp.getVisibleRect();
-                    final Rectangle size2 = tp.getSizeLegendBounds();
-                    if ( tiny.width >= ( tp.getPropertyLegendBounds().width + size2.width + ( 3 * INSET ) ) ) {
-                        ok[ 0 ] = fail( name + ": precondition: a view too narrow for the keys side by side, got " + tiny );
-                    }
-                    // the plain corner, clamped into the view as the corner itself is
-                    else if ( ( size2.x != Math.max( tiny.x, ( tiny.x + tiny.width ) - size2.width - INSET ) )
-                            || ( size2.y != Math.max( tiny.y, ( tiny.y + tiny.height ) - size2.height - INSET ) ) ) {
-                        ok[ 0 ] = fail( name + ": with no room either way a key keeps its plain corner, got " + size2
-                                + " in " + tiny );
-                    }
-                    mf[ 0 ]._window.setSize( frame_size );
-                    mf[ 0 ]._window.validate();
+                    final int[] h_now = { 0 };
+                    SwingUtilities.invokeAndWait( () -> h_now[ 0 ] = mf[ 0 ]._window.getHeight() );
+                    sizeFrame( mf[ 0 ]._window, new java.awt.Dimension( 260, h_now[ 0 ] ) );
+                    SwingUtilities.invokeAndWait( () -> {
+                        paint( mf[ 0 ], tp, layout );
+                        final Rectangle tiny = tp.getVisibleRect();
+                        final Rectangle size2 = tp.getSizeLegendBounds();
+                        if ( tiny.width >= ( tp.getPropertyLegendBounds().width + size2.width + ( 3 * INSET ) ) ) {
+                            ok[ 0 ] = fail( name + ": precondition: a view too narrow for the keys side by side, got " + tiny );
+                        }
+                        // the plain corner, clamped into the view as the corner itself is
+                        else if ( ( size2.x != Math.max( tiny.x, ( tiny.x + tiny.width ) - size2.width - INSET ) )
+                                || ( size2.y != Math.max( tiny.y, ( tiny.y + tiny.height ) - size2.height - INSET ) ) ) {
+                            ok[ 0 ] = fail( name + ": with no room either way a key keeps its plain corner, got " + size2
+                                    + " in " + tiny );
+                        }
+                    } );
                 }
+                sizeFrame( mf[ 0 ]._window, frame_size );
+            }
+            SwingUtilities.invokeAndWait( () -> {
                 set( tp, null, null, null );
                 // (5) outside a paint pass nothing is claimed: a legend drawn on its own lands on its plain corner
                 final BufferedImage scratch = new BufferedImage( 400, 300, BufferedImage.TYPE_INT_ARGB );
@@ -261,6 +278,7 @@ public final class LegendStackingTest {
         try {
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy }, new Configuration(), "stacking-br" ) );
+            settledSize( mf[ 0 ]._window );
             SwingUtilities.invokeAndWait( () -> {
                 final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                 final Options o = mf[ 0 ].getOptions();
@@ -344,15 +362,50 @@ public final class LegendStackingTest {
     }
 
     /** Shrinks the frame until the tree panel's view is {@code h} tall (the panel sits in a scroll pane, so only
-     *  the frame's size moves the viewport). */
+     *  the frame's size moves the viewport). Off the event thread: each resize is waited out. */
     private static void shrinkViewTo( final MainFrame frame, final TreePanel tp, final int h,
-                                      final java.awt.Dimension frame_size ) {
+                                      final java.awt.Dimension frame_size ) throws Exception {
         final JFrame f = frame._window;
-        f.setSize( frame_size );
-        f.validate();
-        final int chrome = f.getHeight() - tp.getVisibleRect().height;
-        f.setSize( frame_size.width, chrome + h );
-        f.validate();
+        sizeFrame( f, frame_size );
+        final int[] chrome = { 0 };
+        SwingUtilities.invokeAndWait( () -> chrome[ 0 ] = f.getHeight() - tp.getVisibleRect().height );
+        sizeFrame( f, new java.awt.Dimension( frame_size.width, chrome[ 0 ] + h ) );
+    }
+
+    /** Off the event thread: sets {@code f} to {@code want}, then waits until it has kept that size for 300 ms --
+     *  or, should the window system hold it at another, until that has held for a second (at most 3 s). */
+    private static void sizeFrame( final JFrame f, final java.awt.Dimension want ) throws Exception {
+        SwingUtilities.invokeAndWait( () -> {
+            f.setSize( want );
+            f.validate();
+        } );
+        waitForSize( f, want );
+        SwingUtilities.invokeAndWait( () -> f.validate() );
+    }
+
+    /** Off the event thread: the size {@code f} settles at (unchanged for a second, at most 3 s). */
+    private static java.awt.Dimension settledSize( final JFrame f ) throws Exception {
+        return waitForSize( f, null );
+    }
+
+    private static java.awt.Dimension waitForSize( final JFrame f, final java.awt.Dimension want ) throws Exception {
+        final java.awt.Dimension[] now = { null };
+        java.awt.Dimension last = null;
+        long unchanged_since = System.currentTimeMillis();
+        final long end = unchanged_since + 3000;
+        while ( true ) {
+            SwingUtilities.invokeAndWait( () -> now[ 0 ] = f.getSize() );
+            if ( !now[ 0 ].equals( last ) ) {
+                last = now[ 0 ];
+                unchanged_since = System.currentTimeMillis();
+            }
+            final long held = System.currentTimeMillis() - unchanged_since;
+            if ( ( ( want != null ) && now[ 0 ].equals( want ) && ( held >= 300 ) ) || ( held >= 1000 )
+                    || ( System.currentTimeMillis() > end ) ) {
+                return now[ 0 ];
+            }
+            Thread.sleep( 50 );
+        }
     }
 
     private static void dispose( final MainFrame[] mf ) throws Exception {
