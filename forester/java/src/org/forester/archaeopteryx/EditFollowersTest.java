@@ -68,7 +68,8 @@ public final class EditFollowersTest {
         }
         try {
             boolean ok = bandsFollowAWrite();
-            ok = columnFollowsAWrite() && ok; // one failed check must not skip the next
+            ok = bandsFollowAReroot() && ok; // one failed check must not skip the next
+            ok = columnFollowsAWrite() && ok;
             ok = nodeWindowFollowsBulkWrites() && ok;
             return ok;
         }
@@ -130,6 +131,78 @@ public final class EditFollowersTest {
             dispose( mf );
         }
         return ok[ 0 ];
+    }
+
+    /**
+     * A reroot changes the clades: the bands are those of the rerooted tree, as a fresh opening of it draws them (the
+     * archaeopteryx.js session's repro, 2026-12-03: tips a1,a2 = X | b1,b2 = Y | c1 = X, rerooted at b1; 0.11.204 kept
+     * the Y band on its old root, spanning a1, a2, b2 and c1).
+     */
+    private static boolean bandsFollowAReroot() throws Exception {
+        final Phylogeny phy = Phylogeny.createInstanceFromNhxString( "(((a1:1,a2:1):1,(b1:1,b2:1):1):1,c1:1)" );
+        for( final PhylogenyNode n : phy.getExternalNodes() ) {
+            final org.forester.phylogeny.data.Taxonomy t = new org.forester.phylogeny.data.Taxonomy();
+            t.setScientificName( n.getName().startsWith( "b" ) ? "Y" : "X" );
+            t.setRank( "genus" );
+            n.getNodeData().setTaxonomy( t );
+        }
+        phy.setRooted( true );
+        final String[] after = { null };
+        final Phylogeny[] rerooted = { null };
+        final MainFrame[] mf = new MainFrame[ 1 ];
+        SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
+                .createInstance( new Phylogeny[] { phy }, new Configuration(), "reroot" ) );
+        try {
+            SwingUtilities.invokeAndWait( () -> {
+                final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
+                tp.setCladeLevels( Arrays.asList( new CladeLevel.Spec( "genus", CLADE_LABEL_ANGLE.VERTICAL ) ),
+                                   CLADE_VIS.BOXES, false, TaxonSource.TREE );
+                PhylogenyNode b1 = null;
+                for( final PhylogenyNode n : tp.getPhylogeny().getExternalNodes() ) {
+                    if ( "b1".equals( n.getName() ) ) {
+                        b1 = n;
+                    }
+                }
+                tp.reRoot( b1 );
+                after[ 0 ] = bandsAsText( tp );
+                rerooted[ 0 ] = tp.getPhylogeny().copy();
+            } );
+        }
+        finally {
+            dispose( mf[ 0 ] );
+        }
+        final MainFrame fresh = open( rerooted[ 0 ], "fresh" );
+        final String[] expected = { null };
+        try {
+            SwingUtilities.invokeAndWait( () -> {
+                final TreePanel tp = fresh.getMainPanel().getCurrentTreePanel();
+                tp.setCladeLevels( Arrays.asList( new CladeLevel.Spec( "genus", CLADE_LABEL_ANGLE.VERTICAL ) ),
+                                   CLADE_VIS.BOXES, false, TaxonSource.TREE );
+                expected[ 0 ] = bandsAsText( tp );
+            } );
+        }
+        finally {
+            dispose( fresh );
+        }
+        return check( "[X[a1, a2, c1], Y[b1], Y[b2]]".equals( expected[ 0 ] ), "precondition: the rerooted tree opened afresh "
+                + "has its own bands, got " + expected[ 0 ] )
+                && check( expected[ 0 ].equals( after[ 0 ] ), "the clade bands must follow a reroot: " + after[ 0 ]
+                        + ", a fresh opening of the rerooted tree " + expected[ 0 ] );
+    }
+
+    /** Each band as taxon[its tips], sorted. */
+    private static String bandsAsText( final TreePanel tp ) {
+        final List<String> out = new ArrayList<>();
+        for( final CladeBand b : tp.cladeBandsForTest() ) {
+            final List<String> tips = new ArrayList<>();
+            for( final PhylogenyNode n : b.getRoot().getAllExternalDescendants() ) {
+                tips.add( n.getName() );
+            }
+            java.util.Collections.sort( tips );
+            out.add( b.getTaxon() + tips );
+        }
+        java.util.Collections.sort( out );
+        return out.toString();
     }
 
     /** The taxon of the band whose clade holds {@code tip} (the nearest band root at or above it), or null. */
@@ -288,7 +361,10 @@ public final class EditFollowersTest {
 
     private static MainFrame open( final String name ) throws Exception {
         final File file = new File( System.getProperty( "user.dir" ), DEMO );
-        final Phylogeny phy = FigureRenderer.readTrees( file )[ 0 ];
+        return open( FigureRenderer.readTrees( file )[ 0 ], name );
+    }
+
+    private static MainFrame open( final Phylogeny phy, final String name ) throws Exception {
         final MainFrame[] mf = new MainFrame[ 1 ];
         SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                 .createInstance( new Phylogeny[] { phy }, new Configuration(), name ) );
