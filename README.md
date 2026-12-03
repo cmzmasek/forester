@@ -197,7 +197,9 @@ java -Duser.dir="$(pwd)" -cp "forester/java/classes:forester/java/resources/*" o
 
 It prints `Failed tests: 0` on success. Many of its tests drive the Archaeopteryx
 window, so run it with a display: without one (headless, as on a CI server) those
-tests pass without doing anything. On a high-resolution (Retina) screen add
+tests pass without doing anything. GitHub runs it on every push to master on Linux, under a
+virtual display (`xvfb-run`) with and without a window manager, and on Windows
+(`.github/workflows/test-suite.yml`). On a high-resolution (Retina) screen add
 `-Dsun.java2d.uiScale=1`, which one label-spacing test needs. Any test class also runs on
 its own (the tests are kept out of the shipped jar), for example:
 
