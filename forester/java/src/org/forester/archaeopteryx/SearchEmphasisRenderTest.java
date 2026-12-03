@@ -86,8 +86,8 @@ public final class SearchEmphasisRenderTest {
                     final int w = 620, h = 560;
                     // BASELINE: both emphases off
                     final BufferedImage base = render( frame, tp, o, false, false, w, h );
-                    final int red_base = redInk( base, found );
-                    final int dark_base = darkInk( base, other );
+                    final int red_base = redInk( base, tp, found );
+                    final int dark_base = darkInk( base, tp, other );
                     if ( red_base < 40 ) {
                         fail( ok, "the found label should already be red (found color); got " + red_base + " red px" );
                     }
@@ -96,22 +96,22 @@ public final class SearchEmphasisRenderTest {
                     }
                     // BOLD ON: the found (red) label gains ink
                     final BufferedImage bold = render( frame, tp, o, true, false, w, h );
-                    final int red_bold = redInk( bold, found );
+                    final int red_bold = redInk( bold, tp, found );
                     if ( red_bold <= ( red_base + 20 ) ) {
                         fail( ok, "Bold Found Labels should thicken the found label (red px bold=" + red_bold + " base="
                                 + red_base + ")" );
                     }
                     // DIM ON: the non-found (black) label fades toward the white background (loses its near-black ink)
                     final BufferedImage dim = render( frame, tp, o, false, true, w, h );
-                    final int dark_dim = darkInk( dim, other );
+                    final int dark_dim = darkInk( dim, tp, other );
                     if ( dark_dim >= ( dark_base / 2 ) ) {
                         fail( ok, "Dim Non-Matches should fade the non-found label (dark px dim=" + dark_dim + " base="
                                 + dark_base + ")" );
                     }
                     // the found label must NOT be dimmed: still fully red with dim on
-                    if ( redInk( dim, found ) < ( red_base - 20 ) ) {
+                    if ( redInk( dim, tp, found ) < ( red_base - 20 ) ) {
                         fail( ok, "a found label must NOT be dimmed (red px with dim on="
-                                + redInk( dim, found ) + " base=" + red_base + ")" );
+                                + redInk( dim, tp, found ) + " base=" + red_base + ")" );
                     }
                     // the NUMBERS dim too: with branch-length + confidence values shown, a non-hit tip's branch-length
                     // number fades when Dim is on (it routes through the same dimNonMatch helper as the labels).
@@ -148,15 +148,15 @@ public final class SearchEmphasisRenderTest {
                         fail( ok, "demo must contain insulin" );
                         return;
                     }
-                    final int insulin_dim = darkInk( render( frame, tp, o, false, true, w, h ), other2 ); // hit visible
+                    final int insulin_dim = darkInk( render( frame, tp, o, false, true, w, h ), tp, other2 ); // hit visible
                     tp.collapse( found.getParent() ); // hide the only found tip (AKT1_kinase) under a collapsed clade
-                    final int insulin_hidden_hit = darkInk( render( frame, tp, o, false, true, w, h ), other2 );
+                    final int insulin_hidden_hit = darkInk( render( frame, tp, o, false, true, w, h ), tp, other2 );
                     if ( insulin_hidden_hit > ( insulin_dim + 30 ) ) {
                         fail( ok, "dim must stay on when the only hit is inside a collapsed clade (insulin dark px "
                                 + "hidden-hit=" + insulin_hidden_hit + " visible-hit=" + insulin_dim + ")" );
                     }
                     tp.setFoundNodes0( null ); // no hit at all
-                    final int insulin_no_hit = darkInk( render( frame, tp, o, false, true, w, h ), other2 );
+                    final int insulin_no_hit = darkInk( render( frame, tp, o, false, true, w, h ), tp, other2 );
                     if ( insulin_no_hit <= ( insulin_dim + 30 ) ) {
                         fail( ok, "a search with no hit must dim nothing (insulin dark px no-hit=" + insulin_no_hit
                                 + " visible-hit=" + insulin_dim + ")" );
@@ -189,13 +189,13 @@ public final class SearchEmphasisRenderTest {
 
     /** Red ink (r dominant) in the label band just right of the node -- the found label is drawn in the found color
      *  (red in the light theme). */
-    private static int redInk( final BufferedImage img, final PhylogenyNode tip ) {
-        return countBand( img, tip, true );
+    private static int redInk( final BufferedImage img, final TreePanel tp, final PhylogenyNode tip ) {
+        return countBand( img, tp, tip, true );
     }
 
     /** Near-black ink in the label band just right of the node -- a normal (non-found, non-dimmed) label. */
-    private static int darkInk( final BufferedImage img, final PhylogenyNode tip ) {
-        return countBand( img, tip, false );
+    private static int darkInk( final BufferedImage img, final TreePanel tp, final PhylogenyNode tip ) {
+        return countBand( img, tp, tip, false );
     }
 
     /** Near-black ink in a non-hit tip's branch-length number box (drawn above the branch at parent_x+3,
@@ -239,8 +239,13 @@ public final class SearchEmphasisRenderTest {
         return n;
     }
 
-    private static int countBand( final BufferedImage img, final PhylogenyNode tip, final boolean red ) {
-        final int x0 = Math.max( 0, Math.round( tip.getXcoord() ) + 8 ); // skip the node dot
+    /** Ink of one colour in the label band of {@code tip}: from where its label starts, which is past its node mark
+     *  at any node size (a fixed 8 px skip cut 1-5 px off the label's start depending on the saved node size: at
+     *  size 1 the non-found label counted 37 of its 48 px, under the 40 asked). */
+    private static int countBand( final BufferedImage img, final TreePanel tp, final PhylogenyNode tip,
+                                  final boolean red ) {
+        final int x0 = Math.max( 0, Math.round( TreePanel.labelSegmentStartX( tip.getXcoord(),
+                                                                              tp.effectiveNodeHalfBoxSize( tip ), 0 ) ) );
         final int x1 = Math.min( img.getWidth() - 1, Math.round( tip.getXcoord() ) + 190 );
         final int y0 = Math.max( 0, Math.round( tip.getYcoord() ) - 8 );
         final int y1 = Math.min( img.getHeight() - 1, Math.round( tip.getYcoord() ) + 8 );
