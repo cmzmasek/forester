@@ -787,6 +787,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Cell grid (the index the occupancy grids share): ");
+        if (org.forester.archaeopteryx.CellGridTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Label occupancy grid: ");
         if (org.forester.archaeopteryx.LabelOccupancyTest.test()) {
             System.out.println("OK.");

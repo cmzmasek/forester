@@ -47,65 +47,37 @@ final class LabelOccupancy {
     /** Grid cell size floor: a cell far smaller than the marks would put every mark in many cells for nothing. */
     private final static float MIN_CELL = 4.0f;
 
-    /**
-     * The grid, held in primitive arrays rather than a {@code Map<Long, List<float[]>>}.
-     * <p>
-     * This runs in the paint hot path: a 30x12 number box over a ~14 px cell touches 4-6 cells, and the map form
-     * boxed a {@link Long} for every one of them TWICE (probe, then insert) plus an {@code ArrayList} per cell --
-     * on an 825-tip tree carrying confidences and branch lengths that is tens of thousands of short-lived objects
-     * per frame, in exactly the paint the FPS readout was added to measure. Here a cell is an open-addressed slot
-     * holding the head of an intrusive list threaded through {@code _next}, and the boxes live in four flat float
-     * arrays. No allocation at all in the steady state: {@link #reset} keeps the arrays and only clears the slots.
-     */
-    private long[]  _slot_key;   // cell key per open-addressing slot (EMPTY_KEY when free)
-    private int[]   _slot_head;  // index of the first LIST NODE in that cell, or -1
-    // One node per (box, cell) pair -- NOT per box. A box wider than a cell belongs to several cells at once, so
-    // threading the list through a per-box "next" cannot represent it: each extra cell overwrote the previous
-    // cell's link and silently truncated its chain, so a second box in a cell stopped being seen. Caught by
-    // running this grid and the Map<Long,List<float[]>> it replaced over the same 20k claims: 12000 placed
-    // against 12070. Nodes are cheap (two ints) and reused across passes.
-    private int[]   _node_box;
-    private int[]   _node_next;
-    private int     _node_count;
+    /** Which boxes lie in which cell -- the index this class shares with {@link BranchObstacles} and
+     *  {@link OrientedOccupancy} (see {@link CellGrid} for why it is primitive arrays). */
+    private final CellGrid _grid = new CellGrid();
     private float[] _bx;
     private float[] _by;
     private float[] _bw;
     private float[] _bh;
     private int     _box_count;
-    private int     _slot_used;
     private float   _cell = 16.0f;
 
-    /** A key no real cell can produce, so an untouched slot is recognisable without a separate occupancy array. */
-    private final static long EMPTY_KEY = Long.MIN_VALUE;
     /** A slot table larger than this after a pass is an abnormal pass's; {@link #reset} gives it back (a mark's
      *  cells are those of its own box, so only a pass with a vast number of marks, or vast marks, gets here). */
-    final static int SHRINK_ABOVE = 1 << 18;
+    final static int SHRINK_ABOVE = CellGrid.SHRINK_ABOVE;
 
     LabelOccupancy() {
-        allocate(1 << 10, 256);
+        allocateBoxes();
     }
 
-    private void allocate(final int slots, final int boxes) {
-        _slot_key = new long[slots];
-        _slot_head = new int[slots];
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
-        _node_box = new int[boxes * 4];
-        _node_next = new int[boxes * 4];
-        _bx = new float[boxes];
-        _by = new float[boxes];
-        _bw = new float[boxes];
-        _bh = new float[boxes];
+    private void allocateBoxes() {
+        _bx = new float[256];
+        _by = new float[256];
+        _bw = new float[256];
+        _bh = new float[256];
     }
 
     /** Starts a new pass. {@code cell_size} should be about the size of the marks being placed. */
     void reset(final float cell_size) {
-        if (_slot_key.length > SHRINK_ABOVE) {
-            allocate(1 << 10, 256); // an abnormal pass grew the tables; do not keep that memory for the panel's life
+        if (_grid.reset()) {
+            allocateBoxes(); // an abnormal pass grew the tables; do not keep that memory for the panel's life
         }
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
         _box_count = 0;
-        _node_count = 0;
-        _slot_used = 0;
         _cell = Math.max(MIN_CELL, cell_size);
     }
 
@@ -135,8 +107,8 @@ final class LabelOccupancy {
         final int row1 = (int) Math.floor((y + h) / _cell);
         for (int c = col0; c <= col1; ++c) {
             for (int r = row0; r <= row1; ++r) {
-                for (int n = head(key(c, r)); n >= 0; n = _node_next[n]) {
-                    final int i = _node_box[n];
+                for (int n = _grid.head(CellGrid.key(c, r)); n >= 0; n = _grid.next(n)) {
+                    final int i = _grid.item(n);
                     if ((x < (_bx[i] + _bw[i])) && ((x + w) > _bx[i]) && (y < (_by[i] + _bh[i]))
                             && ((y + h) > _by[i])) {
                         return false;
@@ -147,62 +119,10 @@ final class LabelOccupancy {
         final int box = addBox(x, y, w, h);
         for (int c = col0; c <= col1; ++c) {
             for (int r = row0; r <= row1; ++r) {
-                link(key(c, r), box);
+                _grid.link(CellGrid.key(c, r), box);
             }
         }
         return true;
-    }
-
-    /** The first box recorded in {@code cell_key}, or -1. */
-    private int head(final long cell_key) {
-        final int slot = findSlot(cell_key);
-        return (_slot_key[slot] == EMPTY_KEY) ? -1 : _slot_head[slot];
-    }
-
-    /** Threads a new node for {@code box} onto {@code cell_key}'s list, creating the slot if this cell is new. */
-    private void link(final long cell_key, final int box) {
-        int slot = findSlot(cell_key);
-        if (_slot_key[slot] == EMPTY_KEY) {
-            if (((_slot_used + 1) * 2) >= _slot_key.length) {
-                growSlots();
-                slot = findSlot(cell_key);
-            }
-            _slot_key[slot] = cell_key;
-            _slot_head[slot] = -1;
-            ++_slot_used;
-        }
-        if (_node_count == _node_box.length) {
-            _node_box = java.util.Arrays.copyOf(_node_box, _node_count * 2);
-            _node_next = java.util.Arrays.copyOf(_node_next, _node_count * 2);
-        }
-        _node_box[_node_count] = box;
-        _node_next[_node_count] = _slot_head[slot];
-        _slot_head[slot] = _node_count++;
-    }
-
-    /** Linear probing; the table is kept under half full, so a free slot always exists. */
-    private int findSlot(final long cell_key) {
-        final int mask = _slot_key.length - 1;
-        int i = ((int) (cell_key ^ (cell_key >>> 32)) * 0x9E3779B1) & mask;
-        while ((_slot_key[i] != EMPTY_KEY) && (_slot_key[i] != cell_key)) {
-            i = (i + 1) & mask;
-        }
-        return i;
-    }
-
-    private void growSlots() {
-        final long[] old_keys = _slot_key;
-        final int[] old_heads = _slot_head;
-        _slot_key = new long[old_keys.length * 2];
-        _slot_head = new int[old_keys.length * 2];
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
-        for (int i = 0; i < old_keys.length; ++i) {
-            if (old_keys[i] != EMPTY_KEY) {
-                final int slot = findSlot(old_keys[i]);
-                _slot_key[slot] = old_keys[i];
-                _slot_head[slot] = old_heads[i];
-            }
-        }
     }
 
     private int addBox(final float x, final float y, final float w, final float h) {
@@ -227,16 +147,11 @@ final class LabelOccupancy {
 
     /** For tests: the slot table's size -- what a pass grew it to, or what a reset gave back. */
     int slotTableSizeForTest() {
-        return _slot_key.length;
+        return _grid.slotTableSize();
     }
 
     /** For the error log's out-of-memory entry: the sizes of what this grid holds. */
     String describeForLog() {
-        return "boxes " + _box_count + ", cell entries " + _node_count + " of " + _node_box.length + ", cells "
-                + _slot_used + " in a table of " + _slot_key.length;
-    }
-
-    private static long key(final int col, final int row) {
-        return (((long) col) << 32) ^ (row & 0xffffffffL);
+        return "boxes " + _box_count + ", " + _grid.describe();
     }
 }

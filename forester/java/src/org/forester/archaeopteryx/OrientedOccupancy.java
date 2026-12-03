@@ -45,15 +45,10 @@ package org.forester.archaeopteryx;
 final class OrientedOccupancy {
 
     private final static float MIN_CELL  = 8.0f;
-    private final static long  EMPTY_KEY = Long.MIN_VALUE;
     /** A slot table larger than this after a pass is an abnormal pass's; {@link #reset} gives it back. */
-    final static int           SHRINK_ABOVE = 1 << 18;
+    final static int           SHRINK_ABOVE = CellGrid.SHRINK_ABOVE;
 
-    private long[]  _slot_key;
-    private int[]   _slot_head;
-    private int[]   _node_box;
-    private int[]   _node_next;
-    private int     _node_count;
+    private final CellGrid _grid = new CellGrid(); // which boxes lie in which cell
     private float[] _cx;
     private float[] _cy;
     private float[] _hw;
@@ -61,7 +56,6 @@ final class OrientedOccupancy {
     private float[] _cos;
     private float[] _sin;
     private int     _box_count;
-    private int     _slot_used;
     private float   _cell = 32.0f;
     // scratch for the box being threaded or looked up: its four corners, and the rows it reaches in one column
     private final double[] _kx = new double[4];
@@ -70,11 +64,10 @@ final class OrientedOccupancy {
     private int     _row_hi;
 
     OrientedOccupancy() {
-        _slot_key = new long[1 << 10];
-        _slot_head = new int[1 << 10];
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
-        _node_box = new int[1024];
-        _node_next = new int[1024];
+        allocateBoxes();
+    }
+
+    private void allocateBoxes() {
         _cx = new float[256];
         _cy = new float[256];
         _hw = new float[256];
@@ -85,23 +78,10 @@ final class OrientedOccupancy {
 
     /** Starts a new pass. {@code cell_size} should be about the height of the marks being placed. */
     void reset(final float cell_size) {
-        if (_slot_key.length > SHRINK_ABOVE) {
-            // an abnormal pass grew the tables; start the next one from the small ones rather than keep that memory
-            _slot_key = new long[1 << 10];
-            _slot_head = new int[1 << 10];
-            _node_box = new int[1024];
-            _node_next = new int[1024];
-            _cx = new float[256];
-            _cy = new float[256];
-            _hw = new float[256];
-            _hh = new float[256];
-            _cos = new float[256];
-            _sin = new float[256];
+        if (_grid.reset()) {
+            allocateBoxes(); // an abnormal pass grew the tables; do not keep that memory for the panel's life
         }
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
         _box_count = 0;
-        _node_count = 0;
-        _slot_used = 0;
         _cell = Math.max(MIN_CELL, cell_size);
     }
 
@@ -149,8 +129,8 @@ final class OrientedOccupancy {
                 continue;
             }
             for (int r = _row_lo; r <= _row_hi; ++r) {
-                for (int n = head(key(c, r)); n >= 0; n = _node_next[n]) {
-                    final int i = _node_box[n];
+                for (int n = _grid.head(CellGrid.key(c, r)); n >= 0; n = _grid.next(n)) {
+                    final int i = _grid.item(n);
                     if (overlap(cx, cy, hw, hh, cos, sin, _cx[i], _cy[i], _hw[i], _hh[i], _cos[i], _sin[i])) {
                         return i;
                     }
@@ -211,7 +191,7 @@ final class OrientedOccupancy {
                 continue;
             }
             for (int r = _row_lo; r <= _row_hi; ++r) {
-                link(key(c, r), box);
+                _grid.link(CellGrid.key(c, r), box);
             }
         }
     }
@@ -279,71 +259,16 @@ final class OrientedOccupancy {
 
     /** For tests: how many (box, cell) entries this pass holds -- the cost of threading. */
     int cellEntryCountForTest() {
-        return _node_count;
+        return _grid.nodeCount();
     }
 
     /** For tests: the slot table's size -- what a pass grew it to, or what a reset gave back. */
     int slotTableSizeForTest() {
-        return _slot_key.length;
+        return _grid.slotTableSize();
     }
 
     /** For the error log's out-of-memory entry: the sizes of what this grid holds. */
     String describeForLog() {
-        return "boxes " + _box_count + ", cell entries " + _node_count + " of " + _node_box.length + ", cells "
-                + _slot_used + " in a table of " + _slot_key.length;
-    }
-
-    private int head(final long cell_key) {
-        final int slot = findSlot(cell_key);
-        return (_slot_key[slot] == EMPTY_KEY) ? -1 : _slot_head[slot];
-    }
-
-    private void link(final long cell_key, final int box) {
-        int slot = findSlot(cell_key);
-        if (_slot_key[slot] == EMPTY_KEY) {
-            if (((_slot_used + 1) * 2) >= _slot_key.length) {
-                growSlots();
-                slot = findSlot(cell_key);
-            }
-            _slot_key[slot] = cell_key;
-            _slot_head[slot] = -1;
-            ++_slot_used;
-        }
-        if (_node_count == _node_box.length) {
-            _node_box = java.util.Arrays.copyOf(_node_box, _node_count * 2);
-            _node_next = java.util.Arrays.copyOf(_node_next, _node_count * 2);
-        }
-        _node_box[_node_count] = box;
-        _node_next[_node_count] = _slot_head[slot];
-        _slot_head[slot] = _node_count++;
-    }
-
-    /** Linear probing; the table is kept under half full, so a free slot always exists. */
-    private int findSlot(final long cell_key) {
-        final int mask = _slot_key.length - 1;
-        int i = ((int) (cell_key ^ (cell_key >>> 32)) * 0x9E3779B1) & mask;
-        while ((_slot_key[i] != EMPTY_KEY) && (_slot_key[i] != cell_key)) {
-            i = (i + 1) & mask;
-        }
-        return i;
-    }
-
-    private void growSlots() {
-        final long[] old_keys = _slot_key;
-        final int[] old_heads = _slot_head;
-        _slot_key = new long[old_keys.length * 2];
-        _slot_head = new int[old_keys.length * 2];
-        java.util.Arrays.fill(_slot_key, EMPTY_KEY);
-        for (int i = 0; i < old_keys.length; ++i) {
-            if (old_keys[i] != EMPTY_KEY) {
-                final int slot = findSlot(old_keys[i]);
-                _slot_key[slot] = old_keys[i];
-                _slot_head[slot] = old_heads[i];
-            }
-        }
-    }
-
-    private static long key(final int col, final int row) {
-        return (((long) col) << 32) ^ (row & 0xffffffffL);
+        return "boxes " + _box_count + ", " + _grid.describe();
     }
 }
