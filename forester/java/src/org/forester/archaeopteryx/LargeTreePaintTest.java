@@ -499,7 +499,7 @@ public final class LargeTreePaintTest {
     }
 
     /**
-     * At three places down the tree: the first paint in this state and a repaint -- outcomes from memory where the
+     * At three places down the tree: the first paint with the memory in this state and a repaint -- outcomes from memory where the
      * history is the same -- each equal a paint that claims every support value's place afresh, pixel for pixel and
      * number for number.
      */
@@ -507,6 +507,13 @@ public final class LargeTreePaintTest {
         boolean ok = true;
         for( final double at : new double[] { 0.0, 0.45, 1.0 } ) {
             scrollTo( mf, tp, at );
+            // The first paint of a new state is not always the second, memory or none: 270 px after a horizontal zoom
+            // on macOS, 3 px after a collapse on Linux (CI run 47272324542 -- where the memory was EMPTY, the collapse
+            // having replaced the paint order). So the state settles in one paint WITHOUT the memory, which leaves the
+            // memory untouched: the paint under test is still the first to meet the new state with it.
+            tp.setNoClaimMemoForTest( true );
+            paint( tp );
+            tp.setNoClaimMemoForTest( false );
             for( int round = 0; round < 2; ++round ) {
                 final BufferedImage fast = paint( tp );
                 final int drawn = tp.numbersDrawnForTest(), refused = tp.numbersSuppressedForTest();
