@@ -450,6 +450,79 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return ((y + half) < _paint_visible.getMinY()) || ((y - half) > _paint_visible.getMaxY());
     }
 
+    // ---- level of detail -------------------------------------------------------------------------------------
+    /** Tips closer than this (px) get the level of detail: twenty or more to a pixel row, where single branches
+     *  cannot be told apart anyway. Trees shown less densely are painted branch by branch, pixel for pixel as before. */
+    static final double LOD_MAX_ROW_SPACING = 0.05;
+    private boolean   _lod_layout_pass       = false; // paintNodeRectangular lays the children out and does nothing else
+    private boolean   _lod_no_branches       = false; // the node is in a subtree drawn as one line
+    private boolean   _no_lod_for_test       = false;
+    private int       _lod_subtrees_as_lines = 0;
+    private Object    _lod_size_for          = null;
+    private int[]     _lod_size              = null;  // nodes in each node's subtree, by preorder index
+    private float[]   _lod_max_x             = null;  // the deepest x in each node's subtree
+    private boolean[] _lod_keep              = null;  // the subtree holds something one line cannot stand for
+
+    /** Test hook: true paints every branch (no level of detail). */
+    final void setNoLevelOfDetailForTest(final boolean off) {
+        _no_lod_for_test = off;
+    }
+
+    /** Test hook: how many subtrees the last rectangular paint drew as one line each. */
+    final int subtreesDrawnAsLinesForTest() {
+        return _lod_subtrees_as_lines;
+    }
+
+    /**
+     * Lays the whole tree out (the positions the node loop is about to compute anyway, needed here first) and
+     * gathers, per node, the deepest x in its subtree and whether the subtree holds a branch with a colour of its
+     * own, which a single line cannot stand for (such a subtree is painted branch by branch).
+     */
+    private void prepareLevelOfDetail(final Graphics2D g, final boolean to_pdf, final boolean hide,
+                                      final int dynamic_hiding_factor, final boolean to_graphics_file,
+                                      final boolean disallow_shortcutting) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        final int n = nodes.length;
+        if (_lod_size_for != nodes) {
+            _lod_size = new int[n];
+            _lod_max_x = new float[n];
+            _lod_keep = new boolean[n];
+            for (int i = n - 1; i >= 0; --i) {
+                int size = 1;
+                for (int k = 0, c = i + 1; k < nodes[i].getNumberOfDescendants(); ++k) {
+                    size += _lod_size[c];
+                    c += _lod_size[c];
+                }
+                _lod_size[i] = size;
+            }
+            _lod_size_for = nodes;
+        }
+        _lod_layout_pass = true;
+        try {
+            for (final PhylogenyNode node : nodes) {
+                paintNodeRectangular(g, node, to_pdf, hide, dynamic_hiding_factor, to_graphics_file,
+                        disallow_shortcutting, true);
+            }
+        } finally {
+            _lod_layout_pass = false;
+        }
+        final boolean styles = shows(DisplayOption.USE_STYLE);
+        for (int i = n - 1; i >= 0; --i) {
+            final PhylogenyNode node = nodes[i];
+            float max_x = node.getXcoord();
+            boolean keep = styles && (PhylogenyMethods.getBranchColorValue(node) != null);
+            if (!node.isCollapse()) {
+                for (int k = 0, c = i + 1; k < node.getNumberOfDescendants(); ++k) {
+                    max_x = Math.max(max_x, _lod_max_x[c]);
+                    keep |= _lod_keep[c];
+                    c += _lod_size[c];
+                }
+            }
+            _lod_max_x[i] = max_x;
+            _lod_keep[i] = keep;
+        }
+    }
+
     /** Test hook: how many nodes the last rectangular paint laid out without drawing (their subtrees out of view). */
     final int nodesSkippedUnseenForTest() {
         return _nodes_skipped_unseen;
@@ -4960,7 +5033,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // drawn must not depend on where the view is -- but nothing is drawn or looked up for it.
         final boolean vertical = isVerticalOrientation();
         if (node.isCollapse()) {
-            if ((!node.isRoot() && !node.getParent().isCollapse())) {
+            if (!_lod_layout_pass && (!node.isRoot() && !node.getParent().isCollapse())) {
                 if (!out_of_view) {
                     paintCollapsedClade(g, node, to_pdf, to_graphics_file);
                 }
@@ -4973,15 +5046,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             return;
         }
-        if (node.isExternal()) {
-            ++_external_node_index;
-        }
-        // Support and/or branch-length: in a vertical orientation, horizontal, to the RIGHT of the branch as
-        // "support length"; in horizontal mode, confidence here and the branch length inside paintNodeData.
-        if (vertical) {
-            paintBranchDataRightVertical(g, node, to_pdf, to_graphics_file);
-        } else if (isShowConfidenceValuesForNode(node)) {
-            paintConfidenceValues(g, node, to_pdf, to_graphics_file);
+        if (!_lod_layout_pass) {
+            if (node.isExternal()) {
+                ++_external_node_index;
+            }
+            // Support and/or branch-length: in a vertical orientation, horizontal, to the RIGHT of the branch as
+            // "support length"; in horizontal mode, confidence here and the branch length inside paintNodeData.
+            if (vertical) {
+                paintBranchDataRightVertical(g, node, to_pdf, to_graphics_file);
+            } else if (isShowConfidenceValuesForNode(node)) {
+                paintConfidenceValues(g, node, to_pdf, to_graphics_file);
+            }
         }
         // Draw a line to root:
         if (!out_of_view && node.isRoot() && _phylogeny.isRooted()) {
@@ -5030,7 +5105,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
                 final float diff_y = node.getYcoord() - y2;
                 final float diff_x = node.getXcoord() - new_x;
-                if (!out_of_view && (disallow_shortcutting || (diff_y > min_dist) || (diff_y < -min_dist)
+                if (!out_of_view && !_lod_no_branches && (disallow_shortcutting || (diff_y > min_dist) || (diff_y < -min_dist)
                         || (diff_x > min_dist) || (diff_x < -min_dist))) {
                     paintBranchRectangular(g,
                             node.getXcoord(),
@@ -10575,7 +10650,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // ink color when only sizing is on) and its DIAMETER is the "Size by" value (the default dot when only coloring
     // is on) -- so the two together make a color+size two-attribute figure on one dot.
     private void drawPropertyColorDot(final Graphics2D g, final PhylogenyNode node) {
-        final Color color = (_property_color_scheme == null) ? null : _property_color_scheme.colorFor(node);
+        final Color color = propertyDotColor(node);
         // size the dot by value only when this node actually HAS a size value; a value-less tip in size-only
         // mode draws nothing (like Color-by), so "no data" stays distinct from the smallest value
         final boolean size = isSizeByProperty() && node.isExternal() && _property_size_scale.hasValueFor(node);
@@ -10586,8 +10661,125 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int d = Math.max(1, Math.round(size ? _property_size_scale.diameterFor(node, base) : base));
         final Color saved = g.getColor();
         g.setColor((color != null) ? color : getTreeColorSet().getSequenceColor()); // neutral ink when size-only
-        g.fillOval((int) node.getXcoord() - (d / 2), (int) node.getYcoord() - (d / 2), d, d);
+        final int dot_x = (int) node.getXcoord() - (d / 2);
+        final int dot_y = (int) node.getYcoord() - (d / 2);
+        final BufferedImage image = _dots_from_images ? dotImage(g, g.getColor(), d) : null;
+        if (image != null) {
+            g.drawImage(image, dot_x, dot_y, d, d, null);
+            ++_dot_images_drawn;
+        } else {
+            g.fillOval(dot_x, dot_y, d, d);
+        }
         g.setColor(saved);
+    }
+
+    // ---- tip dots on a large tree: the colour looked up once, the disc drawn once ------------------------------
+    // A screen paint of a tree with a Color-by draws one dot per tip, and both halves of that grew with the tree:
+    // asking the scheme for the tip's colour (the value is read from the node and folded each time) and filling an
+    // antialiased disc (13,246 tips: 15 + 20 of a 37 ms paint). The colour is remembered per node of the paint
+    // order until the scheme or the order changes (an edit re-derives the scheme); the disc is drawn once per colour and size and
+    // then copied, which gives the same pixels (the disc always sits on whole pixels: its corner is an int).
+    private boolean                 _dots_from_images       = false; // this paint is a screen paint
+    private boolean                 _no_dot_images_for_test = false;
+    private int                     _dot_images_drawn       = 0;
+    private int                     _dot_colors_looked_up   = 0;
+    private final Map<Long, BufferedImage> _dot_images      = new HashMap<>();
+    private Object                  _dot_images_aa          = null;
+    private Object                  _dot_images_rendering   = null;
+    private int                     _dot_images_scale       = 0;
+    private Object                  _dot_color_nodes        = null;
+    private Object                  _dot_color_scheme       = null;
+    private Color[]                 _dot_color              = null;
+    private boolean[]               _dot_color_known        = null;
+    private static final int        DOT_IMAGES_MAX          = 2048;  // a gradient deals a colour per value
+
+    /** Test hook: the rendering hints paintComponent gives its graphics. */
+    final RenderingHints screenRenderingHintsForTest() {
+        return (RenderingHints) _rendering_hints.clone();
+    }
+
+    /** Test hook: true draws every tip dot as a shape and asks the scheme for every colour (no memory of either). */
+    final void setNoDotImagesForTest(final boolean off) {
+        _no_dot_images_for_test = off;
+    }
+
+    /** Test hook: { tip dots copied from an image, tip colours asked of the scheme } since the last call. */
+    final int[] dotWorkForTest() {
+        final int[] work = { _dot_images_drawn, _dot_colors_looked_up };
+        _dot_images_drawn = 0;
+        _dot_colors_looked_up = 0;
+        return work;
+    }
+
+    /** The Color-by colour of {@code node}, null for none: remembered while the rectangular node loop is at it. */
+    private Color propertyDotColor(final PhylogenyNode node) {
+        final PropertyColorScheme scheme = _property_color_scheme;
+        if (scheme == null) {
+            return null;
+        }
+        final int i = _paint_index;
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        if (_no_dot_images_for_test || (i < 0) || (nodes == null) || (i >= nodes.length) || (nodes[i] != node)) {
+            ++_dot_colors_looked_up;
+            return scheme.colorFor(node);
+        }
+        // an edit re-derives the scheme (setEdited -> rederiveVisualizationCandidates), so the scheme is the key
+        if ((_dot_color_nodes != nodes) || (_dot_color_scheme != scheme)) {
+            _dot_color = new Color[nodes.length];
+            _dot_color_known = new boolean[nodes.length];
+            _dot_color_nodes = nodes;
+            _dot_color_scheme = scheme;
+        }
+        if (!_dot_color_known[i]) {
+            ++_dot_colors_looked_up;
+            _dot_color[i] = scheme.colorFor(node);
+            _dot_color_known[i] = true;
+        }
+        return _dot_color[i];
+    }
+
+    /**
+     * The disc of diameter {@code d} in {@code color} as an image at g's scale, or null where copying an image
+     * would not give the pixels of drawing the disc: a transform that turns, shears, scales unevenly or by a
+     * fraction, or leaves the disc's corner between pixels; no antialiasing; a composite other than plain "over".
+     */
+    private BufferedImage dotImage(final Graphics2D g, final Color color, final int d) {
+        final AffineTransform at = g.getTransform();
+        final double sx = at.getScaleX();
+        final int scale = (int) Math.round(sx);
+        if ((at.getShearX() != 0) || (at.getShearY() != 0) || (sx != at.getScaleY()) || (scale < 1) || (scale > 4)
+                || (sx != scale) || (at.getTranslateX() != Math.rint(at.getTranslateX()))
+                || (at.getTranslateY() != Math.rint(at.getTranslateY())) || (d > 64)
+                || !(g.getComposite() instanceof java.awt.AlphaComposite)
+                || (((java.awt.AlphaComposite) g.getComposite()).getRule() != java.awt.AlphaComposite.SRC_OVER)
+                || (((java.awt.AlphaComposite) g.getComposite()).getAlpha() != 1f)) {
+            return null;
+        }
+        final Object aa = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        if (aa != RenderingHints.VALUE_ANTIALIAS_ON) {
+            return null; // the screen is always antialiased; without it a copy is NOT the drawn disc (measured)
+        }
+        final Object rendering = g.getRenderingHint(RenderingHints.KEY_RENDERING);
+        if ((aa != _dot_images_aa) || (rendering != _dot_images_rendering) || (scale != _dot_images_scale)
+                || (_dot_images.size() > DOT_IMAGES_MAX)) {
+            _dot_images.clear();
+            _dot_images_aa = aa;
+            _dot_images_rendering = rendering;
+            _dot_images_scale = scale;
+        }
+        final Long key = (((long) color.getRGB()) << 8) | d;
+        BufferedImage image = _dot_images.get(key);
+        if (image == null) {
+            image = new BufferedImage(d * scale, d * scale, BufferedImage.TYPE_INT_ARGB_PRE);
+            final Graphics2D gi = image.createGraphics();
+            gi.setRenderingHints(g.getRenderingHints());
+            gi.scale(scale, scale);
+            gi.setColor(color);
+            gi.fillOval(0, 0, d, d);
+            gi.dispose();
+            _dot_images.put(key, image);
+        }
+        return image;
     }
 
     // Default number of categorical-legend rows shown before "+N more"; the user can expand (show all) or
@@ -19138,10 +19330,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         resetCrowdingCounters();
         invalidateAlignmentLength();
         final long paint_started = to_screen ? System.nanoTime() : 0L;
+        final boolean dots_from_images_before = _dots_from_images;
+        _dots_from_images = to_screen && !_no_dot_images_for_test;
         try {
             paintPhylogenyImpl(g, to_pdf, to_graphics_file, graphics_file_width, graphics_file_height,
                     graphics_file_x, graphics_file_y);
         } finally {
+            _dots_from_images = dots_from_images_before;
             if (to_screen) {
                 recordFrameTime(System.nanoTime() - paint_started);
                 // the ONLY way back: this paint has just laid the tree out for the panel
@@ -19315,10 +19510,34 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     && !_record_mark_depths;
             final boolean hide = shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1);
             _nodes_skipped_unseen = 0;
+            // LEVEL OF DETAIL (screen only): where the tips are far closer than a pixel, a subtree thinner than one
+            // pixel row is drawn as ONE line from its root to its deepest tip instead of every branch in it.
+            final boolean lod = (_paint_visible != null) && !vertical && !_no_lod_for_test
+                    && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
+                    && ((2.0 * _y_distance) < LOD_MAX_ROW_SPACING)
+                    && (getOptions().getSupportVisualization() != Options.SUPPORT_VISUALIZATION.COLOR_BRANCHES)
+                    && !shows(DisplayOption.WIDTH_BRANCHES) && (getCutOrCopiedTree() == null)
+                    && !breakLongBranchesActive();
+            _lod_subtrees_as_lines = 0;
+            if (lod) {
+                prepareLevelOfDetail(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
+            }
+            int lod_inside_until = 0;
             try {
                 for (int i = 0; i < _nodes_in_preorder.length; ++i) {
                     _paint_index = i;
                     final PhylogenyNode element = _nodes_in_preorder[i];
+                    if (lod) {
+                        if ((i >= lod_inside_until) && !_lod_keep[i] && !element.isExternal()
+                                && ((2.0 * _y_distance * rowWeight(element)) < 1.0)) {
+                            // a subtree within one pixel row: its extent, as one line
+                            assignGraphicsForBranchWithColorForParentBranch(element, false, g, to_pdf, to_graphics_file);
+                            drawLine(element.getXcoord(), element.getYcoord(), _lod_max_x[i], element.getYcoord(), g);
+                            lod_inside_until = i + _lod_size[i];
+                            ++_lod_subtrees_as_lines;
+                        }
+                        _lod_no_branches = i < lod_inside_until;
+                    }
                     final boolean out_of_view = skip_unseen && nodeBandOutOfView(element);
                     if (out_of_view) {
                         ++_nodes_skipped_unseen;
@@ -19333,6 +19552,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                             out_of_view);
                 }
             } finally {
+                _lod_no_branches = false;
                 _paint_index = -1;
                 _paint_visible = null;
             }

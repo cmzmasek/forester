@@ -811,6 +811,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Large-tree whole view (tip dots copied, level of detail): ");
+        if (org.forester.archaeopteryx.LargeTreeDetailTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");
