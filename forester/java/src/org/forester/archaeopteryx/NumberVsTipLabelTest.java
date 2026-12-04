@@ -223,9 +223,18 @@ public final class NumberVsTipLabelTest {
                     cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, false );
                 }
                 // ---- branch-length values ----
+                // The view WITHOUT numbers is taken anew: the steps above (an export and a fit, a zoom step out and
+                // back) leave the rows where they were to a fraction of a pixel only, and on an X server without a
+                // window manager not to the last bit (CI run 47417224527).
                 cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, false );
+                final BufferedImage bare_again = paint( tp );
+                final float rows_again = 2 * tp.getYdistance();
+                ok[ 0 ] &= check( ( rows_again >= 16.5 ) && ( rows_again <= 20.5 ) && ( tp.dynamicHidingFactorForTest() <= 1 ),
+                                  what + ": precondition: the rows are still 17-20 px apart with every name shown: "
+                                          + rows_again + ", hiding factor " + tp.dynamicHidingFactorForTest() );
+                final float[] placed_again = positions( phy );
                 cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, true );
-                ok[ 0 ] &= numbers( what + ", branch lengths", crowded, phy, parents, tp, bare, placed );
+                ok[ 0 ] &= numbers( what + ", branch lengths", crowded, phy, parents, tp, bare_again, placed_again );
                 if ( crowded ) {
                     // NOT in a vertical orientation: its numbers stand beside their branch, its names are tilted
                     cp.setCheckbox( DisplayOption.WRITE_CONFIDENCE_VALUES, true );
