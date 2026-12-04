@@ -3870,7 +3870,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // bottom = Ycoord) -- enough for a node's own two numbers to refuse each other on a short branch
             // although no ink overlaps.
             final int conf_h = small_metrics.getHeight();
-            if (!claimNumberSpace(node, conf_x, node.getYcoord(), conf_w, conf_h)) {
+            if (!(_claim_memo_on ? rememberedNumberClaim(memo_i, conf_x, node.getYcoord(), conf_w, conf_h)
+                    : claimNumberSpace(node, conf_x, node.getYcoord(), conf_w, conf_h))) {
                 return;
             }
             // claimed either way (which numbers are drawn must not depend on where the view is); drawn only when it
@@ -19544,6 +19545,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 prepareLevelOfDetail(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
             }
             int lod_inside_until = 0;
+            // The support values' claims are remembered from paint to paint -- where nothing else claims into the
+            // numbers' map (no branch-length values) and no test records the marks' depths.
+            startNumberClaimMemo(!to_pdf && !to_graphics_file && !vertical && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
+                    && !_record_mark_depths && !_no_claim_memo_for_test);
             try {
                 for (int i = 0; i < _nodes_in_preorder.length; ++i) {
                     _paint_index = i;
@@ -19573,6 +19578,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                             out_of_view);
                 }
             } finally {
+                _claim_memo_on = false;
                 _lod_no_branches = false;
                 _paint_index = -1;
                 _paint_visible = null;
@@ -20748,6 +20754,130 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                      final float h) {
         final boolean granted = claimNumberSpace(x, y, w, h);
         noteMarkDepth(node, granted);
+        return granted;
+    }
+
+    // ---- the support values' claims, remembered -----------------------------------------------------------------
+    // Which support values are drawn is decided by claims made in paint order: the first to claim a place has it.
+    // That must not depend on where the view is, so every paint made every claim of the whole tree -- half of a
+    // zoomed-in paint of a 250,000-tip tree. A claim's outcome is a function of the claims before it, so each is
+    // remembered together with a running hash of every claim up to and including it (the boxes, in order, after a
+    // seed holding the policy). While this paint's running hash equals the remembered
+    // one, the history is the same and so is the outcome: nothing is claimed. At the first difference (a zoom, a
+    // collapse, another font) the map is brought up to date by claiming again what this paint has passed, and the
+    // rest of the paint claims as ever and is remembered in turn. A scroll or a plain repaint differs nowhere.
+    private boolean  _claim_memo_on          = false; // this node loop uses the memory
+    private boolean  _claim_memo_live        = false; // ...and has left it: claiming for real from here on
+    private boolean  _no_claim_memo_for_test = false;
+    private Object   _claim_memo_nodes       = null;
+    private long[]   _claim_memo_hash        = null;  // by preorder index: the running hash after that node's claim
+    private byte[]   _claim_memo_granted     = null;  // 1 granted, 0 refused
+    private int[]    _claim_memo_seen        = null;  // the paint (its number) in which the node last claimed
+    private float[]  _claim_memo_box         = null;  // the box of each remembered claim: x, y, w, h
+    private int      _claim_memo_paint       = 0;
+    private long     _claim_memo_running     = 0;
+    private int      _claims_reused          = 0;
+    private int      _claims_made            = 0;
+    private int      _claims_replayed        = 0;
+
+    /** Test hook: true claims every support value's place in every paint (no memory). */
+    final void setNoClaimMemoForTest(final boolean off) {
+        _no_claim_memo_for_test = off;
+    }
+
+    /** Test hook: of the last node loop, { outcomes taken from memory, claims made, claims made again to catch up }. */
+    final int[] claimWorkForTest() {
+        return new int[] { _claims_reused, _claims_made, _claims_replayed };
+    }
+
+    /** Test hook: the outcome of {@code node}'s support value in the last node loop: 1 drawn, 0 refused, -1 none. */
+    final int numberClaimOutcomeForTest(final PhylogenyNode node) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        if ((nodes == null) || (_claim_memo_nodes != nodes)) {
+            return -1;
+        }
+        for (int i = 0; i < nodes.length; ++i) {
+            if (nodes[i] == node) {
+                return (_claim_memo_seen[i] == _claim_memo_paint) ? _claim_memo_granted[i] : -1;
+            }
+        }
+        return -1;
+    }
+
+    private static long mixClaim(final long h, final long v) {
+        final long m = (h ^ v) * 0x9E3779B97F4A7C15L;
+        return m ^ (m >>> 29);
+    }
+
+    private void startNumberClaimMemo(final boolean on) {
+        _claims_reused = 0;
+        _claims_made = 0;
+        _claims_replayed = 0;
+        _claim_memo_on = on;
+        if (!on) {
+            return;
+        }
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        if ((_claim_memo_nodes != nodes) || (_claim_memo_hash == null)) {
+            _claim_memo_hash = new long[nodes.length];
+            _claim_memo_granted = new byte[nodes.length];
+            _claim_memo_seen = new int[nodes.length];
+            _claim_memo_box = new float[4 * nodes.length];
+            _claim_memo_nodes = nodes;
+            _claim_memo_paint = 0;
+        }
+        _claim_memo_live = false;
+        ++_claim_memo_paint;
+        // the policy: with auto-hide off a refused claim is drawn all the same
+        _claim_memo_running = mixClaim(0x5851F42D4C957F2DL, autoHideCrowdedData() ? 1 : 2);
+    }
+
+    /** The outcome of the support value's claim at preorder index {@code i}: remembered, or made and remembered. */
+    private boolean rememberedNumberClaim(final int i, final float x, final float y, final float w, final float h) {
+        // the history is the sequence of boxes claimed (whose node claims one does not matter to the map)
+        long run = mixClaim(_claim_memo_running, Float.floatToRawIntBits(x));
+        run = mixClaim(run, Float.floatToRawIntBits(y));
+        run = mixClaim(run, Float.floatToRawIntBits(w));
+        run = mixClaim(run, Float.floatToRawIntBits(h));
+        _claim_memo_running = run;
+        final int paint = _claim_memo_paint;
+        if (!_claim_memo_live) {
+            // claimed before (in whichever paint) with this very history? An outcome and its hash are only ever
+            // written together, by a claim made for real, so the hash alone says whether the outcome holds -- and
+            // the box remembered with them is this one.
+            if ((_claim_memo_seen[i] != 0) && (_claim_memo_hash[i] == run)) {
+                _claim_memo_seen[i] = paint;
+                ++_claims_reused;
+                final boolean granted = _claim_memo_granted[i] != 0;
+                if (granted) {
+                    ++_numbers_drawn;
+                } else {
+                    ++_numbers_suppressed;
+                }
+                return granted;
+            }
+            // the history differs from here: bring the map up to date with what this paint has passed (their
+            // outcomes were taken from memory, so the map is still empty), then claim as ever
+            for (int j = 0; j < i; ++j) {
+                if (_claim_memo_seen[j] == paint) {
+                    final int c = 4 * j;
+                    _number_occupancy.claim(_claim_memo_box[c], _claim_memo_box[c + 1], _claim_memo_box[c + 2],
+                            _claim_memo_box[c + 3]);
+                    ++_claims_replayed;
+                }
+            }
+            _claim_memo_live = true;
+        }
+        ++_claims_made;
+        final boolean granted = claimNumberSpace(x, y, w, h);
+        final int b = 4 * i;
+        _claim_memo_box[b] = x;
+        _claim_memo_box[b + 1] = y;
+        _claim_memo_box[b + 2] = w;
+        _claim_memo_box[b + 3] = h;
+        _claim_memo_seen[i] = paint;
+        _claim_memo_hash[i] = run;
+        _claim_memo_granted[i] = (byte) (granted ? 1 : 0);
         return granted;
     }
 

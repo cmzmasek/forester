@@ -27,6 +27,8 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
+import java.util.Arrays;
+
 import javax.swing.SwingUtilities;
 
 import org.forester.phylogeny.Phylogeny;
@@ -257,10 +259,222 @@ public final class LargeTreePaintTest {
                     tp.getOptions().setReverseTipOrder( true );
                     ok[ 0 ] &= culledMatches( mf[ 0 ], tp, "with the tip order reversed" );
                     tp.getOptions().setReverseTipOrder( false );
+                    // ---- the support values' claims, remembered from paint to paint ----
+                    for( int i = 0; ( i < 12 ) && ( tp.getYdistance() < 3 ); ++i ) {
+                        cp.zoomInY( 1.3f ); // rows about 6 px apart: some numbers have room, most do not
+                    }
+                    mf[ 0 ]._window.validate();
+                    scrollTo( mf[ 0 ], tp, 0.3 );
+                    paint( tp );
+                    paint( tp );
+                    int[] claims = tp.claimWorkForTest();
+                    ok[ 0 ] &= check( ( tp.numbersDrawnForTest() > 50 ) && ( tp.numbersSuppressedForTest() > 50 ),
+                                      "precondition: crowded -- some support values are drawn (" + tp.numbersDrawnForTest()
+                                              + "), some refused (" + tp.numbersSuppressedForTest() + ")" );
+                    ok[ 0 ] &= check( ( claims[ 0 ] == ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) )
+                            && ( claims[ 1 ] == 0 ) && ( claims[ 2 ] == 0 ), "a repaint takes every outcome from memory and "
+                            + "claims nothing: " + Arrays.toString( claims ) );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "steady" );
+                    scrollTo( mf[ 0 ], tp, 0.7 );
+                    paint( tp );
+                    claims = tp.claimWorkForTest();
+                    ok[ 0 ] &= check( ( claims[ 0 ] > 0 ) && ( claims[ 1 ] == 0 ), "a scroll claims nothing: "
+                            + Arrays.toString( claims ) );
+                    // a zoom step moves every box: claimed afresh, then remembered again
+                    cp.zoomInY( 1.1f );
+                    mf[ 0 ]._window.validate();
+                    final BufferedImage zoomed = paint( tp );
+                    claims = tp.claimWorkForTest();
+                    ok[ 0 ] &= check( ( claims[ 0 ] == 0 ) && ( claims[ 1 ] > 0 ), "after a zoom step every claim is made afresh: "
+                            + Arrays.toString( claims ) );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "after a zoom step" );
+                    // a clade collapsed half-way down: the claims before it are remembered, those after it are not --
+                    // the map is caught up with the remembered ones before the first new claim
+                    scrollTo( mf[ 0 ], tp, 0.5 );
+                    paint( tp );
+                    PhylogenyNode half_way = null;
+                    final PhylogenyNode[] in_order = tp.paintOrderForTest();
+                    for( int i = in_order.length / 2; ( i < in_order.length ) && ( half_way == null ); ++i ) {
+                        if ( !in_order[ i ].isCollapse() && ( in_order[ i ].getNumberOfExternalNodes() == 4 ) ) {
+                            half_way = in_order[ i ];
+                        }
+                    }
+                    tp.collapse( half_way );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "with a clade collapsed half-way down" );
+                    // ...and opened again by its flag alone: the paint order is the one it was, the rows below move
+                    scrollTo( mf[ 0 ], tp, 0.5 );
+                    paint( tp );
+                    half_way.setCollapse( false );
+                    final BufferedImage collapsed_fast = paint( tp );
+                    claims = tp.claimWorkForTest();
+                    final int collapsed_drawn = tp.numbersDrawnForTest(), collapsed_refused = tp.numbersSuppressedForTest();
+                    ok[ 0 ] &= check( ( claims[ 0 ] > 50 ) && ( claims[ 1 ] > 50 ) && ( claims[ 2 ] == claims[ 0 ] ),
+                                      "precondition: a clade opened half-way down: some outcomes are remembered, the rest "
+                                              + "claimed, and the remembered ones claimed again to catch the map up: "
+                                              + Arrays.toString( claims ) );
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage collapsed_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( same( collapsed_fast, collapsed_ref ) && ( collapsed_drawn == tp.numbersDrawnForTest() )
+                            && ( collapsed_refused == tp.numbersSuppressedForTest() ), "the paint right after the clade opened must "
+                            + "equal one that claims everything afresh (" + differing( collapsed_fast, collapsed_ref )
+                            + " px differ; drawn " + collapsed_drawn + "/" + tp.numbersDrawnForTest() + ", refused "
+                            + collapsed_refused + "/" + tp.numbersSuppressedForTest() + ")" );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "with the clade open again" );
+                    // a HORIZONTAL zoom step moves every box sideways and no row
+                    paint( tp );
+                    final int refused_narrow = tp.numbersSuppressedForTest();
+                    cp.zoomInX( 1.6f, 1.6f );
+                    mf[ 0 ]._window.validate();
+                    // the first paint after a horizontal zoom is not the second, memory or none (270 px, measured
+                    // 2026-12-03, as it was before this memory existed): let it settle, WITHOUT the memory, so that the
+                    // paint under test is still the first one to meet the moved boxes
+                    tp.setNoClaimMemoForTest( true );
+                    paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    final BufferedImage wide_fast = paint( tp );
+                    final int wide_drawn = tp.numbersDrawnForTest(), wide_refused = tp.numbersSuppressedForTest();
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage wide_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( tp.numbersSuppressedForTest() != refused_narrow, "precondition: a wider tree refuses "
+                            + "another number of support values: " + refused_narrow + " -> " + tp.numbersSuppressedForTest() );
+                    ok[ 0 ] &= check( same( wide_fast, wide_ref ) && ( wide_drawn == tp.numbersDrawnForTest() )
+                            && ( wide_refused == tp.numbersSuppressedForTest() ), "the paint right after a horizontal zoom must "
+                            + "equal one that claims everything afresh (" + differing( wide_fast, wide_ref ) + " px differ; "
+                            + "refused " + wide_refused + "/" + tp.numbersSuppressedForTest() + ")" );
+                    cp.zoomOutX( 1 / 1.6f, 1 / 1.6f );
+                    mf[ 0 ]._window.validate();
+                    tp.setNoClaimMemoForTest( true );
+                    paint( tp ); // settles, as above
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "after horizontal zoom steps" );
+                    // a REFUSED value written wider: every claim before it is remembered, and it is refused again only if
+                    // the map was caught up with them first (they are what is in its way)
+                    paint( tp );
+                    paint( tp );
+                    PhylogenyNode refused_node = null;
+                    for( final PhylogenyNode n : tp.paintOrderForTest() ) {
+                        if ( ( tp.numberClaimOutcomeForTest( n ) == 0 ) && !n.isRoot()
+                                && ( tp.numberClaimOutcomeForTest( n.getParent() ) == 1 ) ) {
+                            refused_node = n; // the LAST such in paint order: many claims before it
+                        }
+                    }
+                    if ( !check( refused_node != null, "precondition: a refused support value whose parent's is drawn" ) ) {
+                        ok[ 0 ] = false;
+                        return;
+                    }
+                    final double refused_value = refused_node.getBranchData().getConfidence( 0 ).getValue();
+                    refused_node.getBranchData().getConfidence( 0 ).setValue( refused_value + 0.0625 ); // "63.5" -> "63.5625"
+                    tp.setEdited( true );
+                    final BufferedImage wider_fast = paint( tp );
+                    claims = tp.claimWorkForTest();
+                    final int wider_outcome = tp.numberClaimOutcomeForTest( refused_node );
+                    final int wider_refused = tp.numbersSuppressedForTest();
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage wider_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( ( claims[ 0 ] > 50 ) && ( claims[ 1 ] > 0 ) && ( claims[ 2 ] == claims[ 0 ] ),
+                                      "precondition: the claims before the rewritten value are remembered and caught up: "
+                                              + Arrays.toString( claims ) );
+                    ok[ 0 ] &= check( wider_outcome == 0, "the wider value must be refused as before (what was in its way still is)" );
+                    ok[ 0 ] &= check( same( wider_fast, wider_ref ) && ( wider_refused == tp.numbersSuppressedForTest() ),
+                                      "the paint right after a refused value was written wider must equal one that claims "
+                                              + "everything afresh (" + differing( wider_fast, wider_ref ) + " px differ; refused "
+                                              + wider_refused + "/" + tp.numbersSuppressedForTest() + ")" );
+                    // DRAWN values written much wider: other boxes, the same rows, the same paint order
+                    paint( tp );
+                    paint( tp );
+                    final int refused_before_widening = tp.numbersSuppressedForTest();
+                    int widened = 0;
+                    final List<PhylogenyNode> widened_nodes = new ArrayList<>();
+                    final List<Double> widened_values = new ArrayList<>();
+                    for( final PhylogenyNode n : tp.paintOrderForTest() ) {
+                        if ( ( tp.numberClaimOutcomeForTest( n ) == 1 ) && ( ( ++widened % 7 ) == 0 ) ) {
+                            widened_nodes.add( n );
+                            widened_values.add( n.getBranchData().getConfidence( 0 ).getValue() );
+                            n.getBranchData().getConfidence( 0 ).setValue( 123456789.0625 + ( widened % 2 ) );
+                        }
+                    }
+                    tp.setEdited( true );
+                    final BufferedImage widened_fast = paint( tp );
+                    final int widened_drawn = tp.numbersDrawnForTest(), widened_refused = tp.numbersSuppressedForTest();
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage widened_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( tp.numbersSuppressedForTest() != refused_before_widening, "precondition: wider values "
+                            + "change which are refused: " + refused_before_widening + " -> " + tp.numbersSuppressedForTest() );
+                    ok[ 0 ] &= check( same( widened_fast, widened_ref ) && ( widened_drawn == tp.numbersDrawnForTest() )
+                            && ( widened_refused == tp.numbersSuppressedForTest() ), "the paint right after drawn values were "
+                            + "written wider must equal one that claims everything afresh (" + differing( widened_fast, widened_ref )
+                            + " px differ; refused " + widened_refused + "/" + tp.numbersSuppressedForTest() + ")" );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "with values written wider" );
+                    // the values as they were (those wide ones raised the support scale: hardly a value was shown)
+                    for( int i = 0; i < widened_nodes.size(); ++i ) {
+                        widened_nodes.get( i ).getBranchData().getConfidence( 0 ).setValue( widened_values.get( i ) );
+                    }
+                    refused_node.getBranchData().getConfidence( 0 ).setValue( refused_value );
+                    tp.setEdited( true );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "with the values as they were" );
+                    paint( tp );
+                    ok[ 0 ] &= check( ( tp.numbersDrawnForTest() > 50 ) && ( tp.numbersSuppressedForTest() > 50 ),
+                                      "precondition: crowded again: " + tp.numbersDrawnForTest() + " drawn, "
+                                              + tp.numbersSuppressedForTest() + " refused" );
+                    // the policy: with auto-hide off a refused number is drawn all the same
+                    final BufferedImage hidden = paint( tp );
+                    cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, false );
+                    final BufferedImage all_fast = paint( tp );
+                    final int all_drawn = tp.numbersDrawnForTest();
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage all_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( !same( hidden, all_ref ), "precondition: auto-hide off changes the picture" );
+                    ok[ 0 ] &= check( same( all_fast, all_ref ) && ( all_drawn == tp.numbersDrawnForTest() ), "the paint right "
+                            + "after auto-hide was switched off must equal one that claims everything afresh ("
+                            + differing( all_fast, all_ref ) + " px differ)" );
+                    cp.setCheckbox( DisplayOption.DYNAMICALLY_HIDE_DATA, true );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "auto-hide on again" );
+                    // other labels: fewer values shown
+                    tp.getOptions().setMinConfidenceFraction( 0.6 );
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "with another minimum confidence" );
+                    // ...and more: claims VANISH, and those that follow one meet another history with their own boxes
+                    paint( tp );
+                    paint( tp );
+                    final int refused_at_06 = tp.numbersSuppressedForTest(), claims_at_06 = tp.claimWorkForTest()[ 0 ];
+                    tp.getOptions().setMinConfidenceFraction( 0.9 );
+                    final BufferedImage vanished_fast = paint( tp );
+                    final int vanished_drawn = tp.numbersDrawnForTest(), vanished_refused = tp.numbersSuppressedForTest();
+                    tp.setNoClaimMemoForTest( true );
+                    final BufferedImage vanished_ref = paint( tp );
+                    tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( ( ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) < claims_at_06 )
+                            && ( tp.numbersSuppressedForTest() < refused_at_06 ), "precondition: a higher minimum confidence leaves "
+                            + "fewer claims and fewer refused: " + claims_at_06 + " claims, " + refused_at_06 + " refused -> "
+                            + ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) + ", " + tp.numbersSuppressedForTest() );
+                    ok[ 0 ] &= check( same( vanished_fast, vanished_ref ) && ( vanished_drawn == tp.numbersDrawnForTest() )
+                            && ( vanished_refused == tp.numbersSuppressedForTest() ), "the paint right after claims vanished must "
+                            + "equal one that claims everything afresh (" + differing( vanished_fast, vanished_ref )
+                            + " px differ; refused " + vanished_refused + "/" + tp.numbersSuppressedForTest() + ")" );
+                    tp.getOptions().setMinConfidenceFraction( 0.8 );
+                    // an export claims as ever and leaves the memory alone
+                    paint( tp );
+                    final Rectangle evr = tp.getVisibleRect();
+                    final BufferedImage export = new BufferedImage( evr.width, evr.height, BufferedImage.TYPE_INT_RGB );
+                    final Graphics2D ge = export.createGraphics();
+                    tp.paintPhylogeny( ge, false, true, evr.width, evr.height, 0, 0 );
+                    ge.dispose();
+                    ok[ 0 ] &= check( Arrays.equals( tp.claimWorkForTest(), new int[] { 0, 0, 0 } ), "an export uses no memory: "
+                            + Arrays.toString( tp.claimWorkForTest() ) );
+                    mf[ 0 ].showWhole(); // the export laid the tree out its own way
+                    mf[ 0 ]._window.validate();
+                    ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "after an export and a fit" );
                     // NOT skipped: branch-length numbers and support symbols claim space too, so with either shown the
                     // whole tree is painted as before
                     cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, true );
                     paint( tp );
+                    ok[ 0 ] &= check( Arrays.equals( tp.claimWorkForTest(), new int[] { 0, 0, 0 } ), "with branch-length numbers "
+                            + "shown (they claim into the same map) no outcome is remembered: "
+                            + Arrays.toString( tp.claimWorkForTest() ) );
                     ok[ 0 ] &= check( tp.nodesSkippedUnseenForTest() == 0, "with branch-length numbers shown nothing may be "
                             + "skipped, skipped " + tp.nodesSkippedUnseenForTest() );
                     cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, false );
@@ -282,6 +496,38 @@ public final class LargeTreePaintTest {
             return check( false, "unexpected " + e );
         }
         return ok[ 0 ];
+    }
+
+    /**
+     * At three places down the tree: the first paint in this state and a repaint -- outcomes from memory where the
+     * history is the same -- each equal a paint that claims every support value's place afresh, pixel for pixel and
+     * number for number.
+     */
+    private static boolean claimsMatch( final MainFrame mf, final TreePanel tp, final String when ) {
+        boolean ok = true;
+        for( final double at : new double[] { 0.0, 0.45, 1.0 } ) {
+            scrollTo( mf, tp, at );
+            for( int round = 0; round < 2; ++round ) {
+                final BufferedImage fast = paint( tp );
+                final int drawn = tp.numbersDrawnForTest(), refused = tp.numbersSuppressedForTest();
+                final int[] work = tp.claimWorkForTest();
+                tp.setNoClaimMemoForTest( true );
+                final BufferedImage reference = paint( tp );
+                tp.setNoClaimMemoForTest( false );
+                ok &= check( same( fast, reference ), when + ", at " + at + ", paint " + round + ": remembered claims must give "
+                        + "the picture of claiming afresh (" + differing( fast, reference ) + " px differ)" );
+                ok &= check( ( drawn == tp.numbersDrawnForTest() ) && ( refused == tp.numbersSuppressedForTest() ), when + ", at "
+                        + at + ", paint " + round + ": the same numbers drawn and refused: " + drawn + "/" + refused
+                        + " against " + tp.numbersDrawnForTest() + "/" + tp.numbersSuppressedForTest() );
+                ok &= check( ( work[ 0 ] + work[ 1 ] ) == ( drawn + refused ), when + ", at " + at + ", paint " + round
+                        + ": every claim is either remembered or made: " + Arrays.toString( work ) + " for " + ( drawn + refused ) );
+                if ( round == 1 ) {
+                    ok &= check( ( work[ 0 ] > 0 ) && ( work[ 1 ] == 0 ), when + ", at " + at + ": a repaint claims nothing: "
+                            + Arrays.toString( work ) );
+                }
+            }
+        }
+        return ok;
     }
 
     /** At five places down the tree, the paint that skips what is out of view equals the paint that skips nothing. */
