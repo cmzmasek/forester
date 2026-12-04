@@ -5383,19 +5383,31 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    final private void paintOvRectangle(final Graphics2D g) {
+    /**
+     * Places the overview's viewport box for the view as it is NOW. The miniature tree is positioned from this box's
+     * width, so the box is placed BEFORE the miniature is drawn: it used to be placed only after, by
+     * {@link #paintOvRectangle}, and the first paint after the view's width changed (a horizontal zoom, a resized
+     * window) drew the miniature where the PREVIOUS view put it, up to a pixel off, until the next paint.
+     */
+    final private void placeOvRectangle() {
         final float w_ratio = ((float) getWidth()) / getVisibleRect().width;
         final float h_ratio = ((float) getHeight()) / getVisibleRect().height;
         final float x_ratio = ((float) getWidth()) / getVisibleRect().x;
         final float y_ratio = ((float) getHeight()) / getVisibleRect().y;
-        final float width = getOvMaxWidth() / w_ratio;
-        final float height = getOvMaxHeight() / h_ratio;
-        final float x = getVisibleRect().x + getOvXPosition() + (getOvMaxWidth() / x_ratio);
-        final float y = getVisibleRect().y + getOvYPosition() + (getOvMaxHeight() / y_ratio);
+        getOvRectangle().setRect(getVisibleRect().x + getOvXPosition() + (getOvMaxWidth() / x_ratio),
+                getVisibleRect().y + getOvYPosition() + (getOvMaxHeight() / y_ratio), getOvMaxWidth() / w_ratio,
+                getOvMaxHeight() / h_ratio);
+    }
+
+    final private void paintOvRectangle(final Graphics2D g) {
+        placeOvRectangle();
+        final float width = (float) getOvRectangle().getWidth();
+        final float height = (float) getOvRectangle().getHeight();
+        final float x = (float) getOvRectangle().getX();
+        final float y = (float) getOvRectangle().getY();
         // The viewport box is NAVIGATION chrome. It used to borrow the search-hit colour, so the box and a matched
         // node wore the same red -- in this very overview, where the found-node marks legitimately use it.
         g.setColor(uiAccentColor());
-        getOvRectangle().setRect(x, y, width, height);
         final Stroke s = g.getStroke();
         g.setStroke(STROKE_1);
         if ((width < 6) && (height < 6)) {
@@ -5419,6 +5431,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     final private void paintPhylogenyLite(final Graphics2D g) {
         if (_nodes_in_preorder != null) {
+            placeOvRectangle(); // before the miniature, which is positioned from the box's width
             if (!paintOverviewTreeFromImage(g)) {
                 paintOverviewTree(g);
             }
@@ -19854,6 +19867,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
                 _at = g.getTransform();
                 g.scale(x_scale, y_scale);
+                placeOvRectangle(); // before the miniature, whose label reach is scaled by the box's width
                 paintCircularLite(_phylogeny,
                         x_pos + radius_ov,
                         y_pos + radius_ov,

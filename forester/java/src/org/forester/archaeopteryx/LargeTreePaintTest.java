@@ -326,12 +326,16 @@ public final class LargeTreePaintTest {
                     final int refused_narrow = tp.numbersSuppressedForTest();
                     cp.zoomInX( 1.6f, 1.6f );
                     mf[ 0 ]._window.validate();
-                    // the first paint after a horizontal zoom is not the second, memory or none (270 px, measured
-                    // 2026-12-03, as it was before this memory existed): let it settle, WITHOUT the memory, so that the
-                    // paint under test is still the first one to meet the moved boxes
+                    // The first paint of the wider view IS the second. It was not (270 px, all in the overview): the
+                    // miniature is positioned from the width of the viewport box, which was placed only AFTER the
+                    // miniature had been drawn, so the first paint drew it where the narrower view had put it.
+                    ok[ 0 ] &= check( tp.getOptions().isShowOverview() && tp.isOvOn(), "precondition: the overview is shown" );
                     tp.setNoClaimMemoForTest( true );
-                    paint( tp );
+                    final BufferedImage wide_first = paint( tp );
+                    final BufferedImage wide_second = paint( tp );
                     tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( same( wide_first, wide_second ), "the first paint after a horizontal zoom must equal "
+                            + "the second (" + differing( wide_first, wide_second ) + " px differ)" );
                     final BufferedImage wide_fast = paint( tp );
                     final int wide_drawn = tp.numbersDrawnForTest(), wide_refused = tp.numbersSuppressedForTest();
                     tp.setNoClaimMemoForTest( true );
@@ -346,8 +350,11 @@ public final class LargeTreePaintTest {
                     cp.zoomOutX( 1 / 1.6f, 1 / 1.6f );
                     mf[ 0 ]._window.validate();
                     tp.setNoClaimMemoForTest( true );
-                    paint( tp ); // settles, as above
+                    final BufferedImage narrow_first = paint( tp );
+                    final BufferedImage narrow_second = paint( tp );
                     tp.setNoClaimMemoForTest( false );
+                    ok[ 0 ] &= check( same( narrow_first, narrow_second ), "the first paint after zooming back out must "
+                            + "equal the second (" + differing( narrow_first, narrow_second ) + " px differ)" );
                     ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "after horizontal zoom steps" );
                     // a REFUSED value written wider: every claim before it is remembered, and it is refused again only if
                     // the map was caught up with them first (they are what is in its way)
@@ -485,6 +492,25 @@ public final class LargeTreePaintTest {
                     tp.getOptions().setSupportVisualization( Options.SUPPORT_VISUALIZATION.NONE );
                     paint( tp );
                     ok[ 0 ] &= check( tp.nodesSkippedUnseenForTest() > 0, "...and skipped again without them" );
+                    // the circular overview: its miniature too is sized from the viewport box, placed before it is drawn
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.CIRCULAR );
+                    mf[ 0 ].showWhole();
+                    for( int i = 0; i < 4; ++i ) {
+                        cp.zoomInX( 1.3f, 1.3f );
+                    }
+                    mf[ 0 ]._window.validate();
+                    paint( tp );
+                    final BufferedImage ring_settled = paint( tp );
+                    ok[ 0 ] &= check( tp.getOptions().isShowOverview() && tp.isOvOn()
+                            && ( tp.getWidth() > ( 1.5 * tp.getVisibleRect().width ) ), "precondition: circular, zoomed in, the "
+                            + "overview is shown" );
+                    cp.zoomInX( 1.6f, 1.6f );
+                    mf[ 0 ]._window.validate();
+                    final BufferedImage ring_first = paint( tp );
+                    final BufferedImage ring_second = paint( tp );
+                    ok[ 0 ] &= check( !same( ring_settled, ring_first ), "precondition: the zoom step changes the circular view" );
+                    ok[ 0 ] &= check( same( ring_first, ring_second ), "circular: the first paint after a zoom step must equal "
+                            + "the second (" + differing( ring_first, ring_second ) + " px differ)" );
                 }
                 finally {
                     mf[ 0 ].dispose();
@@ -507,10 +533,11 @@ public final class LargeTreePaintTest {
         boolean ok = true;
         for( final double at : new double[] { 0.0, 0.45, 1.0 } ) {
             scrollTo( mf, tp, at );
-            // The first paint of a new state is not always the second, memory or none: 270 px after a horizontal zoom
-            // on macOS, 3 px after a collapse on Linux (CI run 47272324542 -- where the memory was EMPTY, the collapse
-            // having replaced the paint order). So the state settles in one paint WITHOUT the memory, which leaves the
-            // memory untouched: the paint under test is still the first to meet the new state with it.
+            // The first paint of a new state was not always the second, memory or none: 3 px after a collapse on
+            // Linux (CI run 47272324542 -- where the memory was EMPTY, the collapse having replaced the paint order).
+            // The one known cause (the overview's miniature placed from the previous paint's viewport box) is gone,
+            // but that case was never reproduced off CI. So the state settles in one paint WITHOUT the memory, which
+            // leaves the memory untouched: the paint under test is still the first to meet the new state with it.
             tp.setNoClaimMemoForTest( true );
             paint( tp );
             tp.setNoClaimMemoForTest( false );
