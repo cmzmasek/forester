@@ -60,6 +60,8 @@ public final class MsaHitTestTest {
             final MainFrame[] mf = new MainFrame[ 1 ];
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { alignedTree() }, conf, "msahit" ) );
+            // a tree opens WITHOUT its alignment (Christian, 2026-12-04): shown here as a user shows it, by the checkbox
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].getMainPanel().getControlPanel().setCheckbox( DisplayOption.SHOW_MSA, true ) );
             final boolean[] ok = { true };
             SwingUtilities.invokeAndWait( () -> {
                 final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();

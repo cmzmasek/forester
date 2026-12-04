@@ -57,6 +57,8 @@ public final class MsaTrackRenderTest {
             final MainFrame[] mf = new MainFrame[ 1 ];
             SwingUtilities.invokeAndWait(
                     () -> mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] { phy }, conf, "msa" ) );
+            // a tree opens WITHOUT its alignment (Christian, 2026-12-04): shown here as a user shows it, by the checkbox
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].getMainPanel().getControlPanel().setCheckbox( DisplayOption.SHOW_MSA, true ) );
             final boolean[] ok = { true };
             final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
             SwingUtilities.invokeAndWait( () -> {
@@ -585,6 +587,8 @@ public final class MsaTrackRenderTest {
             final MainFrame[] mf = new MainFrame[ 1 ];
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy }, new Configuration(), "gaps" ) );
+            // a tree opens WITHOUT its alignment (Christian, 2026-12-04): shown here as a user shows it, by the checkbox
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].getMainPanel().getControlPanel().setCheckbox( DisplayOption.SHOW_MSA, true ) );
             final int scale = 2;
             final int cw = 20;
             final BufferedImage[] img = new BufferedImage[ 1 ];
@@ -736,6 +740,8 @@ public final class MsaTrackRenderTest {
             final MainFrame[] mf = new MainFrame[ 1 ];
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy }, new Configuration(), "msacons" ) );
+            // a tree opens WITHOUT its alignment (Christian, 2026-12-04): shown here as a user shows it, by the checkbox
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].getMainPanel().getControlPanel().setCheckbox( DisplayOption.SHOW_MSA, true ) );
             SwingUtilities.invokeAndWait( () -> {
                 final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                 // Pin the layout: collapse() pops a MODAL dialog in UNROOTED, and a modal opened inside

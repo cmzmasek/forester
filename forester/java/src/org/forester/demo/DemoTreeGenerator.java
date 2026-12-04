@@ -143,9 +143,9 @@ public final class DemoTreeGenerator {
         write( dir, "domain-architectures.xml", domainArchitecturesTree() );
         write( dir, "heatmap-matrix.xml", heatmapMatrixTree() );
         write( dir, "import-annotations.xml", importAnnotationsTree() );
-        write( dir, "alignment.xml", alignmentTree() );
-        write( dir, "crowded-tracks.xml", crowdedTracksTree() );
-        write( dir, "sequence-logo.xml", sequenceLogoTree() );
+        write( dir, "alignment.xml", alignmentShown( alignmentTree() ) );
+        write( dir, "crowded-tracks.xml", alignmentShown( crowdedTracksTree() ) );
+        write( dir, "sequence-logo.xml", alignmentShown( sequenceLogoTree() ) );
         write( dir, "zero-length-nest.xml", zeroLengthNestTree() );
         write( dir, "radial-numbers-fit.xml", fullNames( radialNumbersTree( 10, true ) ) );
         write( dir, "radial-numbers-crowded.xml", fullNames( radialNumbersTree( 32, false ) ) );
@@ -2138,9 +2138,10 @@ public final class DemoTreeGenerator {
         else {
             phy = tree( clade( 0, src_fam, abl ), "Saved figure wins: none (demo)",
                         "The twin of saved-figure.xml: the same tree without a saved figure. It opens with the "
-                                + "support values, the duplications, the branch colours and widths, the domain "
-                                + "architectures and the alignment switched on, in the phylogram type your preference "
-                                + "names." );
+                                + "support values, the duplications, the branch colours and widths and the domain "
+                                + "architectures switched on, in the phylogram type your preference names -- and "
+                                + "WITHOUT its alignment: the \"Sequence Alignment\" checkbox is offered, unticked, "
+                                + "for a figure to name or a click to switch on." );
         }
         return phy;
     }
@@ -2235,6 +2236,13 @@ public final class DemoTreeGenerator {
 
     /** Stores a saved figure (FigureSpec's {@code aptx:figure} text) on the tree, as a save from the window would --
      *  beside any other tree-level property it carries. */
+    /** Opens with its alignment track: a tree opens WITHOUT it unless its saved figure names it (Christian,
+     *  2026-12-04), and these demos are about the track. */
+    private static Phylogeny alignmentShown( final Phylogeny phy ) {
+        figure( phy, "v1;show.SHOW_MSA=true" );
+        return phy;
+    }
+
     private static void figure( final Phylogeny phy, final String spec ) {
         if ( phy.getProperties() == null ) {
             phy.setProperties( new PropertiesList() );

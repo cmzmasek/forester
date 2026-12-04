@@ -2,7 +2,7 @@
 <phyloxml xmlns="http://www.phyloxml.org">
 <phylogeny rooted="true" rerootable="true">
   <name>Saved figure wins: none (demo)</name>
-  <description>The twin of saved-figure.xml: the same tree without a saved figure. It opens with the support values, the duplications, the branch colours and widths, the domain architectures and the alignment switched on, in the phylogram type your preference names.</description>
+  <description>The twin of saved-figure.xml: the same tree without a saved figure. It opens with the support values, the duplications, the branch colours and widths and the domain architectures switched on, in the phylogram type your preference names -- and WITHOUT its alignment: the &quot;Sequence Alignment&quot; checkbox is offered, unticked, for a figure to name or a click to switch on.</description>
   <clade>
     <branch_length>0.0</branch_length>
     <clade>

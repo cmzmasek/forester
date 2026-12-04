@@ -60,5 +60,6 @@
       </clade>
     </clade>
   </clade>
+  <property ref="aptx:figure" datatype="xsd:string" applies_to="phylogeny">v1;show.SHOW_MSA=true</property>
 </phylogeny>
 </phyloxml>

@@ -1816,17 +1816,11 @@ public final class AptxUtil {
             if (TipImages.hasTipImages(t)) {
                 cp.getMainPanel().getOptions().setShowTipImages(true);
             }
-            // A tree whose tips carry an aligned molecular sequence (loaded FASTA / phyloXML <mol_seq>) -- show the
-            // alignment beside the tree right away (data-driven, ON-only).
-            // Per-tab, so it goes through the checkbox -- which pushes the whole widget set onto whatever tab is
-            // CURRENT. Guarded the same way the auto-colour block below is: this method tolerates being called
-            // for a tree that is not the front tab, and without the guard such a call would switch the alignment
-            // on for someone else's tab and leave the shared widget latched on for every tab opened after it.
-            if (!figureNames(figure, DisplayOption.SHOW_MSA) && hasAlignedSequences(t)
-                    && (cp.getMainPanel().getCurrentTreePanel() != null)
-                    && (cp.getMainPanel().getCurrentTreePanel().getPhylogeny() == t)) {
-                cp.setCheckbox(DisplayOption.SHOW_MSA, true);
-            }
+            // A tree whose tips carry an aligned molecular sequence opens WITHOUT the alignment beside it (Christian,
+            // 2026-12-04, with archaeopteryx.js: the track takes most of the width, and the tree is what a reader
+            // comes for). The "Sequence Alignment" checkbox is offered, unticked; a saved figure's show.SHOW_MSA=true
+            // switches the track on (the shared load path applies the figure), and so does loading an alignment
+            // (MainFrame, "show the alignment at once"). Until 0.11.208 this spot ticked the checkbox.
             // Show only the Display Data checkboxes for which this tree actually has data.
             cp.updateDataCheckboxVisibility(true);
             // AUTO-COLOR (JS-authoritative): a tree opens coloured by THE FIRST CANDIDATE THAT IS NOT WIDE

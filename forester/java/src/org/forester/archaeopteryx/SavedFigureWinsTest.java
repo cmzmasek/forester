@@ -46,7 +46,8 @@ import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
  * the moment that path returns, before any later fit could carry a widget onto it.
  * <p>
  * Fixture: {@code forester/demo/saved-figure-none.xml}, a tree that reaches every guess (support values, events,
- * branch colour and width on its first tip, domains, an alignment, lengths on every branch), with figures written
+ * branch colour and width on its first tip, domains, lengths on every branch) and carries an alignment, which is NOT
+ * guessed on (since 0.11.208 a tree opens without its alignment track unless its figure names it), with figures written
  * here; and the shipped {@code saved-figure.xml} as it is.
  */
 public final class SavedFigureWinsTest {
@@ -83,6 +84,7 @@ public final class SavedFigureWinsTest {
             final Options.PHYLOGENY_DISPLAY_TYPE other = ( guess == Options.PHYLOGENY_DISPLAY_TYPE.ALIGNED_PHYLOGRAM )
                     ? Options.PHYLOGENY_DISPLAY_TYPE.UNALIGNED_PHYLOGRAM : Options.PHYLOGENY_DISPLAY_TYPE.ALIGNED_PHYLOGRAM;
             ok &= everyNamedSettingWins( other );
+            ok &= theAlignmentOpensOnlyWhenNamed();
             ok &= eachUnnamedSettingIsGuessed( guess, other );
             ok &= theOtherDirection();
             ok &= noLengthsOpensACladogram( other );
@@ -154,6 +156,24 @@ public final class SavedFigureWinsTest {
     }
 
     /**
+     * The alignment track: no guess shows it (Christian, 2026-12-04, with archaeopteryx.js -- the track takes most of
+     * the width); a figure that names it on does; a figure that names it off keeps it off.
+     */
+    private static boolean theAlignmentOpensOnlyWhenNamed() throws Exception {
+        boolean ok = ck( AptxUtil.hasAlignedSequences( fixture( null ) ), "precondition: the fixture's tips carry an alignment" );
+        final Opened none = open( fixture( null ), SavedFigureWinsTest::allSwitchesOff );
+        ok &= ck( !none._shows.get( DisplayOption.SHOW_MSA ), "without a figure the tree opens without its alignment" );
+        ok &= ck( none._shows.get( DisplayOption.SHOW_DOMAIN_ARCHITECTURES ), "precondition: the same opening does make its "
+                + "guesses (the domain track is on)" );
+        final Opened on = open( fixture( "v1;layout=RECTANGULAR;show.SHOW_MSA=true" ), SavedFigureWinsTest::allSwitchesOff );
+        ok &= ck( on._shows.get( DisplayOption.SHOW_MSA ) && on.widgetsAgree(), "a figure saved with the alignment shown "
+                + "opens with it shown, the checkbox ticked" );
+        final Opened off = open( fixture( "v1;layout=RECTANGULAR;show.SHOW_MSA=false" ), null );
+        ok &= ck( !off._shows.get( DisplayOption.SHOW_MSA ), "a figure saved with the alignment off opens with it off" );
+        return ok;
+    }
+
+    /**
      * Each setting the figure does NOT name is guessed, the rest stay as named. Also the precondition of every check
      * above: the fixture reaches each guess, and the guess differs from what the figure says. And each guess reaches
      * the TAB by itself -- with the confidence guess skipped, nothing after the colour or width guess pushed the
@@ -172,7 +192,13 @@ public final class SavedFigureWinsTest {
             // every switch OFF in the window first: a new tab adopts the checkboxes for what its figure does not name,
             // and Visual Styles is ON by default -- "guessed on" must come from the guess, not from the default
             final Opened o = open( fixture( otherWay( other, unnamed ) ), SavedFigureWinsTest::allSwitchesOff );
-            ok &= ck( o._shows.get( unnamed ), "unnamed, " + unnamed + " is guessed on for this tree" );
+            if ( unnamed == DisplayOption.SHOW_MSA ) {
+                // NOT guessed (Christian, 2026-12-04): a tree with an alignment opens without the track
+                ok &= ck( !o._shows.get( unnamed ), "unnamed, the alignment is NOT switched on by opening the tree" );
+            }
+            else {
+                ok &= ck( o._shows.get( unnamed ), "unnamed, " + unnamed + " is guessed on for this tree" );
+            }
             ok &= ck( o._type == other, "...while the phylogram choice stays " + other + " (" + unnamed + "), got "
                     + o._type );
             for( final DisplayOption opt : GUESSED_SWITCHES ) {
@@ -258,11 +284,11 @@ public final class SavedFigureWinsTest {
         boolean ok = true;
         final boolean[] drive = { false, false };
         final Phylogeny saved = saved( fixture( null ), mf -> {
-            // opened without a figure: every guess fires
+            // opened without a figure: every guess fires -- and the alignment, which no guess shows, is off
             final Opened before = new Opened( mf );
             drive[ 0 ] = ( before._type == guess );
             for( final DisplayOption opt : GUESSED_SWITCHES ) {
-                drive[ 0 ] &= before._shows.get( opt );
+                drive[ 0 ] &= ( before._shows.get( opt ) == ( opt != DisplayOption.SHOW_MSA ) );
             }
             // what the user does: the other phylogram, every guessed setting off
             final ControlPanel cp = mf.getMainPanel().getControlPanel();

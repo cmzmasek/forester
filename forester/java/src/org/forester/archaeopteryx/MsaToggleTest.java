@@ -40,7 +40,8 @@ import org.forester.phylogeny.data.Sequence;
  * What is checked: the checkbox is OFFERED exactly when the loaded tree carries an alignment the renderer could
  * actually draw (and stays hidden otherwise, including for the near misses that look like an alignment but are not);
  * a real click on it reaches the tab and changes what is drawn; each TAB keeps its own answer across a tab round
- * trip; a tree whose tips arrive aligned opens with the box already ticked; and Reset to Defaults puts both the tab
+ * trip; a tree whose tips arrive aligned opens with the box offered and NOT ticked (Christian, 2026-12-04: the tree is
+ * what a reader comes for; until 0.11.208 it opened ticked); and Reset to Defaults puts both the tab
  * and the shared widget back to off.
  * <p>
  * The data-presence half needs no display and runs everywhere; the GUI half is a no-op on a headless box.
@@ -128,9 +129,18 @@ public final class MsaToggleTest {
             fail( ok, "the row must be SHOWN for a tree that carries an alignment" );
         }
 
-        // ---- (3) a tree that arrives aligned opens with the alignment already on --------------------------------
+        // ---- (3) a tree that arrives aligned opens WITHOUT the alignment: offered (above), not ticked -----------
+        if ( cb.isSelected() || tp1.isShowMsa() || tp0.isShowMsa() ) {
+            fail( ok, "a tree whose tips carry an alignment must open with the box unticked and no tab showing the "
+                    + "alignment: box " + cb.isSelected() + ", tabs " + tp0.isShowMsa() + " / " + tp1.isShowMsa() );
+        }
+        // one click shows it (the current tab); the other tab is switched on for the checks below
+        SwingUtilities.invokeAndWait( () -> {
+            cb.doClick();
+            tp0.setShowMsa( true );
+        } );
         if ( !cb.isSelected() || !tp1.isShowMsa() ) {
-            fail( ok, "a tree whose tips carry an alignment must open with the box ticked and the tab showing it" );
+            fail( ok, "one click on the checkbox must show the alignment in the current tab" );
         }
 
         // ---- (4) a REAL click switches the drawing off, and back on ---------------------------------------------
