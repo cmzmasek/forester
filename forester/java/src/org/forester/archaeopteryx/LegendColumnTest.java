@@ -175,6 +175,43 @@ public final class LegendColumnTest {
                         fail( ok, "reserving the column must pull the matrix left: header x went from " + off_header.x
                                 + " to " + on_header.x );
                     }
+                    // THE COLUMN NEVER COSTS THE TREE ITS ROOM. Laid out for narrower and narrower pages (as a
+                    // fixed-size export does), the 18 matrix columns and the legend column together come to exceed
+                    // the page; the budget honours every minimum and gives the tree what is left, which was NOTHING
+                    // (every tip in one column at the left edge, no branch drawn). The column is given up before
+                    // that: at every width the tree keeps a good part of the page, and at the widths where the column
+                    // would have left it none, there is no column.
+                    int kept = 0, given_up = 0, narrowest_tree = Integer.MAX_VALUE, at = 0;
+                    // (down to 380 px: under that the matrix and the labels alone leave the tree less, column or none)
+                    for( int w = 900; w >= 380; w -= 20 ) {
+                        final int[] token = tp.layoutForExportSize( w, 600 );
+                        try {
+                            final int reserve = tp.legendColumnReserve();
+                            final int tree = tp.grantedTreeWidthForTest();
+                            if ( reserve > 0 ) {
+                                ++kept;
+                            }
+                            else {
+                                ++given_up;
+                            }
+                            if ( ( ( 100 * tree ) / w ) < ( ( 100 * narrowest_tree ) / Math.max( 1, at ) ) || ( at == 0 ) ) {
+                                narrowest_tree = tree;
+                                at = w;
+                            }
+                            if ( tree < ( w / 8 ) ) {
+                                fail( ok, "laid out " + w + " px wide, the tree must keep room beside the matrix and the "
+                                        + "legend column: it got " + tree + " px (legend column " + reserve + ")" );
+                            }
+                        }
+                        finally {
+                            tp.restoreLayoutAfterExport( token );
+                        }
+                    }
+                    if ( ( kept < 3 ) || ( given_up < 3 ) ) {
+                        fail( ok, "precondition: between 900 and 380 px the legend column is kept at the wide end and given"
+                                + " up at the narrow end: kept at " + kept + " widths, given up at " + given_up
+                                + " (the tree's smallest part of the page: " + narrowest_tree + " of " + at + " px)" );
+                    }
                 }
                 catch ( final Throwable t ) {
                     fail( ok, "unexpected: " + t );

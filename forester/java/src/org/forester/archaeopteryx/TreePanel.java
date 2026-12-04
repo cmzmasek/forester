@@ -10245,7 +10245,29 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int reserve = width + LEGEND_EDGE_INSET + LEGEND_COLUMN_GAP;
         // against the width this layout was computed FOR -- not the panel's current width, which a frame's own
         // layout may change between the fit and the paint
-        return (reserve > (_layout_width * LEGEND_COLUMN_MAX_SHARE)) ? 0 : reserve;
+        if (reserve > (_layout_width * LEGEND_COLUMN_MAX_SHARE)) {
+            return 0;
+        }
+        return legendColumnLeavesNoTree(reserve) ? 0 : reserve;
+    }
+
+    /**
+     * Whether a legend column of {@code reserve} would leave the TREE without room: whether, beside it and the
+     * tracks that cannot shrink (clade bands, the annotation columns, the alignment at its minimum), the tree at the
+     * smallest share the slider allows and the tip labels at their smallest could not both be had.
+     * <p>
+     * The column is then given up, as it is when it is wider than {@link #LEGEND_COLUMN_MAX_SHARE} of the width: the
+     * legend floats over the figure, where it can be dragged. The budget honours every minimum and gives the tree
+     * what is left, and with a legend column of a third of the page beside an 18-column matrix what was left was
+     * NOTHING -- every tip in one column at the left edge, no branch drawn (the Brucella clustergram exported at
+     * 150 x 200 mm, 2026-12-04; cutting the labels gained the tree nothing, so they were handed back whole). A
+     * legend over the tracks is the worse outcome only while there is a tree to look at.
+     */
+    private boolean legendColumnLeavesNoTree(final int reserve) {
+        final int usable = Math.max(0, _layout_width - DEPTH_AXIS_FIXED_MARGIN);
+        final int smallest_tree = (int) Math.round(usable * AptxConstants.TREE_WIDTH_SHARE_MIN);
+        final int fixed_tracks = cladeBandsReserve() + msaTrackWidthMin() + annotationColumnsWidth();
+        return (usable - smallest_tree - fixed_tracks - reserve) < LABEL_CAP_MIN_PX;
     }
 
     final void setLegendOffsetForTest(final Point offset) {
