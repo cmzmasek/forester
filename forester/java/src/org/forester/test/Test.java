@@ -819,6 +819,22 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Cladogram with single-child nodes fitted into its panel: ");
+        if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Rectangular branch numbers give way to tip labels: ");
+        if (org.forester.archaeopteryx.NumberVsTipLabelTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");

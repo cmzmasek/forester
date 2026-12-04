@@ -186,6 +186,7 @@ public final class DemoTreesTest {
         // two sizes -- the one that fits and the one that cannot -- so what the rule refuses is the crowding alone.
         // Whether they actually fit / crowd is measured where the paint is, in RadialBranchNumberRenderTest.
         ok &= radialNumbersPairOk( "radial-numbers-fit.xml", "radial-numbers-crowded.xml" );
+        ok &= numbersAndNamesPairOk( "numbers-give-way.xml", "numbers-keep-their-place.xml" );
 
         // "a tip label never lies across another": the SAME radiation, named, at two sizes -- the one that fits and
         // the one that cannot -- so what the rule refuses is the crowding alone. Whether they actually fit / crowd
@@ -696,6 +697,48 @@ public final class DemoTreesTest {
                     + " tips)" );
         }
         return true;
+    }
+
+    /** The numbers-and-names pair: 16 pairs of named tips each, every pair's branch with two support values and a
+     *  length -- at most 0.005 in the one whose numbers give way, at least 0.3 in the twin -- and NOTHING else
+     *  different between the two files. */
+    private static boolean numbersAndNamesPairOk( final String gives_way_name, final String keeps_name ) {
+        final Phylogeny gives_way = load( gives_way_name );
+        final Phylogeny keeps = load( keeps_name );
+        if ( ( gives_way == null ) || ( keeps == null ) ) {
+            return false;
+        }
+        if ( ( gives_way.getNumberOfExternalNodes() != 32 ) || ( keeps.getNumberOfExternalNodes() != 32 )
+                || ( gives_way.getNodeCount() != keeps.getNodeCount() ) ) {
+            return note( gives_way_name + " and " + keeps_name + " must both hold 16 pairs of tips in the same tree" );
+        }
+        int pairs = 0;
+        final PhylogenyNodeIterator a = gives_way.iteratorPreorder(), b = keeps.iteratorPreorder();
+        while ( a.hasNext() ) {
+            final PhylogenyNode x = a.next(), y = b.next();
+            if ( !x.getName().equals( y.getName() ) || ( x.getNumberOfDescendants() != y.getNumberOfDescendants() ) ) {
+                return note( gives_way_name + " and " + keeps_name + " must be the same tree, node for node" );
+            }
+            final boolean pair = x.getNumberOfDescendants() == 2;
+            if ( pair ) {
+                ++pairs;
+                if ( ( x.getBranchData().getConfidences().size() != 2 ) || ( y.getBranchData().getConfidences().size() != 2 ) ) {
+                    return note( "every pair's branch must carry two support values in both files" );
+                }
+                if ( ( x.getDistanceToParent() <= 0 ) || ( x.getDistanceToParent() > 0.005 ) || ( y.getDistanceToParent() < 0.3 ) ) {
+                    return note( "a pair's branch must be at most 0.005 long in " + gives_way_name + " ("
+                            + x.getDistanceToParent() + ") and at least 0.3 in " + keeps_name + " (" + y.getDistanceToParent()
+                            + ")" );
+                }
+            }
+            else if ( !x.isRoot() && ( x.getDistanceToParent() != y.getDistanceToParent() ) ) {
+                return note( "the two files may differ in the pairs' branch lengths only (" + x.getName() + ")" );
+            }
+            if ( x.isExternal() && ( ( x.getName() == null ) || x.getName().isEmpty() ) ) {
+                return note( "every tip must be named: the names are what the numbers give way to" );
+            }
+        }
+        return ( pairs == 16 ) || note( "16 pairs expected, found " + pairs );
     }
 
     /** The radial-numbers pair: both a single radiation (every branch a tip of the root, every branch with a length),

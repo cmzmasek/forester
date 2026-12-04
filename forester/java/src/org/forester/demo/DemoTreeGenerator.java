@@ -149,6 +149,8 @@ public final class DemoTreeGenerator {
         write( dir, "zero-length-nest.xml", zeroLengthNestTree() );
         write( dir, "radial-numbers-fit.xml", fullNames( radialNumbersTree( 10, true ) ) );
         write( dir, "radial-numbers-crowded.xml", fullNames( radialNumbersTree( 32, false ) ) );
+        write( dir, "numbers-give-way.xml", fullNames( numbersAndNamesTree( true ) ) );
+        write( dir, "numbers-keep-their-place.xml", fullNames( numbersAndNamesTree( false ) ) );
         write( dir, "radial-labels-fit.xml", fullNames( radialLabelsTree( 12, true ) ) );
         write( dir, "radial-labels-crowded.xml", fullNames( radialLabelsTree( 96, false ) ) );
         write( dir, "gtdb-genomes.xml", gtdbGenomeTree() );
@@ -3488,6 +3490,39 @@ public final class DemoTreeGenerator {
                              + "spread apart. A branch is an obstacle to a number just as another number is, and "
                              + "nothing is hidden unless a line really runs through the ink. Compare "
                              + "radial-numbers-fit.xml, the same radiation with ten lineages." );
+    }
+
+    /**
+     * The pair for "a branch number gives way to a tip name" (rectangular, root at the left; Christian, 2026-12-04):
+     * sixteen pairs of sequences, each pair on a branch carrying two support values and a length. Where that branch
+     * is far shorter than the numbers written on it (0.004 -- a pair of near-identical isolates), the support values
+     * under it run into the lower sequence's name and the branch length above it into the upper one's, and
+     * "Auto-hide Labels" leaves those numbers out; in the twin the same sixteen branches are 0.4 long, hold their
+     * numbers, and every one is drawn. The two files differ in nothing but those sixteen lengths.
+     */
+    private static Phylogeny numbersAndNamesTree( final boolean gives_way ) {
+        final PhylogenyNode root = new PhylogenyNode();
+        for( int i = 0; i < 16; ++i ) {
+            final PhylogenyNode pair = conf( clade( gives_way ? 0.004 : 0.4, blLeaf( "isolate_" + ( i + 1 ) + "a_spring", 0.002 ),
+                                                    blLeaf( "isolate_" + ( i + 1 ) + "b_autumn", 0.003 ) ), 71 + i );
+            pair.getBranchData().addConfidence( new Confidence( 60 + i, "jackknife" ) );
+            root.addAsChild( clade( 0.6 + ( ( i % 5 ) * 0.07 ), pair ) );
+        }
+        final String shape = "Sixteen pairs of isolates; the branch above each pair carries two support values "
+                + "(bootstrap/jackknife, written under it) and a length (\"Branch Length Values\", written above it). ";
+        return tree( root, gives_way ? "Branch numbers give way to tip names (short branches)"
+                                     : "Branch numbers keep their place (long branches)",
+                     gives_way ? shape + "Here that branch is 0.004 long -- a few pixels, a tenth of the width of its "
+                             + "numbers -- so the support values would run into the lower isolate's name and the length "
+                             + "into the upper one's. With \"Auto-hide Labels\" on (the default) a number whose ink "
+                             + "would meet a tip name is left out, as it is in the circular and unrooted layouts: a "
+                             + "name is never printed through. Switch \"Auto-hide Labels\" off to see every number "
+                             + "drawn and what it was hiding; zoom in (Y+) and the numbers return as the rows part. A "
+                             + "number that only comes close -- a tip's own branch length, written above its branch "
+                             + "-- stays. Compare numbers-keep-their-place.xml, the same tree with those branches long."
+                               : shape + "Here that branch is 0.4 long and holds its numbers clear of the names, so "
+                                       + "every one is drawn, with \"Auto-hide Labels\" on or off. Compare "
+                                       + "numbers-give-way.xml, the same tree with those sixteen branches 0.004 long." );
     }
 
     /**

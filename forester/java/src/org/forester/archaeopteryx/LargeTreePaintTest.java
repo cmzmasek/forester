@@ -271,7 +271,8 @@ public final class LargeTreePaintTest {
                     ok[ 0 ] &= check( ( tp.numbersDrawnForTest() > 50 ) && ( tp.numbersSuppressedForTest() > 50 ),
                                       "precondition: crowded -- some support values are drawn (" + tp.numbersDrawnForTest()
                                               + "), some refused (" + tp.numbersSuppressedForTest() + ")" );
-                    ok[ 0 ] &= check( ( claims[ 0 ] == ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() ) )
+                    ok[ 0 ] &= check( ( claims[ 0 ] == ( ( tp.numbersDrawnForTest() + tp.numbersSuppressedForTest() )
+                            - tp.numbersRefusedForLabelsForTest() ) )
                             && ( claims[ 1 ] == 0 ) && ( claims[ 2 ] == 0 ), "a repaint takes every outcome from memory and "
                             + "claims nothing: " + Arrays.toString( claims ) );
                     ok[ 0 ] &= claimsMatch( mf[ 0 ], tp, "steady" );
@@ -544,6 +545,7 @@ public final class LargeTreePaintTest {
             for( int round = 0; round < 2; ++round ) {
                 final BufferedImage fast = paint( tp );
                 final int drawn = tp.numbersDrawnForTest(), refused = tp.numbersSuppressedForTest();
+                final int for_a_label = tp.numbersRefusedForLabelsForTest(); // these claim nothing, and are not remembered
                 final int[] work = tp.claimWorkForTest();
                 tp.setNoClaimMemoForTest( true );
                 final BufferedImage reference = paint( tp );
@@ -553,8 +555,9 @@ public final class LargeTreePaintTest {
                 ok &= check( ( drawn == tp.numbersDrawnForTest() ) && ( refused == tp.numbersSuppressedForTest() ), when + ", at "
                         + at + ", paint " + round + ": the same numbers drawn and refused: " + drawn + "/" + refused
                         + " against " + tp.numbersDrawnForTest() + "/" + tp.numbersSuppressedForTest() );
-                ok &= check( ( work[ 0 ] + work[ 1 ] ) == ( drawn + refused ), when + ", at " + at + ", paint " + round
-                        + ": every claim is either remembered or made: " + Arrays.toString( work ) + " for " + ( drawn + refused ) );
+                ok &= check( ( work[ 0 ] + work[ 1 ] ) == ( ( drawn + refused ) - for_a_label ), when + ", at " + at + ", paint "
+                        + round + ": every claim is either remembered or made: " + Arrays.toString( work ) + " for "
+                        + ( ( drawn + refused ) - for_a_label ) );
                 if ( round == 1 ) {
                     ok &= check( ( work[ 0 ] > 0 ) && ( work[ 1 ] == 0 ), when + ", at " + at + ": a repaint claims nothing: "
                             + Arrays.toString( work ) );

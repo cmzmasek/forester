@@ -497,15 +497,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             _lod_size_for = nodes;
         }
-        _lod_layout_pass = true;
-        try {
-            for (final PhylogenyNode node : nodes) {
-                paintNodeRectangular(g, node, to_pdf, hide, dynamic_hiding_factor, to_graphics_file,
-                        disallow_shortcutting, true);
-            }
-        } finally {
-            _lod_layout_pass = false;
-        }
+        layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
         final boolean styles = shows(DisplayOption.USE_STYLE);
         for (int i = n - 1; i >= 0; --i) {
             final PhylogenyNode node = nodes[i];
@@ -521,6 +513,224 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _lod_max_x[i] = max_x;
             _lod_keep[i] = keep;
         }
+    }
+
+    /** Lays every node out where the node loop will put it, and draws nothing. */
+    private void layoutPass(final Graphics2D g, final boolean to_pdf, final boolean hide, final int dynamic_hiding_factor,
+                            final boolean to_graphics_file, final boolean disallow_shortcutting) {
+        _lod_layout_pass = true;
+        try {
+            for (final PhylogenyNode node : _nodes_in_preorder) {
+                paintNodeRectangular(g, node, to_pdf, hide, dynamic_hiding_factor, to_graphics_file,
+                        disallow_shortcutting, true);
+            }
+        } finally {
+            _lod_layout_pass = false;
+        }
+    }
+
+    // ---- a branch number gives way to a tip label (rectangular, root at the left) -----------------------------------
+    // Numbers claimed space from each other only, and a tip label was no obstacle: on a short tip branch the
+    // branch-length value ran from the parent through the tip's own name (measured 2026-12-04 on 160 trees: 72% of
+    // the branch-length values drawn sat on a tip label; of the support values 3-5%). Christian, 2026-12-04: a
+    // number gives way, as it already does in the radial layouts. With auto-hide on, a support value or a
+    // branch-length value whose INK would meet the ink of a tip label that the auto-hide rule shows is not drawn,
+    // and claims nothing. The labels are those the rule shows wherever the view is, so that which numbers are drawn
+    // does not depend on the scroll position; they are gathered before the node loop, from a layout pass, because a
+    // number is decided at its own node and the labels in its way belong to tips laid out after it.
+    private boolean         _tl_on        = false;  // this node loop asks
+    private int             _tl_n         = 0;
+    private float[]         _tl_y         = new float[0]; // ascending
+    private float[]         _tl_x         = null;         // where the label starts
+    private float[]         _tl_w         = null;         // its width; NaN until asked
+    private float[]         _tl_top       = null;         // its own ink, from its node's y; with the width
+    private float[]         _tl_bottom    = null;
+    private float           _tl_baseline  = 0;            // a tip label's baseline, from its node's y
+    private PhylogenyNode[] _tl_node      = null;
+    private float           _tl_ink_top   = 0;            // the most ink any label has, from its node's y
+    private float           _tl_ink_bottom = 0;
+    private double          _tl_digit_cap = 0;            // of the small font the numbers are written in
+    private boolean         _no_number_label_rule_for_test = false;
+    /** The rows (and columns) of pixels two inks must share to be said to meet. Under one row, a branch-length value merely grazes the
+     *  name on its own row (it is written above the branch, the name is centred on it): 13,676 of the 52,167 values
+     *  measured did, and are kept; from one on, digits and letters run into each other. */
+    private static final float NUMBER_LABEL_INK_OVERLAP = 1.0f;
+
+    private java.util.Set<PhylogenyNode> _tl_refused_for_test = null;
+
+    /** Test hook: true records which nodes' numbers a rectangular node loop refuses for a tip label. */
+    final void setRecordNumbersRefusedForTipLabelsForTest(final boolean on) {
+        _tl_refused_for_test = on ? java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()) : null;
+    }
+
+    /** Test hook: whether the last rectangular node loop refused a number of {@code node} for a tip label (recorded
+     *  only while {@link #setRecordNumbersRefusedForTipLabelsForTest} is on). */
+    final boolean numberRefusedForTipLabelForTest(final PhylogenyNode node) {
+        return (_tl_refused_for_test != null) && _tl_refused_for_test.contains(node);
+    }
+
+    /** Test hook: true lets a rectangular branch number be drawn across a tip label, as before the rule. */
+    final void setNoNumberLabelRuleForTest(final boolean off) {
+        _no_number_label_rule_for_test = off;
+    }
+
+    /** Test hook: of the last rectangular node loop, { tip labels the rule shows, of those measured for a number }. */
+    final int[] numberLabelWorkForTest() {
+        int measured = 0;
+        for (int i = 0; i < _tl_n; ++i) {
+            if (!Float.isNaN(_tl_w[i])) {
+                ++measured;
+            }
+        }
+        return new int[] { _tl_n, measured };
+    }
+
+    /**
+     * Gathers the tip labels the auto-hide rule shows: where each starts and the row it is on. Every node must have
+     * been laid out (a layout pass). The counting mirrors the node loop's (paintNodeRectangular: every k-th tip, a
+     * collapsed clade's tips not counted), the start mirrors paintNodeData's.
+     */
+    private void gatherTipLabels(final boolean hide, final int dynamic_hiding_factor) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        final int tips = _phylogeny.getNumberOfExternalNodes();
+        if ((_tl_x == null) || (_tl_x.length < tips)) {
+            _tl_y = new float[tips];
+            _tl_x = new float[tips];
+            _tl_w = new float[tips];
+            _tl_top = new float[tips];
+            _tl_bottom = new float[tips];
+            _tl_node = new PhylogenyNode[tips];
+        }
+        final boolean below_columns = tipLabelsBelowColumns();
+        final boolean aligned = getControlPanel().getTreeDisplayType() == Options.PHYLOGENY_DISPLAY_TYPE.ALIGNED_PHYLOGRAM;
+        final float aligned_x = aligned
+                ? (float) ((displayedMaxDistanceToRoot() * getXcorrectionFactor()) + TreePanel.MOVE + getXdistance()) : 0;
+        final float columns_x = below_columns ? annotationColumnsEndX() : 0;
+        int n = 0;
+        int index = 0;
+        boolean ascending = true;
+        for (final PhylogenyNode node : nodes) {
+            if (node.isCollapse() || !node.isExternal()) {
+                continue;
+            }
+            ++index;
+            if (hide && ((index % dynamic_hiding_factor) != 1)) {
+                continue;
+            }
+            final float base = below_columns ? columns_x : (aligned ? aligned_x : node.getXcoord());
+            _tl_x[n] = labelSegmentStartX(base, effectiveNodeHalfBoxSize(node), tipImageAdvance(node));
+            _tl_y[n] = node.getYcoord();
+            _tl_w[n] = Float.NaN;
+            _tl_node[n] = node;
+            ascending &= (n == 0) || (_tl_y[n] >= _tl_y[n - 1]);
+            ++n;
+        }
+        _tl_n = n;
+        if (!ascending) {
+            // "Reverse Tip Order" lays the tips out bottom-up; anything else is sorted for the search below
+            final Integer[] order = new Integer[n];
+            for (int i = 0; i < n; ++i) {
+                order[i] = i;
+            }
+            final float[] y = _tl_y.clone(), x = _tl_x.clone();
+            final PhylogenyNode[] node = _tl_node.clone();
+            java.util.Arrays.sort(order, (a, b) -> Float.compare(y[a], y[b]));
+            for (int i = 0; i < n; ++i) {
+                _tl_y[i] = y[order[i]];
+                _tl_x[i] = x[order[i]];
+                _tl_node[i] = node[order[i]];
+            }
+        }
+        // a tip's label is written on the baseline paintNodeData gives it, a third of the ascent below its node
+        final FontMetrics large = getFontMetricsForLargeDefaultFont();
+        // (the search below takes the tallest ink a label can have; each label met is then measured for its own)
+        _tl_baseline = large.getAscent() / 3.0f;
+        _tl_ink_top = _tl_baseline - large.getMaxAscent();
+        _tl_ink_bottom = _tl_baseline + large.getMaxDescent();
+        final FontMetrics small = getTreeFontSet().getFontMetricsSmall();
+        _tl_digit_cap = -small.getFont().createGlyphVector(small.getFontRenderContext(), "0123456789.-").getVisualBounds()
+                .getMinY();
+    }
+
+    /**
+     * Whether a tip label the rule shows is in the way of a number written in the small font on {@code baseline},
+     * from {@code x} over {@code w} px. Ink against ink: a digits-only number reaches from its baseline up to the
+     * digits' height, anything else (a bracket, a slash) takes the whole line.
+     */
+    private boolean tipLabelInWayOfNumber(final String number, final float x, final float baseline, final float w) {
+        if (!_tl_on || (_tl_n == 0) || (w <= 0)) {
+            return false;
+        }
+        final FontMetrics small = getTreeFontSet().getFontMetricsSmall();
+        final boolean digits = digitsOnly(number);
+        final float top = baseline - (float) (digits ? _tl_digit_cap : small.getMaxAscent());
+        final float bottom = baseline + (digits ? 0 : small.getMaxDescent());
+        // the labels whose ink shares more than the allowed overlap with [top, bottom]: their node's y lies in (lo, hi)
+        final float lo = (top + NUMBER_LABEL_INK_OVERLAP) - _tl_ink_bottom;
+        final float hi = bottom - NUMBER_LABEL_INK_OVERLAP - _tl_ink_top;
+        int a = 0, b = _tl_n;
+        while (a < b) {
+            final int m = (a + b) >>> 1;
+            if (_tl_y[m] <= lo) {
+                a = m + 1;
+            } else {
+                b = m;
+            }
+        }
+        for (int i = a; (i < _tl_n) && (_tl_y[i] < hi); ++i) {
+            if (((x + w) - _tl_x[i]) < NUMBER_LABEL_INK_OVERLAP) {
+                continue; // the number ends before the label starts
+            }
+            if (Float.isNaN(_tl_w[i])) {
+                measureTipLabel(i);
+            }
+            if ((_tl_w[i] > 0) && (((_tl_x[i] + _tl_w[i]) - x) >= NUMBER_LABEL_INK_OVERLAP)
+                    && ((Math.min(bottom, _tl_y[i] + _tl_bottom[i]) - Math.max(top, _tl_y[i] + _tl_top[i])) >= NUMBER_LABEL_INK_OVERLAP)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A gathered label's width and its own ink: a name without a descender leaves the row below it free. */
+    private void measureTipLabel(final int i) {
+        final PhylogenyNode node = _tl_node[i];
+        _tl_w[i] = tipLabelTextWidth(node);
+        final StringBuilder sb = new StringBuilder();
+        if (node.getNodeData().isHasTaxonomy()) {
+            sb.append(internalTaxonomyLabelText(node));
+        }
+        nodeDataAsSB(node, sb);
+        if ((_tl_w[i] <= 0) || (sb.length() == 0)) {
+            _tl_w[i] = 0;
+            return;
+        }
+        final Font font = drawnLabelFont(node);
+        final java.awt.geom.Rectangle2D ink = font
+                .createGlyphVector(getFontMetricsForLargeDefaultFont().getFontRenderContext(), sb.toString()).getVisualBounds();
+        _tl_top[i] = _tl_baseline + (float) ink.getMinY();
+        _tl_bottom[i] = _tl_baseline + (float) ink.getMaxY();
+    }
+
+    /** Test hook: whether, among the tip labels the last rectangular node loop gathered, one is in the way of a number
+     *  written in the small font on {@code baseline} from {@code x} over {@code w} px. */
+    final boolean tipLabelInWayOfNumberForTest(final String number, final float x, final float baseline, final float w) {
+        _tl_on = true;
+        try {
+            return tipLabelInWayOfNumber(number, x, baseline, w);
+        } finally {
+            _tl_on = false;
+        }
+    }
+
+    /** Counts a number refused for a tip label, as the radial layouts count theirs. */
+    private void numberRefusedForTipLabel(final PhylogenyNode node) {
+        if (_tl_refused_for_test != null) {
+            _tl_refused_for_test.add(node);
+        }
+        ++_numbers_suppressed;
+        ++_numbers_off_labels;
+        noteMarkDepth(node, false);
     }
 
     /** Test hook: how many nodes the last rectangular paint laid out without drawing (their subtrees out of view). */
@@ -1200,6 +1410,55 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             return getXdistance() * factor;
         }
+    }
+
+    /**
+     * In a lined-up cladogram: the largest number of single-child nodes' children on any path from the root to a
+     * displayed tip; 0 in every other display, and for a tree without single-child nodes.
+     * <p>
+     * A lined-up cladogram steps a child right by the tips its parent has and it has not (paintNodeRectangular's
+     * factor), which sums to the same x for every tip -- unless a node has ONE child: that difference is 0 and the
+     * child is stepped by one x distance instead, so a tip under k such steps stands k distances past the column the
+     * fit divides the width for. Trees of nested taxa (one genus in a family, one species in a genus) are full of
+     * them: a 4-tip one cut its deepest label by 4 px, a chain of seven put its tip 380 px past a 720 px panel
+     * with nothing to scroll to. The fit adds this number to its divisor.
+     */
+    private int cladogramExtraSteps() {
+        if ((_phylogeny == null) || _phylogeny.isEmpty() || (getControlPanel() == null)
+                || getControlPanel().isDrawPhylogram() || isNonLinedUpCladogram()) {
+            return 0;
+        }
+        int max = 0;
+        final java.util.ArrayDeque<PhylogenyNode> nodes = new java.util.ArrayDeque<>();
+        final java.util.ArrayDeque<Integer> steps = new java.util.ArrayDeque<>();
+        nodes.push(_phylogeny.getRoot());
+        steps.push(0);
+        while (!nodes.isEmpty()) {
+            final PhylogenyNode node = nodes.pop();
+            final int so_far = steps.pop();
+            if (so_far > max) {
+                max = so_far;
+            }
+            if (node.isExternal() || node.isCollapse()) {
+                continue; // a collapsed clade is drawn at its own node: what is below it is not laid out
+            }
+            final int here = (node.getNumberOfDescendants() == 1) ? (so_far + 1) : so_far;
+            for (int i = 0; i < node.getNumberOfDescendants(); ++i) {
+                nodes.push(node.getChildNode(i));
+                steps.push(here);
+            }
+        }
+        return max;
+    }
+
+    /** Test hook: the x, in the viewport, at which the overview's box ends. */
+    final float overviewBoxRightForTest() {
+        return getOvXPosition() + getOvMaxWidth();
+    }
+
+    /** Test hook: {@link #cladogramExtraSteps}. */
+    final int cladogramExtraStepsForTest() {
+        return cladogramExtraSteps();
     }
 
     final private float calculateOvBranchLengthToParent(final PhylogenyNode node, final int factor) {
@@ -3049,8 +3308,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final float bl_baseline = node.getYcoord() - getTreeFontSet().getSmallMaxDescent();
         // ...and the branch length from the branch line UP, for the same reason (see paintConfidenceValues).
         final float bl_h = getTreeFontSet().getFontMetricsSmall().getHeight();
-        if (!claimNumberSpace(node, bl_x, node.getYcoord() - bl_h,
-                getTreeFontSet().getFontMetricsSmall().stringWidth(bl_str), bl_h)) {
+        final float bl_w = getTreeFontSet().getFontMetricsSmall().stringWidth(bl_str);
+        // a tip label outranks the number -- most often the tip's own, on a branch shorter than the number
+        if (tipLabelInWayOfNumber(bl_str, bl_x, bl_baseline, bl_w)) {
+            numberRefusedForTipLabel(node);
+            return;
+        }
+        if (!claimNumberSpace(node, bl_x, node.getYcoord() - bl_h, bl_w, bl_h)) {
             return;
         }
         if (!node.isRoot()) {
@@ -3870,6 +4134,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // bottom = Ycoord) -- enough for a node's own two numbers to refuse each other on a short branch
             // although no ink overlaps.
             final int conf_h = small_metrics.getHeight();
+            // a tip label outranks the number, and a number refused for one claims nothing (and is no part of the
+            // remembered claims' history)
+            if (tipLabelInWayOfNumber(conf_str, conf_x, conf_baseline, conf_w)) {
+                numberRefusedForTipLabel(node);
+                return;
+            }
             if (!(_claim_memo_on ? rememberedNumberClaim(memo_i, conf_x, node.getYcoord(), conf_w, conf_h)
                     : claimNumberSpace(node, conf_x, node.getYcoord(), conf_w, conf_h))) {
                 return;
@@ -8829,9 +9099,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             float xdist = 0;
             float ov_xdist = 0;
             if (!isNonLinedUpCladogram()) {
+                // a lined-up cladogram's deepest tip stands one step further right for every single-child node above
+                // it (cladogramExtraSteps): without them in the divisor such a tip ran off the canvas
+                final int extra_steps = cladogramExtraSteps();
                 xdist = (float) ((x - depth_label - rightMarginExtraWidth() - TreePanel.MOVE)
-                        / (ext_nodes + 3.0));
-                ov_xdist = (float) (getOvMaxWidth() / (ext_nodes + 3.0));
+                        / (ext_nodes + 3.0 + extra_steps));
+                ov_xdist = (float) (getOvMaxWidth() / (ext_nodes + 3.0 + extra_steps));
             } else {
                 xdist = ((x - depth_label - rightMarginExtraWidth() - TreePanel.MOVE) / (max_depth + 1));
                 ov_xdist = (getOvMaxWidth() / (max_depth + 1));
@@ -19557,6 +19830,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (lod) {
                 prepareLevelOfDetail(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
             }
+            // A branch number gives way to a tip label: the labels the rule shows, gathered from a layout pass (the
+            // level of detail has just made one). Not in a vertical orientation, whose numbers stand beside their
+            // branch and whose labels are tilted (paintBranchDataRightVertical).
+            _tl_on = !vertical && !_no_number_label_rule_for_test && autoHideCrowdedData()
+                    && isShowExternalDataForThisTab()
+                    && (shows(DisplayOption.WRITE_CONFIDENCE_VALUES) || shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES));
+            if (_tl_refused_for_test != null) {
+                _tl_refused_for_test.clear();
+            }
+            if (_tl_on) {
+                if (!lod) {
+                    layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
+                }
+                gatherTipLabels(hide, dynamic_hiding_factor);
+            } else {
+                _tl_n = 0;
+            }
             int lod_inside_until = 0;
             // The support values' claims are remembered from paint to paint -- where nothing else claims into the
             // numbers' map (no branch-length values) and no test records the marks' depths.
@@ -19592,6 +19882,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
             } finally {
                 _claim_memo_on = false;
+                _tl_on = false;
                 _lod_no_branches = false;
                 _paint_index = -1;
                 _paint_visible = null;
@@ -21560,7 +21851,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             setOvYDistance((float) (getOvMaxHeight() / (2 * rowWeight(_phylogeny.getRoot()))));
             float ov_xdist = 0;
             if (!isNonLinedUpCladogram()) {
-                ov_xdist = ((getOvMaxWidth() - l) / (ext_nodes));
+                ov_xdist = ((getOvMaxWidth() - l) / (ext_nodes + cladogramExtraSteps()));
             } else {
                 ov_xdist = ((getOvMaxWidth() - l) / (PhylogenyMethods.calculateMaxDepth(_phylogeny)));
             }

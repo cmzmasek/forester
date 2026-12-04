@@ -1256,7 +1256,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case WRITE_CONFIDENCE_VALUES:
                 _write_confidence = new JCheckBox(title);
                 _write_confidence.setToolTipText(
-                        "Write the branch-support values along the branches. On a crowded tree \"Auto-hide Labels\" drops the ones that would lie across another number or, in the circular and unrooted layouts, across another branch; zoom in and they come back");
+                        "Write the branch-support values along the branches. On a crowded tree \"Auto-hide Labels\" drops the ones that would lie across another number, across a tip label or, in the circular and unrooted layouts, across another branch; zoom in and they come back");
                 addJCheckBox(getWriteConfidenceCb(), ch_panel);
                 add(ch_panel);
                 break;
@@ -1283,7 +1283,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case WRITE_BRANCH_LENGTH_VALUES:
                 _write_branch_length_values = new JCheckBox(title);
                 _write_branch_length_values.setToolTipText(
-                        "Write the numeric branch length along each branch. On a crowded tree \"Auto-hide Labels\" drops the ones that would lie across another number or, in the circular and unrooted layouts, across another branch; zoom in and they come back");
+                        "Write the numeric branch length along each branch. On a crowded tree \"Auto-hide Labels\" drops the ones that would lie across another number, across a tip label or, in the circular and unrooted layouts, across another branch; zoom in and they come back");
                 addJCheckBox(_write_branch_length_values, ch_panel);
                 add(ch_panel);
                 break;
