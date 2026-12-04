@@ -149,6 +149,41 @@ public final class FixedExportSizeTest {
                                 + "before/after differs)" );
                     }
 
+                    // 3a. THE PAGE'S LAST ROW AND COLUMN: a size whose pixel count is not whole (87 x 130 mm at 150 dpi
+                    //     = 247 x 369 pt = 514.58 x 768.75 px, written 515 x 769) is page colour to its very edge.
+                    //     The paint filled 514.58 x 768.75 and left the last column and row blended with the image's
+                    //     initial black: a grey line down the right and along the bottom.
+                    final File edge = File.createTempFile( "aptx_edge_", ".png" );
+                    try {
+                        AptxUtil.writePhylogenyToGraphicsFileAtSize( edge.getAbsolutePath(), tp, GraphicsExportType.PNG, o,
+                                                                     new ExportSizeSpec( ExportSizeSpec.Unit.MILLIMETERS, 87, 130,
+                                                                                         150 ) );
+                        final BufferedImage img = ImageIO.read( edge );
+                        final int page = img.getRGB( 2, 2 );
+                        int off = 0;
+                        for( int col = 0; col < img.getWidth(); ++col ) {
+                            if ( img.getRGB( col, img.getHeight() - 1 ) != page ) {
+                                ++off;
+                            }
+                        }
+                        for( int row = 0; row < img.getHeight(); ++row ) {
+                            if ( img.getRGB( img.getWidth() - 1, row ) != page ) {
+                                ++off;
+                            }
+                        }
+                        if ( ( img.getWidth() != 515 ) || ( img.getHeight() != 769 ) ) {
+                            fail( ok, "precondition: 87 x 130 mm at 150 dpi is 515 x 769 px, got " + img.getWidth() + " x "
+                                    + img.getHeight() );
+                        }
+                        if ( off != 0 ) {
+                            fail( ok, "the last row and column of a fixed-size export must be page colour: " + off
+                                    + " px are not" );
+                        }
+                    }
+                    finally {
+                        edge.delete();
+                    }
+
                     // 3b. DYNA-HIDE report warning: with "Dyna Hide" on, a cramped export layout hides labels
                     //     (labelsDynamicallyHidden -> the report warns); a roomy one does not; off -> never.
                     // via setCheckbox, not the raw widget: the paint reads the TAB's copy of a display option, and

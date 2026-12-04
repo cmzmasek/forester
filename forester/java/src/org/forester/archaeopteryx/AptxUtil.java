@@ -2171,6 +2171,17 @@ public final class AptxUtil {
                 !transparent && options.isGraphicsExportWhiteBackground());
         tree_panel.setExportTransparentBackground(transparent);
         try {
+            if (!transparent) {
+                // The page in DEVICE pixels first, in the colour the paint is about to fill it with. The paint fills
+                // width x height in its own (scaled) space, and round(width * scale) can be a fraction of a pixel
+                // more than that: 369 pt at 150 dpi is 768.75 px in a 769 px image, and the last row was the fill
+                // blended over the image's initial black -- a grey line along the bottom of a 130 mm export.
+                final Graphics2D page = buffered_img.createGraphics();
+                page.setColor(options.isExportBlackAndWhite() ? Color.WHITE
+                        : tree_panel.getTreeColorSet().getBackgroundColor());
+                page.fillRect(0, 0, out_w, out_h);
+                page.dispose();
+            }
             tree_panel.paintPhylogeny(g2d, false, true, width, height, x, y);
         } finally {
             tree_panel.setExportTransparentBackground(false);

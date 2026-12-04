@@ -5097,7 +5097,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // start the label just off the node box (per-node size aware), pushed out past a tip image's spoke footprint
         final float gap = effectiveNodeHalfBoxSize(node) + 3f
                 + (hasTipImage(node) ? (float) (img_footprint + TIP_IMAGE_GAP) : 0);
-        final int tax_w = show_tax ? taxonomyLabelWidth(node.getNodeData().getTaxonomy(), base_font) : 0;
+        // The taxonomy part AS IT IS DRAWN: cut at the label cap like the drawing below (taxonomyLabel). It was measured
+        // uncut, and everything placed from that width was placed for a label that is not there: on the left half of
+        // the fan, where the text is flipped and so anchored by its END, a cut label stood its missing width away from
+        // its tip -- under the rings, and past the edge of a small export; its occupancy box and the reach of the
+        // clade marks were as much too wide.
+        final int tax_full_w = show_tax ? taxonomyLabelWidth(node.getNodeData().getTaxonomy(), base_font) : 0;
+        final int tax_w = show_tax
+                ? taxonomyLabelWidth(node.getNodeData().getTaxonomy(), base_font, maxTipLabelTextWidth()) : 0;
         // The taxonomy label ends with its own separator space, so the leading one of rest would make two: one space
         // between the scientific name and the node data, as in the rectangular label (nodeDataAsSB). Without a
         // taxonomy, rest keeps its leading space (the label's distance from the node is unchanged).
@@ -5108,7 +5115,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // sequence part with an ellipsis to the label budget left after the taxonomy, keeping tree + labels + domains
         // on-canvas. (No cap in a rectangular layout -- radialMaxLabelWidth returns MAX_VALUE there.)
         if (rest.length() > 0) {
-            rest = TreePanelUtil.truncateToPixelWidth(getFontMetrics(base_font), rest,
+            // nothing follows a taxonomy that was itself cut (the budget is spent; a second ellipsis would follow the first)
+            rest = (tax_full_w > tax_w) ? "" : TreePanelUtil.truncateToPixelWidth(getFontMetrics(base_font), rest,
                     Math.max(0, maxTipLabelTextWidth() - tax_w));
         }
         final int rest_w = getFontMetrics(base_font).stringWidth(rest);
@@ -8104,6 +8112,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (!text.isEmpty()) {
                 w[0] += getFontMetrics(scientific ? italic : base).stringWidth(text);
             }
+        });
+        return w[0];
+    }
+
+    /** {@link #taxonomyLabelWidth(Taxonomy, Font)} of the label cut at {@code max_px} the way {@link #taxonomyLabel}
+     *  cuts it: the part that runs out of room ends in an ellipsis, the parts after it are dropped. */
+    private int taxonomyLabelWidth(final Taxonomy taxonomy, final Font base, final int max_px) {
+        if (max_px == Integer.MAX_VALUE) {
+            return taxonomyLabelWidth(taxonomy, base);
+        }
+        final Font italic = getOptions().isUseItalicScientificNames() ? italicOf(base) : base;
+        final int[] w = { 0 };
+        forEachTaxonomyLabelPart(taxonomy, (text, scientific) -> {
+            if (text.isEmpty() || (w[0] >= max_px)) {
+                return;
+            }
+            final FontMetrics fm = getFontMetrics(scientific ? italic : base);
+            w[0] += fm.stringWidth(TreePanelUtil.truncateToPixelWidth(fm, text, max_px - w[0]));
         });
         return w[0];
     }

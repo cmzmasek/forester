@@ -835,6 +835,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Circular tip labels cut to fit stay beside their tips: ");
+        if (org.forester.archaeopteryx.RadialCutLabelAnchorTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");
