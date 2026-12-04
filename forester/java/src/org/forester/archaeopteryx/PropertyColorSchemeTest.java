@@ -54,7 +54,7 @@ public final class PropertyColorSchemeTest {
 
     public static boolean test() {
         return testDisplayName() && testCategoricalGrouping() && testHumanSynonym() && testCountryGrouping()
-                && testHostQualifierGrouping() && testYearGradient() && testNumericGradientGeneralization()
+                && testHostQualifierGrouping() && testOneValueUnderThreeFields() && testYearGradient() && testNumericGradientGeneralization()
                 && testColorableRefs() && testAbsentAndEmpty() && testCollapseExcludesHiddenLeaves()
                 && testCollapseRescalesGradient() && testFrequencyColorsAndLegend() && testColorOverrides()
                 && testPalettes() && testOrderLegendEntriesEdges() && testMissingCount()
@@ -938,6 +938,44 @@ public final class PropertyColorSchemeTest {
     }
 
     /** A flat tree with one external node per value; a {@code null} value means "no property". */
+    /**
+     * ONE value text carried under three fields that fold it differently: a country keeps what is before its ":", a
+     * host what is before its ";", any other field the whole text. The candidates are derived with each value folded
+     * once per FIELD and remembered -- so a fold must never be reused for another field.
+     */
+    private static boolean testOneValueUnderThreeFields() {
+        final String[] texts = { "A:1;p", "A:2;p", "B:1;q", "B:2;q" };
+        final Phylogeny phy = new Phylogeny();
+        final PhylogenyNode root = new PhylogenyNode();
+        for( int i = 0; i < 24; ++i ) {
+            final PhylogenyNode n = new PhylogenyNode();
+            n.setName( "leaf" + i );
+            final PropertiesList pl = new PropertiesList();
+            for( final String ref : new String[] { "x:country", "x:host", "x:note" } ) {
+                pl.addProperty( new Property( ref, texts[ i % 4 ], "", "xsd:string", AppliesTo.NODE ) );
+            }
+            n.getNodeData().setProperties( pl );
+            root.addAsChild( n );
+        }
+        phy.setRoot( root );
+        phy.externalNodesHaveChanged();
+        final List<PropertyColorScheme.VisCandidate> cs = PropertyColorScheme.visualizationCandidates( phy );
+        final String[][] want = { { "x:country", "[A, B]" }, { "x:host", "[A:1, A:2, B:1, B:2]" },
+                { "x:note", "[A:1;p, A:2;p, B:1;q, B:2;q]" } };
+        for( final String[] w : want ) {
+            final PropertyColorScheme.VisCandidate c = PropertyColorScheme.findCandidate( cs, w[ 0 ] );
+            if ( c == null ) {
+                return fail( w[ 0 ] + " must be offered (24 tips, 4 texts)" );
+            }
+            final List<String> values = new ArrayList<String>( c._values );
+            java.util.Collections.sort( values );
+            if ( !values.toString().equals( w[ 1 ] ) ) {
+                return fail( w[ 0 ] + " must fold the shared texts its own way, to " + w[ 1 ] + "; got " + values );
+            }
+        }
+        return true;
+    }
+
     private static Phylogeny treeWith( final String ref, final String... values ) {
         final Phylogeny phy = new Phylogeny();
         final PhylogenyNode root = new PhylogenyNode();

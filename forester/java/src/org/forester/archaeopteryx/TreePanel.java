@@ -950,6 +950,27 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _conf_width_memo = null;
         _conf_memo_nodes = null;
         _conf_label_pool.clear();
+        _conf_scale_for = null; // the largest support value may be what was edited
+    }
+
+    // The support scale's ceiling is a scan of the whole tree (17 ms of every paint at 250,000 tips): remembered
+    // per tree until an edit or a structure change (dropSupportLabelMemo).
+    private Phylogeny _conf_scale_for   = null;
+    private double    _conf_scale_value = 1.0;
+    private int       _conf_scale_scans = 0;
+
+    private double confidenceScaleMax() {
+        if (_conf_scale_for != _phylogeny) {
+            _conf_scale_value = TreePanelUtil.detectConfidenceScaleMax(_phylogeny);
+            _conf_scale_for = _phylogeny;
+            ++_conf_scale_scans;
+        }
+        return _conf_scale_value;
+    }
+
+    /** Test hook: { how often the tree has been scanned for its support scale, the scale's ceiling as last used }. */
+    final double[] confidenceScaleForTest() {
+        return new double[] { _conf_scale_scans, _confidence_scale_max };
     }
 
     /**
@@ -19398,7 +19419,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // zoom path don't pay for it.
         _confidence_scale_max = ((getOptions().getSupportVisualization() != Options.SUPPORT_VISUALIZATION.NONE)
                 || shows(DisplayOption.WRITE_CONFIDENCE_VALUES))
-                        ? TreePanelUtil.detectConfidenceScaleMax(_phylogeny)
+                        ? confidenceScaleMax()
                         : 1.0;
         // "Dim Non-Matches": resolve once per paint whether any hit is actually visible (see anyVisibleFoundNode);
         // the scan is skipped entirely -- keeping the cheap false -- when the option is off (the default).

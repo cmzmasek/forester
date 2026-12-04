@@ -151,6 +151,25 @@ public final class LargeTreePaintTest {
                     ok[ 0 ] &= check( !same( before, edited ), "precondition: the edited support value changes the picture" );
                     ok[ 0 ] &= check( same( edited, edited_fresh ), "after a support value was edited the paint must equal "
                             + "one that remembers nothing (" + differing( edited, edited_fresh ) + " px differ)" );
+                    // the support scale's ceiling: scanned once per tree, again after an edit, and it follows the edit
+                    final double[] scale = tp.confidenceScaleForTest();
+                    paint( tp );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.confidenceScaleForTest()[ 0 ] == scale[ 0 ], "a repaint must not scan the tree for its "
+                            + "support scale again: " + ( tp.confidenceScaleForTest()[ 0 ] - scale[ 0 ] ) + " more scans" );
+                    ok[ 0 ] &= check( scale[ 1 ] == 100.0, "precondition: bootstrap values up to 100 give a ceiling of 100: "
+                            + scale[ 1 ] );
+                    shown.getBranchData().getConfidence( 0 ).setValue( 950 );
+                    tp.setEdited( true );
+                    final BufferedImage rescaled = paint( tp );
+                    ok[ 0 ] &= check( tp.confidenceScaleForTest()[ 1 ] > 100.0, "after a support value of 950 was written the "
+                            + "ceiling must follow: " + tp.confidenceScaleForTest()[ 1 ] );
+                    tp.setNodeInPreorderToNull();
+                    ok[ 0 ] &= check( same( rescaled, paint( tp ) ), "...and the paint equals one that remembers nothing" );
+                    shown.getBranchData().getConfidence( 0 ).setValue( 11.11 );
+                    tp.setEdited( true );
+                    paint( tp );
+                    ok[ 0 ] &= check( tp.confidenceScaleForTest()[ 1 ] == 100.0, "...and back: " + tp.confidenceScaleForTest()[ 1 ] );
                     // an option the labels are made from: the minimum confidence shown
                     tp.getOptions().setMinConfidenceFraction( 0.8 );
                     final BufferedImage fewer = paint( tp );

@@ -1369,6 +1369,8 @@ final class PropertyColorScheme {
         }
         int total = 0;
         final Map<String, VisStats> stats = new LinkedHashMap<String, VisStats>();
+        final Map<String, String> offered_refs = new HashMap<String, String>(); // ref -> its candidate id, "" = excluded
+        final Map<String, Map<String, String>> display_labels = new HashMap<String, Map<String, String>>(); // per id
         for( final PhylogenyNode n : allExternalNodes( tree ) ) {
             total++;
             // gather this node's values per candidate first, so carrying the same ref twice is visible as such
@@ -1391,9 +1393,17 @@ final class PropertyColorScheme {
                 }
                 if ( nd.getProperties() != null ) {
                     for( final Property p : nd.getProperties().getProperties() ) {
-                        if ( !ForesterUtil.isEmpty( p.getRef() ) && isNodeScopedProperty( p )
-                                && !isExcludedRef( p.getRef() ) ) {
-                            addVisValue( per_node, "prop:" + p.getRef(), p.getValue() );
+                        if ( !ForesterUtil.isEmpty( p.getRef() ) && isNodeScopedProperty( p ) ) {
+                            // asked once per REF, not once per tip: a tree has a few dozen refs and thousands of tips,
+                            // and the answer is a handful of regular expressions over the ref alone
+                            String id = offered_refs.get( p.getRef() );
+                            if ( id == null ) {
+                                id = isExcludedRef( p.getRef() ) ? "" : ( "prop:" + p.getRef() );
+                                offered_refs.put( p.getRef(), id );
+                            }
+                            if ( !id.isEmpty() ) {
+                                addVisValue( per_node, id, p.getValue() );
+                            }
                         }
                     }
                 }
@@ -1409,7 +1419,20 @@ final class PropertyColorScheme {
                 // (Christian, 2026-09-12; forester.js 635741b)
                 final List<String> displays = new ArrayList<String>( e.getValue().size() );
                 for( final String v : e.getValue() ) {
-                    final String display = slot ? v : visDisplayLabel( v, cut );
+                    String display = v;
+                    if ( !slot ) {
+                        // the same value on many tips is folded once (the fold depends on the value and the cut alone)
+                        Map<String, String> folded = display_labels.get( id );
+                        if ( folded == null ) {
+                            folded = new HashMap<String, String>();
+                            display_labels.put( id, folded );
+                        }
+                        display = folded.get( v );
+                        if ( display == null ) {
+                            display = visDisplayLabel( v, cut );
+                            folded.put( v, display );
+                        }
+                    }
                     if ( !display.isEmpty() ) {
                         displays.add( display );
                     }
