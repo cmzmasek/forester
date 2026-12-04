@@ -56,6 +56,9 @@ public final class FigureRenderer {
     }
 
     /** What the figure should look like. Null means "leave at the default". */
+    /** The value of {@link Spec#color_by_ref} (aptx_render's {@code -color=none}) that asks for no colouring. */
+    public static final String COLOR_NONE = "none";
+
     public static final class Spec {
 
         /** null = the layout of the figure saved with the tree, else rectangular. A style given wins over it. */
@@ -71,6 +74,8 @@ public final class FigureRenderer {
         public Boolean phylogram       = null;
         public boolean support         = false;
         public boolean branch_lengths  = false;
+        /** A metadata field's reference, {@link #COLOR_NONE} for no colouring at all, or null: as the saved figure
+         *  says, else as the window colours the tree on opening it. */
         public String  color_by_ref    = null;
         /** How tip labels sit in the circular and unrooted layouts; null = the program's default (RADIAL, along the
          *  spoke, since the default changed on 2026-09-27 -- a scripted figure that wants the flat labels of before
@@ -387,7 +392,12 @@ public final class FigureRenderer {
         if ( spec.branch_lengths ) {
             cp.setCheckbox( DisplayOption.WRITE_BRANCH_LENGTH_VALUES, true );
         }
-        if ( !ForesterUtilShim.isEmpty( spec.color_by_ref ) ) {
+        if ( COLOR_NONE.equalsIgnoreCase( ( spec.color_by_ref == null ) ? null : spec.color_by_ref.trim() ) ) {
+            // -color=none: no Color by at all, whatever the saved figure says and whatever the tree would be
+            // coloured by on opening (a figure nobody asked to colour gets no colours and no legend)
+            cp.demoSelectColorByProperty( null );
+        }
+        else if ( !ForesterUtilShim.isEmpty( spec.color_by_ref ) ) {
             // Refuse a ref the tree cannot colour by. Setting it regardless produces an UNCOLOURED figure, exit
             // code 0 and no message -- the worst possible outcome for an unattended pipeline, and a typo away.
             final java.util.List<String> refs = PropertyColorScheme.colorableRefs( tp.getPhylogeny() );

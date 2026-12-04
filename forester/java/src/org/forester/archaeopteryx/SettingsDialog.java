@@ -408,6 +408,20 @@ final class SettingsDialog extends JDialog {
                                                   SettingsDialog::prettyEnumName ) ) );
         add( c, labeled( "Node size:", intSpinner( _mf.getOptions().getDefaultNodeShapeSize(), 0, 100, 1,
                                                    v -> { _mf.getOptions().setDefaultNodeShapeSize( v.shortValue() ); repaintTree(); } ) ) );
+        // this TAB's ancestral-state pies (saved with the figure, like the trait they show): 0 = follow the node size
+        final JSpinner pie_size = intSpinner( ( _mf.getCurrentTreePanel() == null ) ? AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC
+                : _mf.getCurrentTreePanel().getAncestralPieSize(), AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC,
+                                              AptxConstants.ANCESTRAL_PIE_SIZE_MAX, 1, v -> {
+                                                  // not while a tab switch re-seeds the spinner: that would write the
+                                                  // tab's own value back, or the previous tab's onto the new one
+                                                  if ( !_refreshing && ( _mf.getCurrentTreePanel() != null ) ) {
+                                                      _mf.getCurrentTreePanel().setAncestralPieSize( v );
+                                                  }
+                                              } );
+        add( c, labeled( "Ancestral pie size (px; 0 = automatic):", pie_size ) );
+        // per tab: a dialog left open shows the tab now in front
+        _tab_reseeders.add( () -> pie_size.setValue( Integer.valueOf( ( _mf.getCurrentTreePanel() == null )
+                ? AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC : _mf.getCurrentTreePanel().getAncestralPieSize() ) ) );
         c.add( header( "Branches & Confidence" ) );
         add( c, labeled( "Branch width:", doubleSpinner( _mf.getOptions().getDefaultBranchWidth(), 0.5, 20, 0.5,
                                                          v -> { _mf.getOptions().setDefaultBranchWidth( v.floatValue() ); repaintTree(); } ) ) );

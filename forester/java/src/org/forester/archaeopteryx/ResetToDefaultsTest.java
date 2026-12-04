@@ -443,6 +443,10 @@ public final class ResetToDefaultsTest {
                                 + cp.getSizeByPropertySelection() );
                     }
                     tp.setAncestralPieTrait( "location" ); // turn ancestral-state pies ON (a per-tab display setting)
+                    tp.setAncestralPieSize( 17 ); // ...and their size off automatic (per tab too)
+                    if ( tp.getAncestralPieSize() != 17 ) {
+                        fail( ok, "precondition: the pie size should be 17 before reset, got " + tp.getAncestralPieSize() );
+                    }
                     cp.populateAncestralPieBox(); // re-seed the dropdown from the tree, so it shows the active trait
                     if ( !tp.isShowAncestralPies() ) {
                         fail( ok, "precondition: ancestral pies should be active before reset" );
@@ -583,6 +587,10 @@ public final class ResetToDefaultsTest {
                                 + cp.getSizeByPropertySelection() );
                     }
                     // 3f-bis. per-tab ancestral pies turned off AND the dropdown re-seeded to None
+                    if ( tp.getAncestralPieSize() != AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC ) {
+                        fail( ok, "Reset to Defaults must put the pie size back to automatic, got "
+                                + tp.getAncestralPieSize() );
+                    }
                     if ( tp.isShowAncestralPies() ) {
                         fail( ok, "ancestral pies must be turned off by reset" );
                     }

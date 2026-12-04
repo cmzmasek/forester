@@ -116,6 +116,9 @@ public final class AptxConstants {
     // spinner's and the saved preference's clamp.
     public final static float SUPPORT_SYMBOL_MIN_DIAMETER = 2.0f;
     public final static float SUPPORT_SYMBOL_MAX_DIAMETER = 8.0f;
+    /** An ancestral-state pie's diameter (px), per tab: 0 = automatic (2.5 x the node size, at least 10 px). */
+    public final static int   ANCESTRAL_PIE_SIZE_AUTOMATIC = 0;
+    public final static int   ANCESTRAL_PIE_SIZE_MAX       = 40;
     public final static int   SUPPORT_DOT_SIZE_DEFAULT    = 5;
     public final static int   SUPPORT_DOT_SIZE_MIN        = 1;
     public final static int   SUPPORT_DOT_SIZE_MAX        = 30;

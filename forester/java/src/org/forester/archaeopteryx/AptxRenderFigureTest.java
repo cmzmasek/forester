@@ -129,6 +129,21 @@ public final class AptxRenderFigureTest {
                     + seen.get( "colorby" ) );
             ok &= check( "true".equals( seen.get( "show.WRITE_CONFIDENCE_VALUES" ) ), "-support wins over the figure's "
                     + "support values off, got " + seen.get( "show.WRITE_CONFIDENCE_VALUES" ) );
+            // (5b) -color=none: no colouring -- over the load-time auto-colour, and over a figure's Color by
+            final Phylogeny plain = read( "clade-boxes.xml" );
+            FigureSpec.writeToTree( plain, FigureSpec.parse( "v1;layout=RECTANGULAR" ) ); // no colorby key: auto-colour picks
+            seen = render( plain, new FigureRenderer.Spec(), FigureSpec::capture );
+            ok &= check( ( seen.get( "colorby" ) != null ) && !seen.get( "colorby" ).isEmpty(), "precondition: without a flag "
+                    + "the render is coloured by a field the program picks, got \"" + seen.get( "colorby" ) + "\"" );
+            final FigureRenderer.Spec uncoloured = new FigureRenderer.Spec();
+            uncoloured.color_by_ref = "none";
+            seen = render( plain, uncoloured, FigureSpec::capture );
+            ok &= check( "".equals( seen.get( "colorby" ) ), "-color=none must leave the render uncoloured, got \""
+                    + seen.get( "colorby" ) + "\"" );
+            uncoloured.color_by_ref = " NONE ";
+            seen = render( read( "clade-boxes.xml" ), uncoloured, FigureSpec::capture ); // its figure says colorby=vipr:Host
+            ok &= check( "".equals( seen.get( "colorby" ) ), "-color=none wins over the figure's Color by (and is read "
+                    + "whatever its case), got \"" + seen.get( "colorby" ) + "\"" );
             // (6) the report
             final String said = FigureRenderer.figureSummary( read( "clade-boxes.xml" ) );
             ok &= check( ( said != null ) && said.contains( "layout unrooted" ) && said.contains( "Color by vipr:Host" )

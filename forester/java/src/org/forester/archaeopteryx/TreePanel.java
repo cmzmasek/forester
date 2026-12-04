@@ -1456,6 +1456,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return getOvXPosition() + getOvMaxWidth();
     }
 
+    /** Test hook: where the protein-domain legend was last drawn on screen (null: not drawn). */
+    final Rectangle domainLegendBoundsForTest() {
+        return _domain_legend_bounds;
+    }
+
+    /** Test hook: where the internal-taxonomy key was last drawn on screen (null: not drawn). */
+    final Rectangle internalTaxaKeyBoundsForTest() {
+        return _internal_taxa_key_bounds;
+    }
+
     /** Test hook: {@link #cladogramExtraSteps}. */
     final int cladogramExtraStepsForTest() {
         return cladogramExtraSteps();
@@ -10280,8 +10290,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** The widest of the legends standing at the right edge at their DEFAULT positions (a dragged legend is where the
      *  user put it, and needs no column): the shared colour / rank / annotation legend (top right, unless the
-     *  clade-band rule sends it left), the Size-by legend (top right alone, bottom right beside a colour legend), and
-     *  the ancestral-pie legend when it holds the top right itself (else it goes bottom LEFT). */
+     *  clade-band rule sends it left), the Size-by legend (top right alone, bottom right beside a colour legend), the
+     *  ancestral-pie legend when it holds the top right itself (else it goes bottom LEFT), the protein-domain legend
+     *  and the internal-taxonomy key (both bottom right). */
     private int rightEdgeLegendWidth() {
         final boolean chrome = legendsCarryScreenChrome();
         int width = 0;
@@ -10312,6 +10323,21 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final Dimension pies = measureLegend(g -> drawAncestralPieLegend(g, anywhere, chrome, false));
             if (pies != null) {
                 width = Math.max(width, pies.width);
+            }
+        }
+        // The protein-domain legend and the internal-taxonomy key stand at the right edge too (bottom right, by
+        // default) and were not counted: beside a domain track that reaches the right edge they covered it -- the
+        // very thing the column exists to prevent. Each only while it is shown and stands where it was put by default.
+        if ((_domain_legend_offset == null) && (getOptions().getDomainLabelMode() == Options.DOMAIN_LABEL_MODE.LEGEND)) {
+            final Dimension domains = measureLegend(g -> drawDomainLegend(g, anywhere, chrome));
+            if (domains != null) {
+                width = Math.max(width, domains.width);
+            }
+        }
+        if ((_internal_taxa_key_offset == null) && getOptions().isShowInternalTaxonomyKey()) {
+            final Dimension key = measureLegend(g -> drawInternalTaxonomyKey(g, anywhere, chrome));
+            if (key != null) {
+                width = Math.max(width, key.width);
             }
         }
         return width;
@@ -10663,6 +10689,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setColorByPropertyRef( null ); // turns coloring off and rebuilds the scheme (-> null)
         setSizeByPropertyRef( null ); // turns sizing off and rebuilds the scale (-> null), clears the size legend pos
         setAncestralPieTrait( null ); // turns ancestral-state pies off, clears the pie legend pos
+        _ancestral_pie_size = AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC; // ...and their size back to automatic
         _shared_slot.offset = null; // also return the color and rank legends to their default corners
         _rank_slot.offset = null;
         repaint();
@@ -11156,13 +11183,33 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     private Font legendFont() {
         final Font small = getTreeFontSet().getSmallFont();
-        return small.deriveFont(legendFontSize(small.getSize2D()));
+        return small.deriveFont(legendFontSize(small.getSize2D(), legendFontFloor()));
+    }
+
+    /**
+     * The smallest a legend's font may be: {@link #PROPERTY_LEGEND_MIN_FONT_SIZE} -- except while the tree is laid
+     * out for a FIXED-SIZE export whose tip labels are under it (shrunk to fit the page, or set so), where it is the
+     * labels' own size. The
+     * floor keeps a legend readable in the window when the labels are set tiny; on a page 85 mm wide it left an
+     * 11 pt legend beside 6 pt labels, a third of the panel (Christian, 2026-12-04: "Build it"). The screen, and an
+     * export at the window's own size, are as they were.
+     */
+    private float legendFontFloor() {
+        if (_export_layout_height <= 0) {
+            return PROPERTY_LEGEND_MIN_FONT_SIZE;
+        }
+        return Math.min(PROPERTY_LEGEND_MIN_FONT_SIZE, getTreeFontSet().getLargeFont().getSize2D());
     }
 
     /** Every legend's font size for a small tree font of {@code small_font_size}: that size, kept within
      *  [{@link #PROPERTY_LEGEND_MIN_FONT_SIZE}, {@link #PROPERTY_LEGEND_MAX_FONT_SIZE}]. */
     static float legendFontSize(final float small_font_size) {
-        return Math.max(PROPERTY_LEGEND_MIN_FONT_SIZE, Math.min(PROPERTY_LEGEND_MAX_FONT_SIZE, small_font_size));
+        return legendFontSize(small_font_size, PROPERTY_LEGEND_MIN_FONT_SIZE);
+    }
+
+    /** As above with the floor given ({@link #legendFontFloor}). */
+    static float legendFontSize(final float small_font_size, final float floor) {
+        return Math.max(floor, Math.min(PROPERTY_LEGEND_MAX_FONT_SIZE, small_font_size));
     }
 
     /** For tests: the size of the font every legend is drawn in now. */
@@ -15773,7 +15820,33 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** Diameter (px, tree/device space) of an ancestral-state pie: ~2.5x the node dot, floored at 10px so the
      *  wedges stay legible even at a tiny node-shape size. */
     private double ancestralPieDiameter() {
+        if (_ancestral_pie_size > AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC) {
+            return _ancestral_pie_size;
+        }
         return Math.max(10.0, 2.5 * getOptions().getDefaultNodeShapeSize());
+    }
+
+    // The pies' diameter as set for THIS tab (Settings; saved with the figure), or 0: automatic. The automatic size
+    // follows the node size and never goes under 10 px, so on a tree of a couple of hundred tips the tips' pies
+    // touched and formed a wall, and the only way to shrink them shrank every node mark too -- down to the floor.
+    private int _ancestral_pie_size = AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC;
+
+    /** This tab's ancestral-pie diameter in px, or {@link AptxConstants#ANCESTRAL_PIE_SIZE_AUTOMATIC}. */
+    final int getAncestralPieSize() {
+        return _ancestral_pie_size;
+    }
+
+    /** Sets this tab's ancestral-pie diameter: 0 (or less) for automatic, else clamped to
+     *  {@link AptxConstants#ANCESTRAL_PIE_SIZE_MAX}. */
+    final void setAncestralPieSize(final int px) {
+        _ancestral_pie_size = (px <= 0) ? AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC
+                : Math.min(AptxConstants.ANCESTRAL_PIE_SIZE_MAX, px);
+        repaint();
+    }
+
+    /** Test hook: the diameter the pies are drawn at now. */
+    final double ancestralPieDiameterForTest() {
+        return ancestralPieDiameter();
     }
 
     /**

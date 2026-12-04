@@ -63,7 +63,85 @@ public final class LegendColumnTest {
         if ( GraphicsEnvironment.isHeadless() ) {
             return true;
         }
-        return legendColumnOk();
+        return legendColumnOk() & bottomRightLegendsCount();
+    }
+
+    /**
+     * The protein-domain legend and the internal-taxonomy key stand at the right edge too (bottom right), and the
+     * column is as wide as either: each gets a column while it is shown at its default spot and no other legend is,
+     * and none once it is not shown. They were not counted, and covered the domain track beside them.
+     */
+    private static boolean bottomRightLegendsCount() {
+        final boolean[] ok = { true };
+        final File dir = new File( System.getProperty( "user.dir" ), "forester/demo" );
+        for( final String name : new String[] { "domain-architectures.xml", "internal-taxa-check.xml" } ) {
+            final boolean domains = name.startsWith( "domain" );
+            final MainFrame[] mf = new MainFrame[ 1 ];
+            try {
+                final Phylogeny phy = FigureRenderer.readTrees( new File( dir, name ) )[ 0 ];
+                SwingUtilities.invokeAndWait( () -> {
+                    mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] { phy }, new Configuration(), name );
+                    mf[ 0 ]._window.setLocation( -32000, -32000 );
+                    mf[ 0 ]._window.setSize( 1200, 800 );
+                    mf[ 0 ]._window.setVisible( true );
+                } );
+                SwingUtilities.invokeAndWait( () -> {
+                    final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
+                    final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
+                    tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+                    cp.demoSelectColorByProperty( null ); // no colour legend: the column, if any, is this legend's
+                    tp.setColorByPropertyRef( null );
+                    if ( domains ) {
+                        cp.setCheckbox( DisplayOption.SHOW_DOMAIN_ARCHITECTURES, true );
+                    }
+                    cp.showWhole();
+                    tp.printAll( new BufferedImage( Math.max( tp.getWidth(), 100 ), Math.max( tp.getHeight(), 100 ),
+                                                    BufferedImage.TYPE_INT_RGB ).getGraphics() );
+                    if ( tp.legendColumnReserve() != 0 ) {
+                        fail( ok, name + ": precondition: without a legend shown nothing is reserved, got "
+                                + tp.legendColumnReserve() );
+                    }
+                    if ( domains ) {
+                        tp.getOptions().setDomainLabelMode( Options.DOMAIN_LABEL_MODE.LEGEND );
+                    }
+                    else {
+                        tp.getOptions().setShowInternalTaxonomyKey( true );
+                    }
+                    cp.showWhole();
+                    tp.printAll( new BufferedImage( Math.max( tp.getWidth(), 100 ), Math.max( tp.getHeight(), 100 ),
+                                                    BufferedImage.TYPE_INT_RGB ).getGraphics() );
+                    final Rectangle box = domains ? tp.domainLegendBoundsForTest() : tp.internalTaxaKeyBoundsForTest();
+                    if ( box == null ) {
+                        fail( ok, name + ": precondition: the " + ( domains ? "domain legend" : "internal-taxonomy key" )
+                                + " is drawn" );
+                        return;
+                    }
+                    if ( tp.legendColumnReserve() < box.width ) {
+                        fail( ok, name + ": the " + ( domains ? "domain legend" : "internal-taxonomy key" ) + " (" + box.width
+                                + " px wide) must get a column at the right, reserve was " + tp.legendColumnReserve() );
+                    }
+                    if ( ( box.x + box.width ) < ( tp.getVisibleRect().width - 40 ) ) {
+                        fail( ok, name + ": precondition: it stands at the right edge, box " + box + " in a view "
+                                + tp.getVisibleRect().width + " px wide" );
+                    }
+                } );
+            }
+            catch ( final Throwable e ) {
+                e.printStackTrace();
+                ok[ 0 ] = false;
+            }
+            finally {
+                if ( mf[ 0 ] != null ) {
+                    try {
+                        SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
+                    }
+                    catch ( final Exception ignored ) {
+                        // disposing a frame that never came up is not a test failure
+                    }
+                }
+            }
+        }
+        return ok[ 0 ];
     }
 
     private static boolean fail( final boolean[] ok, final String msg ) {

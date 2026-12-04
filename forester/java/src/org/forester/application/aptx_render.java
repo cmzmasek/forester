@@ -206,6 +206,8 @@ public final class aptx_render {
         System.out.println( "  -support           show confidence/support values" );
         System.out.println( "  -bl                show branch-length values" );
         System.out.println( "  -color=<ref>       colour tips by a metadata field, e.g. data:host" );
+        System.out.println( "  -color=none        no colouring and no colour legend, whatever the saved figure says" );
+        System.out.println( "                     (default: as the saved figure says, else by a field the program picks)" );
         System.out.println( "  -nofigure          ignore the figure saved with the tree (Color by, clade marks," );
         System.out.println( "                     columns, layout, ...): documented defaults and these flags only" );
         System.out.println( "  -help              this message" );

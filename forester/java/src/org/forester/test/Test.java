@@ -843,6 +843,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Genome regions (the gene track's model, the joint numbers): ");
+        if (org.forester.archaeopteryx.GeneRegionsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");

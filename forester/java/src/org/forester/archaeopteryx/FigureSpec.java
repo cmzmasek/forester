@@ -60,6 +60,7 @@ final class FigureSpec {
     private static final String K_COLOR_BY     = "colorby";
     private static final String K_SIZE_BY      = "sizeby";
     private static final String K_PIE_TRAIT    = "pietrait";
+    private static final String K_PIE_SIZE     = "piesize";       // the pies' diameter in px; 0 = automatic
     private static final String K_CLADE_MODE   = "clademode";     // the columns' style (BARS / BRACKETS), else BOXES
     private static final String K_CLADE_SKIP   = "cladeskip";
     private static final String K_CLADE_LEVELS = "cladelevels";   // rank~angle~style|rank~angle~style... (the style,
@@ -105,6 +106,7 @@ final class FigureSpec {
         f.put( K_COLOR_BY, tp.getColorByPropertyRef() );
         f.put( K_SIZE_BY, tp.getSizeByPropertyRef() );
         f.put( K_PIE_TRAIT, tp.getAncestralPieTrait() );
+        f.put( K_PIE_SIZE, Integer.toString( tp.getAncestralPieSize() ) );
         f.put( K_CLADE_MODE, ( tp.getCladeBandsMode() == null ) ? null : tp.getCladeBandsMode().name() );
         f.put( K_CLADE_SKIP, Boolean.toString( tp.isCladeBandsSkipSingletons() ) );
         f.put( K_CLADE_LEVELS, joinCladeLevels( tp.getCladeLevelSpecs() ) );
@@ -163,6 +165,15 @@ final class FigureSpec {
         tp.setColorByOffByFigure( ( color_by != null ) && ( emptyToNull( color_by ) == null ) );
         tp.setSizeByPropertyRef( emptyToNull( get( K_SIZE_BY ) ) );
         tp.setAncestralPieTrait( emptyToNull( get( K_PIE_TRAIT ) ) );
+        final String pie_size = emptyToNull( get( K_PIE_SIZE ) );
+        if ( pie_size != null ) {
+            try {
+                tp.setAncestralPieSize( Integer.parseInt( pie_size.trim() ) ); // absent or not a number: left alone
+            }
+            catch ( final NumberFormatException e ) {
+                // a figure is a request, not a contract
+            }
+        }
         final List<String> labels = splitList( get( K_LABEL_PROPS ) );
         tp.setLabelPropertyRefs( ( get( K_LABEL_PROPS ) == null ) ? null : labels );
         tp.setAnnotationColumns( parseColumns( get( K_COLUMNS ) ) );

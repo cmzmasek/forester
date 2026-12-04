@@ -200,6 +200,50 @@ public final class FontBoundsTest {
                                "a 20-row legend at 32 pt tip labels fits the panel as the window opens (" + d32.height
                                        + " of " + tp.getVisibleRect().height + " px)" );
                 tfs.setUserFontSize( 12 );
+                // ---- a FIXED-SIZE export that shrinks the tip labels under the floor: the legend follows them ----
+                // (rectangular, 50 long names beside the tree: a page 170 pt wide leaves them no room at 12 pt)
+                for( final PhylogenyNode n : phy.getExternalNodes() ) {
+                    n.setName( n.getName() + "_with_a_name_long_enough_to_need_the_width" );
+                }
+                tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+                tp.setReserveLegendColumn( true );
+                mf[ 0 ].getMainPanel().getControlPanel().setCheckbox( DisplayOption.SHORTEN_LABELS, false );
+                mf[ 0 ].getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged( true );
+                mf[ 0 ].showWhole();
+                final float on_screen = tp.legendFontSizeForTest();
+                final Dimension screen_box = tp.sharedLegendSizeForTest();
+                ok[ 0 ] &= ck( on_screen >= 11, "precondition: in the window the legend is at or above its floor: " + on_screen );
+                int[] token = tp.layoutForExportSize( 170, 400 );
+                try {
+                    final float labels = tfs.getLargeFont().getSize2D();
+                    final Dimension page_box = tp.sharedLegendSizeForTest();
+                    ok[ 0 ] &= ck( labels < 11, "precondition: laid out 170 pt wide the tip labels shrink under 11 pt: " + labels );
+                    ok[ 0 ] &= ck( tp.legendFontSizeForTest() == labels, "in a fixed-size export that shrinks the tip labels to "
+                            + labels + " pt the legend is drawn at their size, got " + tp.legendFontSizeForTest() );
+                    ok[ 0 ] &= ck( ( page_box != null ) && ( screen_box != null ) && ( page_box.height < screen_box.height )
+                            && ( page_box.width < screen_box.width ), "...and its box is smaller than in the window: " + page_box
+                                    + " against " + screen_box );
+                }
+                finally {
+                    tp.restoreLayoutAfterExport( token );
+                }
+                ok[ 0 ] &= ck( tp.legendFontSizeForTest() == on_screen, "after the export the legend is as it was in the "
+                        + "window: " + tp.legendFontSizeForTest() + " against " + on_screen );
+                // a page that leaves the labels at 12 pt: the legend keeps its floor (11 beside a 10 pt small font)
+                token = tp.layoutForExportSize( 1400, 900 );
+                try {
+                    ok[ 0 ] &= ck( ( tfs.getLargeFont().getSize2D() >= 11 ) && ( tp.legendFontSizeForTest() >= 11 ),
+                                   "a roomy fixed-size export keeps the legend at or above 11 pt (labels "
+                                           + tfs.getLargeFont().getSize2D() + ", legend " + tp.legendFontSizeForTest() + ")" );
+                }
+                finally {
+                    tp.restoreLayoutAfterExport( token );
+                }
+                // NOT in the window: tip labels set to 6 pt there leave the legend at its 11 pt floor
+                tfs.setUserFontSize( 6 );
+                ok[ 0 ] &= ck( tp.legendFontSizeForTest() == 11, "in the window tip labels of 6 pt leave the legend at 11 pt: "
+                        + tp.legendFontSizeForTest() );
+                tfs.setUserFontSize( 12 );
             } );
         }
         finally {

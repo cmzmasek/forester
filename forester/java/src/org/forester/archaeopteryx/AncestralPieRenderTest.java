@@ -125,6 +125,53 @@ public final class AncestralPieRenderTest {
                     if ( off >= 100 ) {
                         fail( ok, "no colored pies should appear when no trait is selected, got " + off );
                     }
+                    // THE PIES' OWN SIZE (per tab, saved with the figure): automatic = 2.5 x the node size, at least
+                    // 10 px; a size set for the tab is the diameter, whatever the node size; 0 is automatic again
+                    final double automatic = tp.ancestralPieDiameterForTest();
+                    if ( ( tp.getAncestralPieSize() != 0 ) || ( automatic != Math.max( 10.0, 2.5 * o.getDefaultNodeShapeSize() ) ) ) {
+                        fail( ok, "a tab's pies are sized automatically until told otherwise: setting "
+                                + tp.getAncestralPieSize() + ", diameter " + automatic );
+                    }
+                    tp.setAncestralPieSize( 5 );
+                    tp.calcParametersForPainting( w, h );
+                    final int small = countVivid( AptxUtil.renderPhylogenyToImage( w, h, tp, o, false, 1, false ) );
+                    if ( ( tp.ancestralPieDiameterForTest() != 5 ) || ( small >= on ) ) {
+                        fail( ok, "pies set to 5 px must be drawn 5 px wide and smaller than the automatic ones: diameter "
+                                + tp.ancestralPieDiameterForTest() + ", coloured px " + small + " against " + on );
+                    }
+                    tp.setAncestralPieSize( 26 );
+                    tp.calcParametersForPainting( w, h );
+                    final int large = countVivid( AptxUtil.renderPhylogenyToImage( w, h, tp, o, false, 1, false ) );
+                    if ( ( tp.ancestralPieDiameterForTest() != 26 ) || ( large <= on ) ) {
+                        fail( ok, "pies set to 26 px must be drawn 26 px wide and larger than the automatic ones: diameter "
+                                + tp.ancestralPieDiameterForTest() + ", coloured px " + large + " against " + on );
+                    }
+                    tp.setAncestralPieSize( 500 );
+                    if ( tp.getAncestralPieSize() != AptxConstants.ANCESTRAL_PIE_SIZE_MAX ) {
+                        fail( ok, "a pie size past the largest is the largest, got " + tp.getAncestralPieSize() );
+                    }
+                    // the figure carries it, and gives it back
+                    tp.setAncestralPieSize( 7 );
+                    final FigureSpec with_size = FigureSpec.capture( tp );
+                    tp.setAncestralPieSize( -3 );
+                    if ( ( tp.getAncestralPieSize() != 0 ) || ( tp.ancestralPieDiameterForTest() != automatic ) ) {
+                        fail( ok, "a pie size of 0 or less is automatic again: setting " + tp.getAncestralPieSize()
+                                + ", diameter " + tp.ancestralPieDiameterForTest() );
+                    }
+                    with_size.applyTo( tp );
+                    if ( tp.getAncestralPieSize() != 7 ) {
+                        fail( ok, "a figure saved with 7 px pies must give them back, got " + tp.getAncestralPieSize() );
+                    }
+                    FigureSpec.parse( "v1;pietrait=location" ).applyTo( tp ); // a figure that does not name the size
+                    if ( tp.getAncestralPieSize() != 7 ) {
+                        fail( ok, "a figure that names no pie size leaves it alone, got " + tp.getAncestralPieSize() );
+                    }
+                    FigureSpec.parse( "v1;pietrait=location;piesize=large" ).applyTo( tp );
+                    if ( tp.getAncestralPieSize() != 7 ) {
+                        fail( ok, "a pie size that is no number is skipped, got " + tp.getAncestralPieSize() );
+                    }
+                    tp.setAncestralPieSize( 0 );
+                    tp.calcParametersForPainting( w, h );
                     // at a pie node the pie IS the marker: no Color-by / Size-by dot is drawn under it, so a Size-by dot
                     // larger than the pie (3x the base at the largest value, against a pie of 2.5x the node size) never
                     // peeks out around it -- sampled on the breadth axis, clear of the branch line
