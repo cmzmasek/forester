@@ -872,6 +872,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Metadata Fields: the All and None buttons: ");
+        if (org.forester.archaeopteryx.MetadataFieldsAllNoneTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Auto-hide crowded branch data + FPS readout: ");
         if (org.forester.archaeopteryx.CrowdedBranchDataTest.test()) {
             System.out.println("OK.");

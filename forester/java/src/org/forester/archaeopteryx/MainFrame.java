@@ -1792,6 +1792,17 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         }
     }
 
+    /** The two buttons of the "Metadata Fields" chooser that tick, or untick, every field. */
+    static final String METADATA_FIELDS_ALL  = "All";
+    static final String METADATA_FIELDS_NONE = "None";
+
+    /** Ticks or unticks every field of the chooser; a row's role and shape are left as they are. */
+    private static void tickAllFieldRows(final List<FieldRow> rows, final boolean on) {
+        for (final FieldRow r : rows) {
+            r._on.setSelected(on);
+        }
+    }
+
     /**
      * Opens the "Metadata Fields" chooser: for every metadata field of the current tree, pick its ONE display
      * role -- a tip-aligned column (color strip / symbol / heat map / bar / stacked bar / pie / text) or the node's
@@ -1968,7 +1979,28 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         sync_normalize.run(); // enable the normalize checkbox only when a Stacked bar column is actually selected
         final JScrollPane sp = new JScrollPane(panel);
         sp.setPreferredSize(new java.awt.Dimension(600, Math.min(440, 50 + (rows.size() * 30))));
+        // "All" and "None" tick or untick every field at once and leave the dialog open, as in archaeopteryx.js
+        // (Christian, 2026-12-04): a tree with dozens of fields is otherwise cleared one click at a time. A field's
+        // role stays as its row has it, so "All" brings each field back as what it was set to be shown as.
+        final JButton all_on = new JButton(METADATA_FIELDS_ALL);
+        all_on.setName("metadata-fields-all");
+        all_on.setToolTipText("Tick every field: each is shown as its row says");
+        final JButton all_off = new JButton(METADATA_FIELDS_NONE);
+        all_off.setName("metadata-fields-none");
+        all_off.setToolTipText("Untick every field: none is shown");
+        all_on.addActionListener(e -> {
+            tickAllFieldRows(rows, true);
+            sync_normalize.run();
+        });
+        all_off.addActionListener(e -> {
+            tickAllFieldRows(rows, false);
+            sync_normalize.run();
+        });
+        final JPanel all_none = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        all_none.add(all_on);
+        all_none.add(all_off);
         final JPanel content = new JPanel(new java.awt.BorderLayout(0, 6));
+        content.add(all_none, java.awt.BorderLayout.NORTH);
         content.add(sp, java.awt.BorderLayout.CENTER);
         content.add(normalize_cb, java.awt.BorderLayout.SOUTH);
         if (JOptionPane.showConfirmDialog(this, content, "Metadata Fields", JOptionPane.OK_CANCEL_OPTION,
