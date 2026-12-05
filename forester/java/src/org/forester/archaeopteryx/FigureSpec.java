@@ -61,6 +61,11 @@ final class FigureSpec {
     private static final String K_SIZE_BY      = "sizeby";
     private static final String K_PIE_TRAIT    = "pietrait";
     private static final String K_PIE_SIZE     = "piesize";       // the pies' diameter in px; 0 = automatic
+    // the gene track (the switch itself is show.SHOW_GENES): the anchor ("auto", "none" or a family ref), the family
+    // namespace ("auto" or a prefix) and what names the genes ("none", "genes", "legend") -- archaeopteryx.js's words
+    private static final String K_GENE_ANCHOR  = "geneanchor";
+    private static final String K_GENE_FAMILY  = "genefamily";
+    private static final String K_GENE_LABELS  = "genelabels";
     private static final String K_CLADE_MODE   = "clademode";     // the columns' style (BARS / BRACKETS), else BOXES
     private static final String K_CLADE_SKIP   = "cladeskip";
     private static final String K_CLADE_LEVELS = "cladelevels";   // rank~angle~style|rank~angle~style... (the style,
@@ -107,6 +112,12 @@ final class FigureSpec {
         f.put( K_SIZE_BY, tp.getSizeByPropertyRef() );
         f.put( K_PIE_TRAIT, tp.getAncestralPieTrait() );
         f.put( K_PIE_SIZE, Integer.toString( tp.getAncestralPieSize() ) );
+        if ( tp.treeHasGenomeRegions() ) { // a tree with no genes says nothing about them
+            f.put( K_GENE_ANCHOR, tp.getGeneAnchor() );
+            f.put( K_GENE_FAMILY, ( tp.getGeneFamilyNamespaceSetting() == null ) ? GeneTrack.ANCHOR_AUTO
+                    : tp.getGeneFamilyNamespaceSetting() );
+            f.put( K_GENE_LABELS, tp.getGeneLabelMode().name().toLowerCase( java.util.Locale.ROOT ) );
+        }
         f.put( K_CLADE_MODE, ( tp.getCladeBandsMode() == null ) ? null : tp.getCladeBandsMode().name() );
         f.put( K_CLADE_SKIP, Boolean.toString( tp.isCladeBandsSkipSingletons() ) );
         f.put( K_CLADE_LEVELS, joinCladeLevels( tp.getCladeLevelSpecs() ) );
@@ -173,6 +184,16 @@ final class FigureSpec {
             catch ( final NumberFormatException e ) {
                 // a figure is a request, not a contract
             }
+        }
+        // the gene track: the namespace FIRST (setting it sends the anchor back to automatic), then the anchor
+        if ( emptyToNull( get( K_GENE_FAMILY ) ) != null ) {
+            tp.setGeneFamilyNamespace( get( K_GENE_FAMILY ).trim() );
+        }
+        if ( emptyToNull( get( K_GENE_ANCHOR ) ) != null ) {
+            tp.setGeneAnchor( get( K_GENE_ANCHOR ).trim() );
+        }
+        if ( GeneTrack.LabelMode.of( get( K_GENE_LABELS ) ) != null ) { // a word we do not know: left alone
+            tp.setGeneLabelMode( GeneTrack.LabelMode.of( get( K_GENE_LABELS ) ) );
         }
         final List<String> labels = splitList( get( K_LABEL_PROPS ) );
         tp.setLabelPropertyRefs( ( get( K_LABEL_PROPS ) == null ) ? null : labels );

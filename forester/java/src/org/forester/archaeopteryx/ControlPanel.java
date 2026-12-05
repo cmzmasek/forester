@@ -204,6 +204,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JCheckBox _show_events;
     private JCheckBox _show_gene_names;
     private JCheckBox _show_msa_cb;
+    private JCheckBox _show_genes_cb;
     private JCheckBox _show_node_names;
     private JCheckBox _shorten_labels_cb;
     private JCheckBox _show_properties_cb;
@@ -254,7 +255,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             DisplayOption.SHOW_GENE_NAMES, DisplayOption.SHOW_SEQ_SYMBOLS, DisplayOption.SHOW_SEQUENCE_ACC,
             DisplayOption.WRITE_CONFIDENCE_VALUES, DisplayOption.WRITE_BRANCH_LENGTH_VALUES,
             DisplayOption.WRITE_EVENTS, DisplayOption.SHOW_DOMAIN_ARCHITECTURES, DisplayOption.SHOW_MSA,
-            DisplayOption.SHOW_PROPERTIES, DisplayOption.USE_STYLE,
+            DisplayOption.SHOW_GENES, DisplayOption.SHOW_PROPERTIES, DisplayOption.USE_STYLE,
             DisplayOption.WIDTH_BRANCHES, DisplayOption.SHORTEN_LABELS };
 
     ControlPanel(final MainPanel ap, final Configuration configuration) {
@@ -345,6 +346,18 @@ final class ControlPanel extends JPanel implements ActionListener {
                 tp.setBranchLengthMode(( e.getSource() == _branch_length_div_tb )
                         ? BranchLengthLayout.MODE.DIVERGENCE
                         : BranchLengthLayout.MODE.TIME);
+            } else if (e.getSource() == _show_genes_cb) {
+                // as the domain track: switching it on re-fits the (now wider) tree, and in a radial layout the
+                // arrows ride the spokes, so the labels must too
+                if (_show_genes_cb.isSelected()) {
+                    final MainFrame mf = getMainFrame();
+                    if (mf != null) {
+                        mf.enableRadialLabelsIfDomainsInRadialLayout();
+                    }
+                    fitWidth();
+                } else {
+                    displayedPhylogenyMightHaveChanged(true);
+                }
             } else if (e.getSource() == _show_domain_architectures) {
                 reRunSearches();
                 // When the user switches domains ON, re-fit the (now wider) tree horizontally so the
@@ -817,6 +830,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         addDisplayCheckbox(DisplayOption.WRITE_BRANCH_LENGTH_VALUES);
         addDisplayCheckbox(DisplayOption.SHOW_DOMAIN_ARCHITECTURES);
         addDisplayCheckbox(DisplayOption.SHOW_MSA);
+        addDisplayCheckbox(DisplayOption.SHOW_GENES);
         addDisplayCheckbox(DisplayOption.WRITE_EVENTS);
         addDisplayCheckbox(DisplayOption.SHOW_PROPERTIES);
         // Data-dependent checkboxes start hidden; the first scan of the loaded tree reveals only the
@@ -1303,6 +1317,15 @@ final class ControlPanel extends JPanel implements ActionListener {
                 addJCheckBox(_show_msa_cb, ch_panel);
                 add(ch_panel);
                 break;
+            case SHOW_GENES:
+                _show_genes_cb = new JCheckBox(title);
+                _show_genes_cb.setToolTipText(
+                        "Draw the genome region each tip carries as a row of gene arrows beside the tree, coloured by "
+                                + "gene family and lined up on a shared anchor gene. Hover a gene to read it; the "
+                                + "anchor, the gene names and the track's width are in Settings > Layout");
+                addJCheckBox(_show_genes_cb, ch_panel);
+                add(ch_panel);
+                break;
             case SHOW_SEQ_NAMES:
                 _show_seq_names = new JCheckBox(title);
                 _show_seq_names.setToolTipText(
@@ -1631,6 +1654,26 @@ final class ControlPanel extends JPanel implements ActionListener {
 
     boolean isShowDomainArchitectures() {
         return ((_show_domain_architectures != null) && _show_domain_architectures.isSelected());
+    }
+
+    /** After the gene track's width changed: the rectangular tree is re-fitted to the width (the track is a column of
+     *  it), a radial one whole (the track is part of the ring). */
+    void fitWidthForTrack() {
+        final TreePanel tp = getCurrentTreePanel();
+        if (tp == null) {
+            return;
+        }
+        if (tp.isRadialLayout()) {
+            showWhole();
+        } else {
+            fitWidth();
+        }
+        tp.repaint();
+    }
+
+    /** Whether the shared "Genome Regions" checkbox is on -- what the CURRENT tab shows. */
+    boolean isShowGenes() {
+        return ((_show_genes_cb != null) && _show_genes_cb.isSelected());
     }
 
     /** Whether the shared "Sequence Alignment" checkbox is on -- i.e. what the CURRENT tab shows. The paint reads
@@ -2149,6 +2192,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case WIDTH_BRANCHES:                return _width_branches;
             case SHOW_DOMAIN_ARCHITECTURES:     return _show_domain_architectures;
             case SHOW_MSA:                      return _show_msa_cb;
+            case SHOW_GENES:                    return _show_genes_cb;
             case WRITE_BRANCH_LENGTH_VALUES:    return _write_branch_length_values;
             case SHOW_SEQ_NAMES:                return _show_seq_names;
             case SHOW_GENE_NAMES:               return _show_gene_names;
@@ -2186,6 +2230,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case WIDTH_BRANCHES:                 return isWidthBranches();
             case SHOW_DOMAIN_ARCHITECTURES:      return isShowDomainArchitectures();
             case SHOW_MSA:                       return isShowMsa();
+            case SHOW_GENES:                     return isShowGenes();
             case WRITE_BRANCH_LENGTH_VALUES:     return isWriteBranchLengthValues();
             case SHOW_SEQ_NAMES:                 return isShowSeqNames();
             case SHOW_GENE_NAMES:                return isShowGeneNames();

@@ -239,7 +239,132 @@ final class SettingsDialog extends JDialog {
         final JCheckBox domain_glow = new JCheckBox( "Domain glow", _mf.getOptions().isShowDomainGlow() );
         domain_glow.addActionListener( e -> { _mf.getOptions().setShowDomainGlow( domain_glow.isSelected() ); repaintTree(); } );
         add( c, domain_glow );
+        geneTrackSection( c );
         return c;
+    }
+
+    /** One entry of the gene track's anchor / family lists: what is set, and what the list shows. */
+    static final class GeneChoice {
+
+        final String value;
+        final String text;
+
+        GeneChoice( final String value, final String text ) {
+            this.value = value;
+            this.text = text;
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    private JComboBox<GeneChoice>          _gene_anchor_combo;
+    private JComboBox<GeneChoice>          _gene_family_combo;
+    private JComboBox<GeneTrack.LabelMode> _gene_labels_combo;
+
+    /**
+     * The gene track's settings, per tab and saved with the figure: what names the genes, the anchor family the rows
+     * are lined up on, the family namespace the colours follow (offered when the genes carry more than one), and the
+     * track's width. Greyed on a tree that is not one of genomes. Re-seeded on a tab switch.
+     */
+    private void geneTrackSection( final JPanel c ) {
+        c.add( header( "Genome Regions (per tree)" ) );
+        _gene_labels_combo = new JComboBox<>( GeneTrack.LabelMode.values() );
+        _gene_labels_combo.addActionListener( e -> {
+            final TreePanel tp = _mf.getCurrentTreePanel();
+            if ( !_refreshing && ( tp != null ) && ( _gene_labels_combo.getSelectedItem() != null ) ) {
+                tp.setGeneLabelMode( ( GeneTrack.LabelMode ) _gene_labels_combo.getSelectedItem() );
+                reFitCurrentTree(); // the legend column comes and goes with the legend
+            }
+        } );
+        add( c, labeled( "Gene names:", _gene_labels_combo ) );
+        _gene_anchor_combo = new JComboBox<>();
+        _gene_anchor_combo.setToolTipText( "The gene family whose gene stands at the same place in every row, pointing right" );
+        _gene_anchor_combo.addActionListener( e -> {
+            final TreePanel tp = _mf.getCurrentTreePanel();
+            final GeneChoice pick = ( GeneChoice ) _gene_anchor_combo.getSelectedItem();
+            if ( !_refreshing && ( tp != null ) && ( pick != null ) ) {
+                tp.setGeneAnchor( pick.value );
+            }
+        } );
+        add( c, labeled( "Anchor gene:", _gene_anchor_combo ) );
+        _gene_family_combo = new JComboBox<>();
+        _gene_family_combo.setToolTipText( "The annotation prefix that names a gene's family: the colours and the anchor follow it" );
+        _gene_family_combo.addActionListener( e -> {
+            final TreePanel tp = _mf.getCurrentTreePanel();
+            final GeneChoice pick = ( GeneChoice ) _gene_family_combo.getSelectedItem();
+            if ( !_refreshing && ( tp != null ) && ( pick != null ) ) {
+                tp.setGeneFamilyNamespace( pick.value );
+                refreshCurrentTabControls(); // the anchors are families of the new namespace
+            }
+        } );
+        add( c, labeled( "Gene families from:", _gene_family_combo ) );
+        final JPanel width = new JPanel( new java.awt.FlowLayout( java.awt.FlowLayout.LEFT, 4, 0 ) );
+        width.setOpaque( false );
+        width.add( button( "Narrower", () -> stepGeneTrack( false ) ) );
+        width.add( button( "Wider", () -> stepGeneTrack( true ) ) );
+        add( c, labeled( "Gene track width:", width ) );
+        final Runnable seed = this::seedGeneTrackControls;
+        seed.run();
+        _tab_reseeders.add( () -> seedGeneTrackControls() );
+    }
+
+    private void stepGeneTrack( final boolean grow ) {
+        final TreePanel tp = _mf.getCurrentTreePanel();
+        if ( ( tp != null ) && tp.stepGeneTrackWidth( grow ) ) {
+            _mf.getMainPanel().getControlPanel().fitWidthForTrack();
+        }
+    }
+
+    /** The gene track's lists from the tab now in front. */
+    private void seedGeneTrackControls() {
+        final boolean was = _refreshing;
+        _refreshing = true; // filling a list fires its listener
+        try {
+            final TreePanel tp = _mf.getCurrentTreePanel();
+            final boolean genomes = ( tp != null ) && tp.treeHasGenomeRegions();
+            _gene_labels_combo.setEnabled( genomes );
+            _gene_anchor_combo.setEnabled( genomes );
+            _gene_labels_combo.setSelectedItem( ( tp == null ) ? GeneTrack.LabelMode.GENES : tp.getGeneLabelMode() );
+            _gene_anchor_combo.removeAllItems();
+            _gene_family_combo.removeAllItems();
+            if ( !genomes ) {
+                _gene_family_combo.setEnabled( false );
+                return;
+            }
+            for( final GeneChoice choice : tp.geneAnchorChoices() ) {
+                _gene_anchor_combo.addItem( choice );
+                if ( choice.value.equals( tp.getGeneAnchor() ) ) {
+                    _gene_anchor_combo.setSelectedItem( choice );
+                }
+            }
+            final String ns = tp.geneFamilyNamespace();
+            for( final GeneChoice choice : tp.geneFamilyChoices() ) {
+                _gene_family_combo.addItem( choice );
+                if ( choice.value.equals( ns ) ) {
+                    _gene_family_combo.setSelectedItem( choice );
+                }
+            }
+            _gene_family_combo.setEnabled( _gene_family_combo.getItemCount() > 1 );
+        }
+        finally {
+            _refreshing = was;
+        }
+    }
+
+    /** Test hooks: the gene track's three lists. */
+    JComboBox<GeneChoice> geneAnchorComboForTest() {
+        return _gene_anchor_combo;
+    }
+
+    JComboBox<GeneChoice> geneFamilyComboForTest() {
+        return _gene_family_combo;
+    }
+
+    JComboBox<GeneTrack.LabelMode> geneLabelsComboForTest() {
+        return _gene_labels_combo;
     }
 
     /** Tab 2 of the split former "Display" tab: how node/label TEXT reads and its COLOR, including the

@@ -42,6 +42,9 @@ public enum DisplayOption {
     // whose tips carry an aligned <mol_seq> opens with the alignment shown (AptxUtil's per-load scan), and a tree
     // without one never offers the checkbox at all. Off for anything else -- there is nothing to draw.
     SHOW_MSA( "Sequence Alignment", DefaultState.GUESS ),
+    // The gene track: each genome's region as arrows beside its tip. GUESS: a tree whose tips carry genome regions
+    // (located sequences, two genes or more on a tip) opens with it, as in archaeopteryx.js; no other tree offers it.
+    SHOW_GENES( "Genome Regions", DefaultState.GUESS ),
     SHOW_SEQ_NAMES( "Seq Name", DefaultState.OFF ),
     SHOW_SEQUENCE_ACC( "Seq Accession", DefaultState.OFF ),
     DISPLAY_INTERNAL_DATA( "Show Internal Data", DefaultState.ON ),

@@ -142,6 +142,19 @@ public final class Test {
                 + "]");
         Locale.setDefault(Locale.US);
         System.out.println("[Locale: " + Locale.getDefault() + "]");
+        // Initialise java.awt.event.MouseEvent HERE, before any window exists. Its static initialiser asks the
+        // toolkit for the number of mouse buttons, which takes the AWT lock; on X11 the toolkit thread, holding that
+        // lock, needs the same class to deliver the pointer-enters-window event of a new window. When a test's first
+        // synthetic MouseEvent (built on the event thread) and that real event meet, the two threads wait on each
+        // other for ever: the suite's first window, AnnotationColumnDragTest, hung that way on Linux (CI runs
+        // 47037849304 and 47449423680; the second one's thread dumps show both sides). With no window there is no
+        // such event, so initialising it now cannot deadlock. The program itself never builds a MouseEvent first.
+        try {
+            Class.forName("java.awt.event.MouseEvent");
+        }
+        catch (final Throwable ignored) {
+            // nothing to prepare then (a headless run)
+        }
         // Isolate persisted app state (the taxonomy cache AND the GUI display-settings file, both under
         // ~/.archaeopteryx) from the developer's real home directory: point the shared override property at a
         // throwaway temp dir. Otherwise the headful GUI tests that construct MainFrameApplication would read the
@@ -845,6 +858,14 @@ public final class Test {
         }
         System.out.print("Genome regions (the gene track's model, the joint numbers): ");
         if (org.forester.archaeopteryx.GeneRegionsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Genome regions (the gene track drawn, five layouts): ");
+        if (org.forester.archaeopteryx.GeneTrackTest.test()) {
             System.out.println("OK.");
             succeeded++;
         } else {

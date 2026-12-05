@@ -487,7 +487,7 @@ public final class AptxUtil {
     // The number of distinct {@link DisplayOption}s scanForDataPresence can report (kept in sync by
     // hand with the present.add(...) calls below); used to short-circuit the scan once every flag has
     // been found.
-    private final static int NUM_DATA_PRESENCE_FLAGS = 18;
+    private final static int NUM_DATA_PRESENCE_FLAGS = 19;
 
     /**
      * Scans the whole tree once and returns the set of {@link DisplayOption}s for which at least one
@@ -579,6 +579,13 @@ public final class AptxUtil {
                 // Match the renderer: the alignment is built from the EXTERNAL nodes' aligned sequences
                 // (TreePanel.alignmentLength), so an aligned sequence hanging off an internal node draws nothing
                 // and must not offer the checkbox. An empty string is no alignment either.
+                // a tree of GENOMES: some tip carries a region of two genes or more (GeneRegions.hasGenomeRegions)
+                if (!present.contains(DisplayOption.SHOW_GENES) && n.isExternal() && (nd.getSequences().size() > 1)) {
+                    final GeneRegions.Region region = GeneRegions.geneRegionOf(n);
+                    if ((region != null) && (region.genes.size() >= 2)) {
+                        present.add(DisplayOption.SHOW_GENES);
+                    }
+                }
                 if (!present.contains(DisplayOption.SHOW_MSA) && n.isExternal() && s.isMolecularSequenceAligned()
                         && !ForesterUtil.isEmpty(s.getMolecularSequence())) {
                     present.add(DisplayOption.SHOW_MSA);
@@ -1821,6 +1828,11 @@ public final class AptxUtil {
             // comes for). The "Sequence Alignment" checkbox is offered, unticked; a saved figure's show.SHOW_MSA=true
             // switches the track on (the shared load path applies the figure), and so does loading an alignment
             // (MainFrame, "show the alignment at once"). Until 0.11.208 this spot ticked the checkbox.
+            // A tree of genomes -- tips carrying their genes as located sequences -- opens with its gene track, as in
+            // archaeopteryx.js: the regions are what such a file is for. A saved figure that names the switch wins.
+            if (!figureNames(figure, DisplayOption.SHOW_GENES)) {
+                cp.setCheckbox(DisplayOption.SHOW_GENES, scanForDataPresence(t).contains(DisplayOption.SHOW_GENES));
+            }
             // Show only the Display Data checkboxes for which this tree actually has data.
             cp.updateDataCheckboxVisibility(true);
             // AUTO-COLOR (JS-authoritative): a tree opens coloured by THE FIRST CANDIDATE THAT IS NOT WIDE

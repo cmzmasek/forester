@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyloxml xmlns="http://www.phyloxml.org">
+<phylogeny rooted="true" rerootable="true">
+  <name>Genome regions: none (demo)</name>
+  <description>The twin of genome-regions.xml: a gene-family tree. Every tip is one protein whose sequence says where its gene lies (contig:start-end(strand)) and names its family -- but one located gene on a tip is not a genome region, so the &quot;Genome Regions&quot; checkbox is not offered and no gene track is drawn.</description>
+  <clade>
+    <branch_length>0.0</branch_length>
+    <clade>
+      <branch_length>0.03</branch_length>
+      <clade>
+        <branch_length>0.02</branch_length>
+        <clade>
+          <name>dnaK_S01</name>
+          <branch_length>0.02</branch_length>
+          <sequence type="protein">
+            <symbol>synF</symbol>
+            <accession source="BV-BRC">fig|1000.1.peg.6</accession>
+            <name>Molecular chaperone</name>
+            <location>ctg01:6501-7500(+)</location>
+            <annotation ref="fam:F006"></annotation>
+          </sequence>
+        </clade>
+        <clade>
+          <name>dnaK_S02</name>
+          <branch_length>0.03</branch_length>
+          <sequence type="protein">
+            <symbol>synF</symbol>
+            <accession source="BV-BRC">fig|1000.2.peg.6</accession>
+            <name>Molecular chaperone</name>
+            <location>ctg02:6501-7500(+)</location>
+            <annotation ref="fam:F006"></annotation>
+          </sequence>
+        </clade>
+      </clade>
+      <clade>
+        <name>dnaK_S03</name>
+        <branch_length>0.04</branch_length>
+        <sequence type="protein">
+          <symbol>synF</symbol>
+          <accession source="BV-BRC">fig|1000.3.peg.6</accession>
+          <name>Molecular chaperone</name>
+          <location>ctg03:6501-7500(-)</location>
+          <annotation ref="fam:F006"></annotation>
+        </sequence>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.04</branch_length>
+      <clade>
+        <branch_length>0.01</branch_length>
+        <clade>
+          <name>dnaK_S05</name>
+          <branch_length>0.02</branch_length>
+          <sequence type="protein">
+            <symbol>synF</symbol>
+            <accession source="BV-BRC">fig|1000.5.peg.6</accession>
+            <name>Molecular chaperone</name>
+            <location>ctg05:6501-7500(+)</location>
+            <annotation ref="fam:F006"></annotation>
+          </sequence>
+        </clade>
+        <clade>
+          <name>dnaK_S06</name>
+          <branch_length>0.03</branch_length>
+          <sequence type="protein">
+            <symbol>synF</symbol>
+            <accession source="BV-BRC">fig|1000.6.peg.6</accession>
+            <name>Molecular chaperone</name>
+            <location>ctg06:6501-7500(-)</location>
+            <annotation ref="fam:F006"></annotation>
+          </sequence>
+        </clade>
+      </clade>
+      <clade>
+        <name>dnaK_S07</name>
+        <branch_length>0.04</branch_length>
+        <sequence type="protein">
+          <symbol>synF</symbol>
+          <accession source="BV-BRC">fig|1000.7.peg.5</accession>
+          <name>Molecular chaperone</name>
+          <location>ctg07:5401-6400(+)</location>
+          <annotation ref="fam:F006"></annotation>
+        </sequence>
+      </clade>
+    </clade>
+  </clade>
+</phylogeny>
+</phyloxml>

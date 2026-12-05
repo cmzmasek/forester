@@ -53,6 +53,7 @@ import java.awt.Color;
 import java.awt.Font;
 import org.forester.phylogeny.data.Taxonomy;
 import org.forester.phylogeny.data.Accession;
+import org.forester.phylogeny.data.Annotation;
 import org.forester.phylogeny.data.Date;
 import org.forester.phylogeny.data.Distribution;
 import org.forester.phylogeny.data.Event;
@@ -168,6 +169,7 @@ public final class DemoTreeGenerator {
         write( dir, "node-data-editor.xml", nodeDataEditorTree() );
         write( dir, "node-data-links.xml", nodeDataLinksTree() );
         write( dir, "node-data-links-none.xml", nodeDataLinksNoneTree() );
+        write( dir, "genome-regions-none.xml", genomeRegionsNoneTree() );
         write( dir, "saved-figure.xml", savedFigureTree( true ) );
         write( dir, "saved-figure-none.xml", savedFigureTree( false ) );
         write( dir, "tree-properties.xml", treePropertiesTree() );
@@ -1519,6 +1521,32 @@ public final class DemoTreeGenerator {
                              + "file: URI, a reference without a DOI, an NCBI accession of unknown shape and no "
                              + "type, a pdb_ids field saying none). Display Node Data shows every value as plain "
                              + "text: no links, and the node menu's \"Open PDB\" is greyed." );
+    }
+
+    // ----- the twin of genome-regions.xml (which is Archaeopteryx.js's synthetic file, byte for byte, kept by hand):
+    //       a GENE-FAMILY tree. Each tip is one protein and says where its gene lies, in the gene track's own
+    //       grammar -- but a tip with ONE located gene is no genome, so the track must not be offered.
+    private static Phylogeny genomeRegionsNoneTree() throws PhyloXmlDataFormatException {
+        final String[][] genes = { { "dnaK_S01", "ctg01:6501-7500(+)", "fig|1000.1.peg.6" },
+                { "dnaK_S02", "ctg02:6501-7500(+)", "fig|1000.2.peg.6" }, { "dnaK_S03", "ctg03:6501-7500(-)", "fig|1000.3.peg.6" },
+                { "dnaK_S05", "ctg05:6501-7500(+)", "fig|1000.5.peg.6" }, { "dnaK_S06", "ctg06:6501-7500(-)", "fig|1000.6.peg.6" },
+                { "dnaK_S07", "ctg07:5401-6400(+)", "fig|1000.7.peg.5" } };
+        final PhylogenyNode[] tips = new PhylogenyNode[ genes.length ];
+        for( int i = 0; i < genes.length; ++i ) {
+            tips[ i ] = leaf( genes[ i ][ 0 ] );
+            tips[ i ].setDistanceToParent( 0.02 + ( 0.01 * ( i % 3 ) ) );
+            final Sequence s = linkSequence( tips[ i ], "Molecular chaperone", "protein", genes[ i ][ 2 ], "BV-BRC" );
+            s.setSymbol( "synF" );
+            s.setLocation( genes[ i ][ 1 ] );
+            s.addAnnotation( new Annotation( "fam:F006" ) );
+        }
+        final PhylogenyNode root = clade( 0, clade( 0.03, clade( 0.02, tips[ 0 ], tips[ 1 ] ), tips[ 2 ] ),
+                                          clade( 0.04, clade( 0.01, tips[ 3 ], tips[ 4 ] ), tips[ 5 ] ) );
+        return tree( root, "Genome regions: none (demo)",
+                     "The twin of genome-regions.xml: a gene-family tree. Every tip is one protein whose sequence says "
+                             + "where its gene lies (contig:start-end(strand)) and names its family -- but one located "
+                             + "gene on a tip is not a genome region, so the \"Genome Regions\" checkbox is not offered "
+                             + "and no gene track is drawn." );
     }
 
     private static PhylogenyNode linkTip( final String name, final String scientific_name, final String code,

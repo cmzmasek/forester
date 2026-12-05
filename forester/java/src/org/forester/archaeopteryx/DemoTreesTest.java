@@ -249,6 +249,7 @@ public final class DemoTreesTest {
         ok &= hasAtLeastTips( "node-data-editor.xml", 5 );
         ok &= nodeDataEditorDemoOk( "node-data-editor.xml" );
         ok &= nodeDataLinksDemosOk();
+        ok &= genomeRegionsDemosOk();
         ok &= savedFigureDemosOk();
         ok &= nodeClickTargetsDemoOk();
 
@@ -844,7 +845,47 @@ public final class DemoTreesTest {
     /** The shipped demo files that no generator writes -- real data and the catalogue -- so the freshness check
      *  can name an orphan without naming these. */
     private static final java.util.Set<String> HAND_AUTHORED_DEMOS = new java.util.HashSet<String>(
-            java.util.Arrays.asList( "README.md", "filoviridae-tree.xml", "nextstrain-ncov.json" ) );
+            java.util.Arrays.asList( "README.md", "filoviridae-tree.xml", "nextstrain-ncov.json",
+                                     // Archaeopteryx.js's synthetic genome-regions file, byte for byte (the joint
+                                     // fixture, forester/test_data/gene_contract): theirs to generate
+                                     "genome-regions.xml" ) );
+
+    /**
+     * genome-regions.xml is a tree of genomes -- eleven of its twelve tips carry a region, 116 genes drawn, the
+     * "Genome Regions" checkbox offered, and it is the joint fixture byte for byte; its twin genome-regions-none.xml
+     * locates ONE gene on every tip, in the same grammar: every tip has a region of one, and the track is not offered.
+     */
+    private static boolean genomeRegionsDemosOk() {
+        try {
+            final Phylogeny genomes = load( "genome-regions.xml" );
+            final long[] stats = GeneRegions.geneRegionStats( genomes.getExternalNodes() );
+            if ( ( stats[ 0 ] != 11 ) || ( stats[ 1 ] != 116 ) || !GeneRegions.hasGenomeRegions( genomes.getExternalNodes() )
+                    || !AptxUtil.scanForDataPresence( genomes ).contains( DisplayOption.SHOW_GENES ) ) {
+                return note( "genome-regions.xml: 11 regions and 116 genes expected, the track offered; got "
+                        + java.util.Arrays.toString( stats ) );
+            }
+            final File demo = new File( System.getProperty( "user.dir" ), "forester/demo/genome-regions.xml" );
+            final File joint = new File( System.getProperty( "user.dir" ), "forester/test_data/gene_contract/genome_regions.xml" );
+            if ( !unixLines( demo ).equals( unixLines( joint ) ) ) {
+                return note( "genome-regions.xml must be the joint fixture (test_data/gene_contract), byte for byte" );
+            }
+            final Phylogeny none = load( "genome-regions-none.xml" );
+            final long[] none_stats = GeneRegions.geneRegionStats( none.getExternalNodes() );
+            if ( ( none.getNumberOfExternalNodes() != 6 ) || ( none_stats[ 0 ] != 6 ) || ( none_stats[ 1 ] != 6 )
+                    || ( none_stats[ 4 ] != 0 ) ) {
+                return note( "genome-regions-none.xml: six tips, each locating one gene (else 'not offered' is empty); got "
+                        + java.util.Arrays.toString( none_stats ) );
+            }
+            if ( GeneRegions.hasGenomeRegions( none.getExternalNodes() )
+                    || AptxUtil.scanForDataPresence( none ).contains( DisplayOption.SHOW_GENES ) ) {
+                return note( "genome-regions-none.xml: one located gene a tip is no genome: the track must not be offered" );
+            }
+            return true;
+        }
+        catch ( final Exception e ) {
+            return note( "genome-regions demos: " + e );
+        }
+    }
 
     /** The file's text with every line ending as LF, for a comparison that does not care which platform wrote it. */
     private static String unixLines( final File f ) throws java.io.IOException {

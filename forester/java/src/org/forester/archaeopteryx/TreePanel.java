@@ -336,6 +336,44 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // it on its own. Until 2026-09-13 the rectangular width was CAPPED at that fifth on every redraw, so the buttons
     // stepped a number the cap discarded and did nothing in circular / unrooted (Christian: "follow the JS fix").
     private double _domain_structure_radial_width = -1;
+    // ---- the gene track (genome regions): GeneRegions is its model, GeneTrack its drawing rules
+    private double _gene_track_width = -1;        // rectangular; unset until first used (a quarter of the viewport)
+    private double _gene_track_radial_width = -1; // the radial layouts' own, as the domain track's
+    private String _gene_family_ns = null;        // null: the namespace most of the genes carry
+    private String _gene_anchor = GeneTrack.ANCHOR_AUTO; // "auto", "none", or a family ref
+    private GeneTrack.LabelMode _gene_label_mode = GeneTrack.LabelMode.GENES;
+    // per node, computed once: sequences change only by an edit, which clears this (afterDataEdit)
+    private final java.util.IdentityHashMap<PhylogenyNode, Object> _gene_region_cache = new java.util.IdentityHashMap<>();
+    private static final Object NO_GENE_REGION = new Object();
+    private Phylogeny _gene_facts_for;            // the whole tree the three facts below were read from
+    private List<GeneRegions.Region> _gene_tree_regions;
+    private Map<String, Integer> _gene_palette;   // shared family -> palette index, dealt on the WHOLE tree
+    private final Set<Long> _gene_labelled_tips = new HashSet<>(); // rectangular: tips whose label this paint drew
+    private int _gene_column_offset;              // rectangular: from the tip column to past labels + domain track
+    private final List<GeneHit> _gene_hits = new ArrayList<>(); // the arrows the last SCREEN paint drew
+    private int _genes_drawn;
+    private GeneHit _hover_card_gene;
+
+    /** An arrow as drawn on screen (panel coordinates), for the hover card and the click. */
+    static final class GeneHit {
+
+        final java.awt.Shape     shape;
+        final GeneRegions.Gene   gene;
+        final String             family;
+        final PhylogenyNode      tip;
+        final boolean            flipped;
+        final Point2D            middle; // of the arrow's box, where its bounds' centre is not (a turned arrow)
+
+        GeneHit(final java.awt.Shape shape, final Point2D middle, final GeneRegions.Gene gene, final String family,
+                final PhylogenyNode tip, final boolean flipped) {
+            this.shape = shape;
+            this.middle = middle;
+            this.gene = gene;
+            this.family = family;
+            this.tip = tip;
+            this.flipped = flipped;
+        }
+    }
     private final static double DOMAIN_WIDTH_MIN = 20;   // the track width stops shrinking / growing at these
     private final static double DOMAIN_WIDTH_MAX = 2000;
     private final static double DOMAIN_WIDTH_GROW = 1.2;   // one d+ press
@@ -1227,6 +1265,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * editor must do it BEFORE it refreshes the branch-length controls that read them.) {@link EditFollowersTest}.
      */
     private void afterDataEdit() {
+        invalidateGeneFacts(); // a node's sequences may have changed
         rebuildAnnotationColumns();
         rebuildCladeBands();
         for (int i = 0; i < _node_frame_index; ++i) {
@@ -1245,6 +1284,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setNodeInPreorderToNull(); // also clears any stale branch-hover preview
         _phylogeny = t;
         invalidateAlignmentLength(); // new data: the memo must not outlive the tree it was measured from
+        invalidateGeneFacts();
     }
 
     public final void setWaitCursor() {
@@ -5447,6 +5487,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 .getHeight()))))) {
             return;
         }
+        if (node.isExternal()) {
+            _gene_labelled_tips.add(Long.valueOf(node.getId())); // its name is drawn: its gene row goes with it
+        }
         if (vertical) {
             if (node.isExternal()) {
                 // tip label tilts 45deg / 90deg at the tip. Aligned phylogram: draw the tip->label leader as GEOMETRY
@@ -8721,6 +8764,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _hover_card_node = null;
             _hover_card_cell = null;
             _hover_card_domain = null;
+            _hover_card_gene = null;
             stopHoverCardFade();
             repaint();
         }
@@ -9246,6 +9290,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         int longest = 30;
         int longest_txt = 0;
         int longest_text_only = 0; // text label (name + taxonomy) width, WITHOUT the domain track width
+        int longest_before_genes = 0; // label + image slot + domain track: where the gene track's column starts
+        final boolean genes = genesDrawnInCurrentLayout();
+        final int gene_reserve = genes ? (int) Math.ceil(isRadialLayout() ? geneRadialExtent() : geneReserve()) : 0;
         _longest_rendered_domain = 0;
         PhylogenyNode longest_txt_node = _phylogeny.getFirstExternalNode();
         for (final PhylogenyNode node : _phylogeny.getExternalNodes()) {
@@ -9299,6 +9346,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     _longest_rendered_domain = rendered;
                 }
             }
+            if (sum > longest_before_genes) {
+                longest_before_genes = sum;
+            }
             if (sum >= max_possible_length) {
                 _longest_ext_node_info = max_possible_length;
                 // return; //FIXME why?
@@ -9316,6 +9366,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                    maxTipLabelTextWidth());
             longest_text_only = Math.max(longest_text_only, w);
             longest = Math.max(longest, w);
+            longest_before_genes = Math.max(longest_before_genes, w);
+        }
+        _gene_column_offset = longest_before_genes;
+        if (genes) {
+            // the track's whole width whatever a region's length, as the domain track's -- and past the WIDEST label,
+            // which may belong to a tip with no region of its own
+            longest = Math.max(longest, longest_before_genes + gene_reserve);
         }
         _ext_node_with_longest_txt_info = longest_txt_node;
         _length_of_longest_text_only = longest_text_only;
@@ -9467,10 +9524,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // label mode is LEGEND. E-value-cutoff aware -- it lists exactly the domains that pass the current threshold.
     private Point               _domain_legend_offset     = null;
     private Rectangle           _domain_legend_bounds     = null;
+    // A SIXTH: the gene-family legend of the gene track (family -> its arrows' colour), in the track's LEGEND label
+    // mode. The domain legend's manners: home bottom right, a drag keeps its place, a double click sends it home.
+    private Point               _gene_legend_offset       = null;
+    private Rectangle           _gene_legend_bounds       = null;
     // Which legend the active drag moves (they share _legend_grab_dx/dy). Generalized from a single "size?" boolean
     // once a third (pie) draggable legend was added.
     enum DRAGGED_LEGEND {
-        PROPERTY, RANK, SIZE, ANCESTRAL_PIE, INTERNAL_TAXA, DOMAIN
+        PROPERTY, RANK, SIZE, ANCESTRAL_PIE, INTERNAL_TAXA, DOMAIN, GENE
     }
     private DRAGGED_LEGEND      _dragged_legend = DRAGGED_LEGEND.PROPERTY;
     // User-assigned per-value colors: ref -> (group key -> color); applied by the color scheme,
@@ -9680,14 +9741,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 && _domain_legend_bounds.contains(e.getX(), e.getY());
     }
 
-    /** Over any legend (color/rank/column, size, ancestral pie, internal-taxonomy key, or domain legend). */
+    /** Over the gene-family legend: the recorded bounds mean the last paint drew it. */
+    final boolean isOnGeneLegend(final MouseEvent e) {
+        return (_gene_label_mode == GeneTrack.LabelMode.LEGEND) && (_gene_legend_bounds != null)
+                && genesDrawnInCurrentLayout() && _gene_legend_bounds.contains(e.getX(), e.getY());
+    }
+
+    /** Over any legend (color/rank/column, size, ancestral pie, internal-taxonomy key, domain or gene legend). */
     final boolean isOnAnyLegend(final MouseEvent e) {
         return isOnPropertyLegend(e) || isOnSizeLegend(e) || isOnAncestralPieLegend(e) || isOnInternalTaxaKey(e)
-                || isOnDomainLegend(e);
+                || isOnDomainLegend(e) || isOnGeneLegend(e);
     }
 
     private Rectangle draggedLegendBounds() {
         switch (_dragged_legend) {
+            case GENE:
+                return _gene_legend_bounds;
             case DOMAIN:
                 return _domain_legend_bounds;
             case INTERNAL_TAXA:
@@ -9706,7 +9775,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     final void startLegendDrag(final MouseEvent e) {
         // the legends are drawn color/rank -> size -> pie -> internal-taxa (last on top), so an overlap grab must
         // hit-test in reverse draw order and give the top-most legend priority
-        if (isOnDomainLegend(e)) {
+        if (isOnGeneLegend(e)) {
+            _dragged_legend = DRAGGED_LEGEND.GENE; // drawn last
+        } else if (isOnDomainLegend(e)) {
             _dragged_legend = DRAGGED_LEGEND.DOMAIN;
         } else if (isOnInternalTaxaKey(e)) {
             _dragged_legend = DRAGGED_LEGEND.INTERNAL_TAXA;
@@ -9738,6 +9809,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         ox = Math.max(0, Math.min(ox, Math.max(0, vp.width - b.width)));
         oy = Math.max(0, Math.min(oy, Math.max(0, vp.height - b.height)));
         switch (_dragged_legend) {
+            case GENE:
+                _gene_legend_offset = new Point(ox, oy);
+                break;
             case DOMAIN:
                 _domain_legend_offset = new Point(ox, oy);
                 break;
@@ -9787,6 +9861,28 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _internal_taxa_key_offset = null;
             repaint();
         }
+    }
+
+    /** A click on the gene-family legend: a double click returns it to its default corner. */
+    final void handleGeneLegendClick(final MouseEvent e) {
+        if (e.getClickCount() == 2) {
+            _gene_legend_offset = null;
+            repaint();
+        }
+    }
+
+    /** Test hook: where the gene-family legend was last drawn on screen (null: not drawn). */
+    final Rectangle geneLegendBoundsForTest() {
+        return _gene_legend_bounds;
+    }
+
+    /** Test hook: the gene-family legend's rows as the view now lists them. */
+    final List<String> geneLegendRowsForTest() {
+        final List<String> out = new ArrayList<>();
+        for (final Object[] row : geneLegendRows()) {
+            out.add((String) row[0]);
+        }
+        return out;
     }
 
     /** A click on the domain legend: double-click returns it to its default corner (no recolorable rows). */
@@ -10334,6 +10430,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 width = Math.max(width, domains.width);
             }
         }
+        if ((_gene_legend_offset == null) && (_gene_label_mode == GeneTrack.LabelMode.LEGEND)) {
+            final Dimension genes = measureLegend(g -> drawGeneLegend(g, anywhere, chrome));
+            if (genes != null) {
+                width = Math.max(width, genes.width);
+            }
+        }
         if ((_internal_taxa_key_offset == null) && getOptions().isShowInternalTaxonomyKey()) {
             final Dimension key = measureLegend(g -> drawInternalTaxonomyKey(g, anywhere, chrome));
             if (key != null) {
@@ -10446,6 +10548,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final Rectangle saved_pie = _ancestral_pie_legend_bounds;
         final Rectangle saved_taxa = _internal_taxa_key_bounds;
         final Rectangle saved_domain = _domain_legend_bounds;
+        final Rectangle saved_gene = _gene_legend_bounds;
         // ...its in-legend CONTROLS ([colors]/[gradient], [by count]/[A-Z], "+N more"/"show fewer")...
         // (the slots' controls -- see saved_shared / saved_rank above)
         // ...and the value-row layout a click is mapped through to reach a colour square. All three groups are
@@ -10473,6 +10576,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _ancestral_pie_legend_bounds = saved_pie;
             _internal_taxa_key_bounds = saved_taxa;
             _domain_legend_bounds = saved_domain;
+            _gene_legend_bounds = saved_gene;
             _default_legend_claims = saved_claims;
         }
     }
@@ -10690,6 +10794,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setSizeByPropertyRef( null ); // turns sizing off and rebuilds the scale (-> null), clears the size legend pos
         setAncestralPieTrait( null ); // turns ancestral-state pies off, clears the pie legend pos
         _ancestral_pie_size = AptxConstants.ANCESTRAL_PIE_SIZE_AUTOMATIC; // ...and their size back to automatic
+        // the gene track as a tree opens with it: automatic anchor and family names, names on the genes, the width
+        // taken afresh from the window, the legend back in its corner
+        _gene_anchor = GeneTrack.ANCHOR_AUTO;
+        _gene_family_ns = null;
+        _gene_palette = null;
+        _gene_label_mode = GeneTrack.LabelMode.GENES;
+        _gene_track_width = -1;
+        _gene_track_radial_width = -1;
+        _gene_legend_offset = null;
         _shared_slot.offset = null; // also return the color and rank legends to their default corners
         _rank_slot.offset = null;
         repaint();
@@ -12032,6 +12145,85 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             g.fillRect(x + pad, (baseline - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
             g.setColor(fg);
             g.drawString(domainLegendRow(en.getKey(), counts, fm, max_text), x + pad + swatch + gap, baseline);
+        }
+        g.setStroke(saved_stroke);
+    }
+
+    /**
+     * The gene-family legend's rows for the view: the SHARED families drawn (shared on the whole TREE, so a family
+     * shown once in a subtree keeps its row and colour), in first-appearance order, each with its commonest product
+     * (else symbol, else the family) and the number of genomes carrying it; then, when there are any, a grey row for
+     * the genes of families unique to one genome and a lighter one for the genes without a family.
+     *
+     * @return per row { text, colour }
+     */
+    private List<Object[]> geneLegendRows() {
+        final List<Object[]> rows = new ArrayList<>();
+        if ((_phylogeny == null) || _phylogeny.isEmpty()) {
+            return rows;
+        }
+        final List<GeneRegions.Region> regions = new ArrayList<>();
+        for (final PhylogenyNode n : geneRowTips()) {
+            regions.add(geneRegion(n));
+        }
+        final GeneRegions.FamilySummary summary = GeneRegions.geneFamilySummary(regions, geneFamilyNamespace(),
+                genePalette().keySet());
+        for (final GeneRegions.FamilyRow r : summary.legend) {
+            final String what = !r.product.isEmpty() ? r.product : (!r.symbol.isEmpty() ? r.symbol : r.family);
+            rows.add(new Object[] { what + " (" + r.tips + ")", geneColor(r.family) });
+        }
+        if (summary.singletons > 0) {
+            rows.add(new Object[] { "unique to one genome (" + summary.singletons + ")", GeneTrack.SINGLETON_COLOR });
+        }
+        if (summary.unfamilied > 0) {
+            rows.add(new Object[] { "no family (" + summary.unfamilied + ")", GeneTrack.NO_FAMILY_COLOR });
+        }
+        return rows;
+    }
+
+    /** The gene-family legend, in the gene track's LEGEND label mode only: its own card, home bottom right. */
+    private void drawGeneLegend(final Graphics2D g, final Rectangle bounds, final boolean draggable) {
+        if ((_gene_label_mode != GeneTrack.LabelMode.LEGEND) || (_phylogeny == null) || !genesDrawnInCurrentLayout()) {
+            _gene_legend_bounds = null;
+            return;
+        }
+        final List<Object[]> rows = geneLegendRows();
+        if (rows.isEmpty()) {
+            _gene_legend_bounds = null;
+            return;
+        }
+        final int pad = 7;
+        final int swatch = 10;
+        final int gap = 5;
+        final int max_text = 240;
+        g.setFont(legendFont());
+        final FontMetrics fm = g.getFontMetrics();
+        final int row_h = fm.getHeight() + 2;
+        final String ns = geneFamilyNamespace();
+        final String title = "Gene families" + ((ns != null) ? (" (" + ns + ")") : "");
+        int text_w = fm.stringWidth(title);
+        for (final Object[] row : rows) {
+            row[0] = clipToWidth((String) row[0], fm, max_text);
+            text_w = Math.max(text_w, swatch + gap + fm.stringWidth((String) row[0]));
+        }
+        final int box_w = text_w + (2 * pad) + 4;
+        final int box_h = ((1 + rows.size()) * row_h) + (2 * pad);
+        final Point tl = (_gene_legend_offset != null)
+                ? legendTopLeftFor(bounds, getVisibleRect(), _gene_legend_offset, box_w, box_h)
+                : claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
+                        Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h);
+        if (draggable) {
+            _gene_legend_bounds = new Rectangle(tl.x, tl.y, box_w, box_h);
+        }
+        final Stroke saved_stroke = g.getStroke();
+        int baseline = drawLegendBox(g, tl.x, tl.y, box_w, box_h, pad, title, fm, false, false);
+        final Color fg = getTreeColorSet().getSequenceColor();
+        for (final Object[] row : rows) {
+            baseline += row_h;
+            g.setColor((Color) row[1]);
+            g.fillRect(tl.x + pad, (baseline - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
+            g.setColor(fg);
+            g.drawString((String) row[0], tl.x + pad + swatch + gap, baseline);
         }
         g.setStroke(saved_stroke);
     }
@@ -15452,6 +15644,563 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
 
+
+    // =================================== the gene track (genome regions) ===================================
+    // A tip that is a genome can carry a region of it: its genes as located <sequence>s with their families, plus the
+    // contig's record (GeneRegions). Drawn as the domain track is -- a backbone per tip in one aligned column past the
+    // labels (and the domain track) in the rectangular layouts, riding the tip's spoke in the radial ones -- but each
+    // gene is an ARROW pointing by strand, coloured by family, and the rows are ANCHORED: the anchor family's gene sits
+    // at the same place in every row, pointing right, so gene order compares across genomes. One scale for the whole
+    // tree. Ported from Archaeopteryx.js (archaeopteryx.js, "Genome regions (the gene track)").
+
+    private void invalidateGeneFacts() {
+        _gene_region_cache.clear();
+        _gene_facts_for = null;
+        _gene_tree_regions = null;
+        _gene_palette = null;
+    }
+
+    /** The region a tip carries, or null; computed once per node. */
+    private GeneRegions.Region geneRegion(final PhylogenyNode node) {
+        Object r = _gene_region_cache.get(node);
+        if (r == null) {
+            final GeneRegions.Region region = GeneRegions.geneRegionOf(node);
+            r = (region == null) ? NO_GENE_REGION : region;
+            _gene_region_cache.put(node, r);
+        }
+        return (r == NO_GENE_REGION) ? null : (GeneRegions.Region) r;
+    }
+
+    /** Every region of the WHOLE tree, in its order. The anchor, the family namespace and the palette are decided on
+     *  the tree, never on the view, so that entering a subtree moves and recolours nothing. */
+    private List<GeneRegions.Region> geneTreeRegions() {
+        final Phylogeny whole = wholeTree();
+        if ((_gene_tree_regions == null) || (_gene_facts_for != whole)) {
+            final List<GeneRegions.Region> out = new ArrayList<>();
+            if ((whole != null) && !whole.isEmpty()) {
+                for (final PhylogenyNodeIterator it = whole.iteratorPreorder(); it.hasNext();) {
+                    final PhylogenyNode n = it.next();
+                    if (n.isExternal()) {
+                        final GeneRegions.Region r = geneRegion(n);
+                        if (r != null) {
+                            out.add(r);
+                        }
+                    }
+                }
+            }
+            _gene_tree_regions = out;
+            _gene_facts_for = whole;
+            _gene_palette = null;
+        }
+        return _gene_tree_regions;
+    }
+
+    /** Whether this is a tree of genomes: some tip carries a region of two genes or more. */
+    final boolean treeHasGenomeRegions() {
+        for (final GeneRegions.Region r : geneTreeRegions()) {
+            if (r.genes.size() >= 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The namespace the colours and the anchor follow: the one set, else the one most of the genes carry. */
+    final String geneFamilyNamespace() {
+        if (!ForesterUtil.isEmpty(_gene_family_ns)) {
+            return _gene_family_ns;
+        }
+        final List<GeneRegions.NamespaceCount> all = GeneRegions.geneFamilyNamespaces(geneTreeRegions());
+        return all.isEmpty() ? null : all.get(0).ns;
+    }
+
+    /** The anchor family: none for "none", the tree's best for "auto" (single-copy in the most genomes, at least
+     *  half of them), else the family set. */
+    final String geneAnchorFamily() {
+        if (GeneTrack.ANCHOR_NONE.equals(_gene_anchor)) {
+            return null;
+        }
+        if (ForesterUtil.isEmpty(_gene_anchor) || GeneTrack.ANCHOR_AUTO.equals(_gene_anchor)) {
+            return GeneRegions.geneDefaultAnchor(geneTreeRegions(), geneFamilyNamespace());
+        }
+        return _gene_anchor;
+    }
+
+    /** The anchor as set: "auto", "none" or a family ref. */
+    final String getGeneAnchor() {
+        return _gene_anchor;
+    }
+
+    final void setGeneAnchor(final String anchor) {
+        _gene_anchor = ForesterUtil.isEmpty(anchor) ? GeneTrack.ANCHOR_AUTO : anchor;
+        repaint();
+    }
+
+    /** The family namespace as set, or null: automatic. */
+    final String getGeneFamilyNamespaceSetting() {
+        return _gene_family_ns;
+    }
+
+    /** Sets the family namespace (null or "auto": the one most genes carry). The anchor goes back to automatic --
+     *  the old one was a family of the old namespace -- and the colours are dealt again. */
+    final void setGeneFamilyNamespace(final String ns) {
+        final String next = (ForesterUtil.isEmpty(ns) || GeneTrack.ANCHOR_AUTO.equals(ns)) ? null : ns;
+        if ((next == null) ? (_gene_family_ns == null) : next.equals(_gene_family_ns)) {
+            return;
+        }
+        _gene_family_ns = next;
+        _gene_anchor = GeneTrack.ANCHOR_AUTO;
+        _gene_palette = null;
+        repaint();
+    }
+
+    final GeneTrack.LabelMode getGeneLabelMode() {
+        return _gene_label_mode;
+    }
+
+    final void setGeneLabelMode(final GeneTrack.LabelMode mode) {
+        _gene_label_mode = (mode == null) ? GeneTrack.LabelMode.GENES : mode;
+        repaint();
+    }
+
+    /** The anchors a control offers: Auto (naming its pick), every family that can anchor two genomes or more --
+     *  most first -- the family set even when it is none of those, and None. */
+    final List<SettingsDialog.GeneChoice> geneAnchorChoices() {
+        final List<SettingsDialog.GeneChoice> out = new ArrayList<>();
+        final List<GeneRegions.Region> regions = geneTreeRegions();
+        final String ns = geneFamilyNamespace();
+        final String auto = GeneRegions.geneDefaultAnchor(regions, ns);
+        final List<GeneRegions.AnchorCandidate> candidates = GeneRegions.geneAnchorCandidates(regions, ns);
+        String auto_name = "none";
+        boolean set_listed = false;
+        for (final GeneRegions.AnchorCandidate c : candidates) {
+            if (c.family.equals(auto)) {
+                auto_name = geneFamilyShortName(c);
+            }
+        }
+        out.add(new SettingsDialog.GeneChoice(GeneTrack.ANCHOR_AUTO, "Auto (" + auto_name + ")"));
+        for (final GeneRegions.AnchorCandidate c : candidates) {
+            if ((c.single >= 2) || c.family.equals(_gene_anchor)) {
+                out.add(new SettingsDialog.GeneChoice(c.family,
+                        geneFamilyShortName(c) + " (" + c.single + "/" + regions.size() + ")"));
+                set_listed |= c.family.equals(_gene_anchor);
+            }
+        }
+        if (!set_listed && !GeneTrack.ANCHOR_AUTO.equals(_gene_anchor) && !GeneTrack.ANCHOR_NONE.equals(_gene_anchor)) {
+            out.add(new SettingsDialog.GeneChoice(_gene_anchor, _gene_anchor + " (not in this tree)"));
+        }
+        out.add(new SettingsDialog.GeneChoice(GeneTrack.ANCHOR_NONE, "None (left-aligned)"));
+        return out;
+    }
+
+    private static String geneFamilyShortName(final GeneRegions.AnchorCandidate c) {
+        return !c.symbol.isEmpty() ? c.symbol : (!c.product.isEmpty() ? c.product : c.family);
+    }
+
+    /** The family namespaces a control offers, most-used first, each with its gene count; the one set is listed even
+     *  when the tree has not got it. */
+    final List<SettingsDialog.GeneChoice> geneFamilyChoices() {
+        final List<SettingsDialog.GeneChoice> out = new ArrayList<>();
+        final String ns = geneFamilyNamespace();
+        boolean listed = false;
+        for (final GeneRegions.NamespaceCount x : GeneRegions.geneFamilyNamespaces(geneTreeRegions())) {
+            out.add(new SettingsDialog.GeneChoice(x.ns, x.ns + " (" + String.format(java.util.Locale.US, "%,d", x.genes)
+                    + " genes)"));
+            listed |= x.ns.equals(ns);
+        }
+        if ((ns != null) && !listed) {
+            out.add(new SettingsDialog.GeneChoice(ns, ns + " (not in this tree)"));
+        }
+        return out;
+    }
+
+    /** Colours: the families SHARED over the whole tree (in two genomes or more), sorted by code unit, take the
+     *  qualitative palette in order. A family met in one genome only is grey, so conserved order stands out; a gene
+     *  with no family is lighter grey. */
+    private Map<String, Integer> genePalette() {
+        geneTreeRegions(); // may drop a palette dealt for another tree
+        if (_gene_palette == null) {
+            final Map<String, Integer> palette = new HashMap<>();
+            int i = 0;
+            for (final String name : GeneRegions.geneFamilySummary(geneTreeRegions(), geneFamilyNamespace(), null).names) {
+                palette.put(name, Integer.valueOf(i++));
+            }
+            _gene_palette = palette;
+        }
+        return _gene_palette;
+    }
+
+    private Color geneColor(final String family) {
+        if (family == null) {
+            return GeneTrack.NO_FAMILY_COLOR;
+        }
+        final Integer i = genePalette().get(family);
+        return (i == null) ? GeneTrack.SINGLETON_COLOR : AptxUtil.paletteColor(i.intValue());
+    }
+
+    /** Whether gene rows are drawn in the current layout: the switch is on, tip data is shown, the tree is one of
+     *  genomes -- and, in a radial layout, the labels ride the spokes (the arrows do, so only radial labels go with
+     *  them: the domain track's rule). */
+    final boolean genesDrawnInCurrentLayout() {
+        return (getControlPanel() != null) && shows(DisplayOption.SHOW_GENES) && isShowExternalDataForThisTab()
+                && (!isRadialLayout() || (getOptions().getNodeLabelDirection() == NODE_LABEL_DIRECTION.RADIAL))
+                && treeHasGenomeRegions();
+    }
+
+    /** The track width the CURRENT layout draws with: the domain track's rules (a quarter of the viewport at first
+     *  use in the rectangular layouts; a width of the radial layouts' own, at first the smaller of that and a fifth
+     *  of the radius), kept apart from the domain track's so each is sized for what it draws. */
+    final double geneTrackWidth() {
+        if (_gene_track_width <= 0) {
+            int vw = 0;
+            if ((getMainPanel() != null) && (getMainPanel().getSizeOfViewport() != null)) {
+                vw = getMainPanel().getSizeOfViewport().width;
+            }
+            if (vw <= 0) {
+                vw = getVisibleRect().width;
+            }
+            if (vw <= 0) { // no window yet (a headless render before its first layout): not remembered
+                return isRadialLayout() ? Math.max(DOMAIN_WIDTH_MIN, Math.min(AptxConstants.DOMAIN_STRUCTURE_DEFAULT_WIDTH,
+                        (radialDiameter() / 2.0) * RADIAL_DOMAIN_MAX_FRACTION)) : AptxConstants.DOMAIN_STRUCTURE_DEFAULT_WIDTH;
+            }
+            _gene_track_width = Math.max(DOMAIN_WIDTH_MIN, Math.round(vw * GeneTrack.WIDTH_VIEWPORT_FRACTION));
+        }
+        if (!isRadialLayout()) {
+            return _gene_track_width;
+        }
+        if (_gene_track_radial_width <= 0) {
+            _gene_track_radial_width = Math.max(DOMAIN_WIDTH_MIN,
+                    Math.min(_gene_track_width, (radialDiameter() / 2.0) * RADIAL_DOMAIN_MAX_FRACTION));
+        }
+        return _gene_track_radial_width;
+    }
+
+    /** Sets the width the current layout draws with (clamped to the domain track's limits). */
+    final void setGeneTrackWidth(final double w) {
+        final double next = Math.max(DOMAIN_WIDTH_MIN, Math.min(DOMAIN_WIDTH_MAX, w));
+        if (isRadialLayout()) {
+            _gene_track_radial_width = next;
+        } else {
+            _gene_track_width = next;
+        }
+    }
+
+    /** One step wider (x 1.2) or narrower (x 0.8), within the domain track's limits; false when at the limit. */
+    final boolean stepGeneTrackWidth(final boolean grow) {
+        final double w = geneTrackWidth();
+        if (grow ? (w >= DOMAIN_WIDTH_MAX) : (w <= DOMAIN_WIDTH_MIN)) {
+            return false;
+        }
+        setGeneTrackWidth(w * (grow ? DOMAIN_WIDTH_GROW : DOMAIN_WIDTH_SHRINK));
+        return true;
+    }
+
+    /** The column the track takes past the labels in the rectangular layout, root at the left. */
+    private double geneReserve() {
+        return GeneTrack.START_GAP + geneTrackWidth() + GeneTrack.END_GAP;
+    }
+
+    /** What the track adds outside the labels (and the domain ring) in the radial layouts. */
+    private double geneRadialExtent() {
+        return GENE_LEAD_IN + geneTrackWidth() + GeneTrack.END_GAP;
+    }
+
+    // From the end of the labels' reservation to the track where the track follows a label along its own line (the
+    // radial layouts, root at the top or bottom): the gap, plus the lead-in the domain renderer keeps for the same
+    // reason -- a label starts a node mark and a gap past its tip, which the reservation of its TEXT does not count.
+    private static final double GENE_LEAD_IN = GeneTrack.RADIAL_GAP + RenderableDomainArchitecture.TRACK_LEFT_PAD;
+
+    /** The depth the track takes past the tilted labels (and the domain band), root at the top or bottom. */
+    private int verticalGeneReserve() {
+        if (!isVerticalOrientation() || !genesDrawnInCurrentLayout()) {
+            return 0;
+        }
+        return (int) Math.ceil(GENE_LEAD_IN + geneTrackWidth() + GeneTrack.END_GAP);
+    }
+
+    /** What the domain ring adds outside the labels where one is drawn, else 0. */
+    private double circularDomainRingReach() {
+        return (domainBoxesDrawnInCurrentLayout() && (_longest_rendered_domain > 0)) ? circularDomainReach() : 0;
+    }
+
+    /** The tips shown, in display order: a tip under a collapsed clade has no row. */
+    private List<PhylogenyNode> geneRowTips() {
+        final List<PhylogenyNode> tips = new ArrayList<>();
+        for (final PhylogenyNodeIterator it = _phylogeny.iteratorPreorder(); it.hasNext();) {
+            final PhylogenyNode n = it.next();
+            if (n.isExternal() && !n.isCollapse() && !isHiddenUnderCollapse(n)) {
+                tips.add(n);
+            }
+        }
+        return tips;
+    }
+
+    /** Where the track's column starts along the depth in the rectangular layouts (logical x). */
+    private double geneColumnStart() {
+        if (isVerticalOrientation()) {
+            return verticalDomainColumnStart()
+                    + ((shows(DisplayOption.SHOW_DOMAIN_ARCHITECTURES) && (_longest_rendered_domain > 0))
+                            ? (Math.ceil(_longest_rendered_domain) + 20) : 0)
+                    + GENE_LEAD_IN;
+        }
+        final double tip_column = getControlPanel().isDrawPhylogram()
+                ? (((displayedMaxDistanceToRoot() - rootBranchInMaxDistance()) * getXcorrectionFactor())
+                        + _phylogeny.getRoot().getXcoord())
+                : getPhylogeny().getFirstExternalNode().getXcoord();
+        return tip_column + _gene_column_offset + GeneTrack.START_GAP;
+    }
+
+    /**
+     * The gene track, every layout. The rows are laid over ALL the tips shown (so the scale and the anchor's place
+     * hold while the view scrolls or labels thin out); a row is DRAWN where its tip's name is -- a region goes with
+     * its name, and is left out when the crowding rule took the name (the domain track's rule).
+     *
+     * @param cx the ring's centre (circular only)
+     */
+    private void paintGeneTrack(final Graphics2D g, final boolean to_pdf, final boolean to_graphics_file, final double cx,
+                                final double cy, final int radius) {
+        final boolean screen = !to_pdf && !to_graphics_file;
+        if (screen) {
+            _gene_hits.clear();
+        }
+        _genes_drawn = 0;
+        if ((_phylogeny == null) || _phylogeny.isEmpty() || !genesDrawnInCurrentLayout()) {
+            return;
+        }
+        final List<PhylogenyNode> tips = geneRowTips();
+        if (tips.isEmpty()) {
+            return;
+        }
+        final List<GeneRegions.Region> regions = new ArrayList<>(tips.size());
+        for (final PhylogenyNode n : tips) {
+            regions.add(geneRegion(n));
+        }
+        final String ns = geneFamilyNamespace();
+        final GeneRegions.TrackRows laid = GeneRegions.geneTrackRows(regions, geneAnchorFamily(), ns);
+        final double width = geneTrackWidth();
+        final double f = (laid.has_extent && (laid.max > laid.min))
+                ? ((width / (laid.max - laid.min)) * GeneTrack.SCALE_HEADROOM) : 0;
+        if (!(f > 0) || Double.isInfinite(f)) {
+            return;
+        }
+        final PHYLOGENY_GRAPHICS_TYPE type = getPhylogenyGraphicsType();
+        final boolean circular = type == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR;
+        final boolean unrooted = type == PHYLOGENY_GRAPHICS_TYPE.UNROOTED;
+        final boolean vertical = !circular && !unrooted && isVerticalOrientation();
+        final boolean root_left = !circular && !unrooted && !vertical;
+        // the frame each row is drawn in: its start along the row, the height of its arrows, and (radial) the turn
+        // that puts it on its spoke
+        final double start;
+        final double h;
+        if (circular) {
+            if (radius <= 0) {
+                return;
+            }
+            start = radius + _length_of_longest_text_only + circularDomainRingReach() + GENE_LEAD_IN;
+            h = TreePanelUtil.domainBoxHeight((float) (start * (TWO_PI / Math.max(1.0, circularRowUnits()))),
+                    DOMAIN_STRUCTURE_HEIGHT_MIN, DOMAIN_STRUCTURE_HEIGHT_MAX);
+        } else if (unrooted) {
+            start = _length_of_longest_text_only + circularDomainRingReach() + GENE_LEAD_IN;
+            h = TreePanelUtil.domainBoxHeight((float) ((Math.PI * radialDiameter()) / Math.max(1, tips.size())),
+                    DOMAIN_STRUCTURE_HEIGHT_MIN, DOMAIN_STRUCTURE_HEIGHT_MAX);
+        } else {
+            start = geneColumnStart();
+            h = TreePanelUtil.domainBoxHeight(getYdistance(), DOMAIN_STRUCTURE_HEIGHT_MIN, DOMAIN_STRUCTURE_HEIGHT_MAX);
+        }
+        final boolean names_on = root_left && (_gene_label_mode == GeneTrack.LabelMode.GENES);
+        final Font tip_font = getTreeFontSet().getLargeFont();
+        final java.awt.Stroke saved_stroke = g.getStroke();
+        final Color saved_color = g.getColor();
+        final Font saved_font = g.getFont();
+        final java.awt.Stroke outline = new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+        double lowest = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < tips.size(); ++i) {
+            final GeneRegions.Row row = laid.rows.get(i);
+            if (row == null) {
+                continue;
+            }
+            final PhylogenyNode tip = tips.get(i);
+            final Long id = Long.valueOf(tip.getId());
+            final AffineTransform turn; // the row's frame -> the frame g draws in (null: the same)
+            final double x0; // the track's start in the row's frame
+            final double y1; // the top of its arrows
+            if (circular) {
+                final Double a = _urt_nodeid_angle_map.get(tip.getId());
+                if ((a == null) || _tips_hidden_by_rule.contains(id)) {
+                    continue;
+                }
+                turn = AffineTransform.getRotateInstance(a.doubleValue(), cx, cy);
+                x0 = cx + start;
+                y1 = cy - (h / 2);
+            } else if (unrooted) {
+                final Double a = _unrooted_tip_angle_map.get(tip.getId());
+                if ((a == null) || _tips_hidden_by_rule.contains(id)) {
+                    continue;
+                }
+                turn = AffineTransform.getRotateInstance(a.doubleValue(), tip.getXcoord(), tip.getYcoord());
+                x0 = tip.getXcoord() + start;
+                y1 = tip.getYcoord() - (h / 2);
+            } else {
+                if (!_gene_labelled_tips.contains(id)) {
+                    continue; // its name was not drawn (auto-hidden, or out of view)
+                }
+                turn = null;
+                x0 = start;
+                y1 = tip.getYcoord() - (h / 2);
+            }
+            // to panel coordinates, for the hover and the click: in a vertical orientation g carries R
+            final AffineTransform to_panel = vertical ? _orientation_R : null;
+            final double bx = GeneRegions.px(row.backbone_x0, x0, f, laid.min);
+            final double bw = (row.backbone_x1 - row.backbone_x0) * f;
+            g.setColor(GeneTrack.BACKBONE_COLOR);
+            fillTurned(g, new Rectangle2D.Double(bx, (y1 + (h / 2)) - 0.5, bw, 1), turn);
+            if (row.cap_left) {
+                fillTurned(g, new Rectangle2D.Double(bx - (GeneTrack.CAP_W / 2), y1, GeneTrack.CAP_W, h), turn);
+            }
+            if (row.cap_right) {
+                fillTurned(g, new Rectangle2D.Double((bx + bw) - (GeneTrack.CAP_W / 2), y1, GeneTrack.CAP_W, h), turn);
+            }
+            lowest = Math.max(lowest, y1 + h);
+            // two lanes share the height where genes overlap
+            final double lane_h = (row.lanes > 1) ? Math.max(GeneTrack.LANE_MIN_H, h / 2) : h;
+            final float fs = (float) Math.min(tip_font.getSize2D(), lane_h - 2);
+            final Font name_font = (names_on && (fs > 4)) ? tip_font.deriveFont(Font.PLAIN, fs) : null;
+            final FontMetrics name_fm = (name_font != null) ? getFontMetrics(name_font) : null;
+            for (final GeneRegions.PlacedGene b : row.genes) {
+                final String family = GeneRegions.geneFamilyOf(b.gene, ns);
+                final Color base = geneColor(family);
+                final double gx = GeneRegions.px(b.x0, x0, f, laid.min);
+                final double gw = (b.x1 - b.x0) * f;
+                final double gy = ((row.lanes > 1) && (b.lane == 1)) ? ((y1 + h) - lane_h) : y1;
+                final Path2D.Double arrow = GeneTrack.arrow(gx, gy, gw, lane_h, b.dir);
+                if (arrow == null) {
+                    continue;
+                }
+                final java.awt.Shape drawn = (turn == null) ? arrow : turn.createTransformedShape(arrow);
+                g.setColor(base);
+                g.fill(drawn);
+                g.setColor(GeneTrack.outline(base));
+                g.setStroke(outline);
+                g.draw(drawn);
+                g.setStroke(saved_stroke);
+                ++_genes_drawn;
+                if (screen) {
+                    final Point2D middle = new Point2D.Double(gx + (gw / 2), gy + (lane_h / 2));
+                    if (turn != null) {
+                        turn.transform(middle, middle);
+                    }
+                    if (to_panel != null) {
+                        to_panel.transform(middle, middle);
+                    }
+                    _gene_hits.add(new GeneHit((to_panel == null) ? drawn : to_panel.createTransformedShape(drawn), middle,
+                            b.gene, family, tip, row.flip));
+                }
+                if (name_font != null) {
+                    final String label = GeneTrack.label(b.gene);
+                    final double head = Math.min(lane_h / 2, gw);
+                    if (!label.isEmpty() && (name_fm.stringWidth(label) <= (gw - head - 4))) {
+                        // centred on the body, which the head is not part of
+                        final double mid = gx + ((b.dir > 0) ? 0 : head) + ((gw - head) / 2);
+                        g.setFont(name_font);
+                        g.setColor(GeneTrack.labelInk(base));
+                        g.drawString(label, (float) (mid - (name_fm.stringWidth(label) / 2.0)),
+                                (float) (gy + (lane_h / 2) + ((name_fm.getAscent() - name_fm.getDescent()) / 2.0)));
+                    }
+                }
+            }
+        }
+        // the track's own bar under the rows, root at the left only: a round number of base pairs at this scale,
+        // with end ticks, the label after it
+        if (root_left && !Double.isInfinite(lowest)) {
+            final Object[] bar = GeneRegions.geneScaleBar(f, GeneTrack.KB_BAR_TARGET_PX);
+            if (bar != null) {
+                final double y = lowest + 12;
+                final double bx1 = start + ((Double) bar[1]).doubleValue();
+                g.setColor(scaleInkColor(to_pdf, to_graphics_file));
+                g.setStroke(new BasicStroke(1f));
+                g.draw(new java.awt.geom.Line2D.Double(start, y - 3, start, y + 3));
+                g.draw(new java.awt.geom.Line2D.Double(start, y, bx1, y));
+                g.draw(new java.awt.geom.Line2D.Double(bx1, y - 3, bx1, y + 3));
+                final Font bar_font = tip_font.deriveFont(Font.PLAIN, Math.max(9f, Math.min(tip_font.getSize2D(), 12f)));
+                final FontMetrics bar_fm = getFontMetrics(bar_font);
+                g.setFont(bar_font);
+                g.drawString((String) bar[2], (float) (bx1 + 5),
+                        (float) (y + ((bar_fm.getAscent() - bar_fm.getDescent()) / 2.0)));
+            }
+        }
+        g.setStroke(saved_stroke);
+        g.setColor(saved_color);
+        g.setFont(saved_font);
+    }
+
+    private static void fillTurned(final Graphics2D g, final java.awt.Shape s, final AffineTransform turn) {
+        g.fill((turn == null) ? s : turn.createTransformedShape(s));
+    }
+
+    /** The gene arrow under a point of the panel, or null (the last screen paint's arrows, topmost first). */
+    final GeneHit geneAt(final int x, final int y) {
+        for (int i = _gene_hits.size() - 1; i >= 0; --i) {
+            if (_gene_hits.get(i).shape.contains(x, y)) {
+                return _gene_hits.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** The rollover for a GENE: what it is, its family, where it lies, whose genome, and where a click goes. */
+    private void showGenePopup(final MouseEvent e, final GeneHit hit) {
+        if ((_hover_card != null) && (_hover_card_gene != null) && (_hover_card_gene.gene == hit.gene)) {
+            return; // the same gene: leave the card where it is
+        }
+        final java.util.List<NodeHoverText.Row> rows = new ArrayList<>();
+        for (final String line : GeneTrack.readout(hit.gene, hit.family, displayedNodeName(hit.tip), hit.flipped).split("\n")) {
+            final int c = line.indexOf(": ");
+            rows.add(NodeHoverText.Row.line(line.substring(0, c), line.substring(c + 2)));
+        }
+        final Font base = UIManager.getFont("Label.font");
+        _hover_card = new NodeHoverCard(rows, (base != null) ? base : getFont(), this::getFontMetrics,
+                NodeHoverCard.isDarkTheme());
+        _hover_card_node = null;
+        _hover_card_cell = null;
+        _hover_card_domain = null;
+        _hover_card_gene = hit;
+        _hover_card_x = e.getX();
+        _hover_card_y = e.getY();
+        _hover_card_shown_at = System.currentTimeMillis();
+        startHoverCardFade();
+        repaint();
+    }
+
+    /** Opens a gene's entry in the browser, returning whether there was one to open. Only ever a link. */
+    final boolean openGenePage(final GeneRegions.Gene gene) {
+        final String[] ref = GeneTrack.reference(gene);
+        if (ref == null) {
+            return false;
+        }
+        try {
+            AptxUtil.openWebsite(ref[0]);
+        }
+        catch (final Exception ex) {
+            AptxUtil.showErrorMessage(this, "Could not open " + ref[0] + "\n" + ex.getMessage());
+        }
+        return true;
+    }
+
+    /** Test hook: the arrows the last paint drew. */
+    final int genesDrawnForTest() {
+        return _genes_drawn;
+    }
+
+    /** Test hook: the arrows of the last SCREEN paint, in drawing order. */
+    final List<GeneHit> geneHitsForTest() {
+        return _gene_hits;
+    }
+
+    /** Test hook: the rectangular width as set, or -1 while never used. */
+    final double geneTrackWidthSettingForTest() {
+        return _gene_track_width;
+    }
+
     /** Protein-domain architectures for the CIRCULAR layout: each external tip's architecture rides its spoke, drawn
      *  as a bar extending radially OUTWARD from a common start radius just past the tip labels -- a clean
      *  CONCENTRIC ring in both aligned and unaligned phylograms. circularRadius already
@@ -16641,6 +17390,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** The circular tip-ring radius, see {@link #circularAvailableRadius}. */
     private int circularRadius(final double side) {
         final double avail = circularAvailableRadius(side);
+        if (genesDrawnInCurrentLayout()) {
+            // the gene ring rides past the labels and the domain ring: the three maxima add up, as below
+            final double reach = _length_of_longest_text_only + circularDomainRingReach() + geneRadialExtent();
+            return (int) Math.max(avail - reach, avail * treeWidthShare());
+        }
         if (domainBoxesDrawnInCurrentLayout()) {
             // Domains draw as a CONCENTRIC ring: every architecture starts at radius + _length_of_longest_text_only
             // (+ gap + the renderer's 20px lead-in) and extends by up to _longest_rendered_domain. The worst-case
@@ -19199,6 +19953,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if ((hit != null) && openPfamPage(hit.domain())) {
                     return;
                 }
+                // a gene arrow opens its entry (BV-BRC, NCBI) when its accession names a source we know
+                final GeneHit gene = geneAt(e.getX(), e.getY());
+                if (gene != null) {
+                    openGenePage(gene.gene);
+                    return; // the arrow's click, linked or not: never what lies behind it
+                }
             }
             if (node != null) {
                 if (!node.isRoot() && node.getParent().isCollapse()) {
@@ -19347,6 +20107,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     card_wanted = true;
                     applyHover(null, false); // no node under the pointer -> no focus glow left behind
                     setCursor(ARROW_CURSOR);
+                } else if ((domain == null) && shows(DisplayOption.NODE_DATA_POPUP)
+                        && (geneAt(e.getX(), e.getY()) != null)) {
+                    // a gene arrow: what it is, where it lies, whose genome; a hand where the click goes somewhere
+                    final GeneHit gene = geneAt(e.getX(), e.getY());
+                    showGenePopup(e, gene);
+                    card_wanted = true;
+                    applyHover(null, false);
+                    setCursor((GeneTrack.reference(gene.gene) != null) ? HAND_CURSOR : ARROW_CURSOR);
                 } else if (domain != null) {
                     // a domain box: name it, say how good the hit is and whose protein it is on. The hand
                     // cursor says it is clickable -- a domain with a Pfam accession opens its Pfam page.
@@ -20015,6 +20783,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 paintZebraStripes(g, to_pdf, to_graphics_file, graphics_file_x, graphics_file_width);
                 paintHpdBars(g, to_pdf, to_graphics_file); // node-age HPD bars -- node coords set by the loop above
                 paintFossilRangeBars(g, to_pdf, to_graphics_file); // FAD/LAD stratigraphic-range bars on fossil tips
+                paintGeneTrack(g, to_pdf, to_graphics_file, 0, 0, 0); // gene arrows past the labels and the domain track
                 paintAnnotationColumns(g, to_pdf || to_graphics_file); // tip-aligned columns, right of the labels
                 paintMatrixColumnDendrogram(g, to_pdf, to_graphics_file); // the clustering behind the column order
                 if (!to_pdf && !to_graphics_file) {
@@ -20034,6 +20803,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 paintZebraStripes(g, to_pdf, to_graphics_file, graphics_file_x, graphics_file_width); // faint row bands, behind
                 paintHpdBars(g, to_pdf, to_graphics_file); // node-age HPD bars: a plain rect at each node -> rides R
                 paintFossilRangeBars(g, to_pdf, to_graphics_file); // FAD/LAD tip range bars: axis-aligned rects -> ride R
+                paintGeneTrack(g, to_pdf, to_graphics_file, 0, 0, 0); // rides R: a band past the labels
                 paintAnnotationColumnsVertical(g, to_pdf || to_graphics_file);
                 paintMatrixColumnDendrogram(g, to_pdf, to_graphics_file); // logical; g carries R, so it rides along
                 if (!to_pdf && !to_graphics_file) {
@@ -20155,6 +20925,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     graphics_file_height);
             paintQueuedInternalLabels(g, to_pdf, to_graphics_file); // after every tip label
             paintQueuedRadialBranchData(g, to_pdf, to_graphics_file); // now that every line and label is known
+            paintGeneTrack(g, to_pdf, to_graphics_file, 0, 0, 0); // each tip's region riding its spoke
             // shaded boxes as wedge sectors, over the tree like the other layouts' wash, or the bars' and brackets'
             // marks at the wedges' mouths; the canvas keeps their names
             // (the drawing canvas, as the ring is centred: a full export's frame, else the panel -- a visible-region
@@ -20246,6 +21017,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             paintGeologicBoundaryAgesCircular(g, center_x, center_y, radius > 0 ? radius : 0, to_pdf, to_graphics_file);
             // protein-domain architectures riding each tip's spoke, just past the labels
             paintDomainsCircular(g, center_x, center_y, radius > 0 ? radius : 0, to_pdf, to_graphics_file);
+            paintGeneTrack(g, to_pdf, to_graphics_file, center_x, center_y, radius > 0 ? radius : 0); // past them
             paintRadialOverlays(g, to_pdf, to_graphics_file); // dots + pies + hover preview + halos (coords set above)
             paintTimeAxisHint(g, to_pdf, to_graphics_file); // a dated circular CLADOGRAM: say why the ring axis isn't showing
             // the Scale Axis: a ruler in the seam (after paintCircular, which records the seam), over the tree
@@ -20362,6 +21134,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final Rectangle legend_bounds = to_screen ? getVisibleRect()
                         : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
                 drawDomainLegend(g, legend_bounds, to_screen);
+                drawGeneLegend(g, legend_bounds, to_screen); // the gene families, in the track's LEGEND mode
             }
         } finally {
             _default_legend_claims = null; // no pass, no claims -- also when a draw throws
@@ -20642,7 +21415,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // tip label doesn't sit flush against the window edge (the 0.11.55 reserve only guaranteed no-clip = flush)
         final int edge_pad = Math.max(TIP_LABEL_DEPTH_EDGE_PAD, line_h / 3);
         return (int) Math.ceil((_length_of_longest_text_only * Math.abs(Math.sin(a))) + (line_h * Math.abs(Math.cos(a))))
-                + anchor_offset + upright_gap + verticalDomainReserve() + edge_pad;
+                + anchor_offset + upright_gap + verticalDomainReserve() + verticalGeneReserve() + edge_pad;
     }
 
     /** Extra depth (px) reserved past the tilted tip labels for the axis-aligned domain-architecture track that a
@@ -21345,6 +22118,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _internal_labels_drawn = 0;
         _internal_labels_hidden = 0;
         _radial_domains_drawn = 0;
+        _gene_labelled_tips.clear();
         _tips_hidden_by_rule.clear();
         _symbols_drawn = 0;
         _symbols_suppressed = 0;
