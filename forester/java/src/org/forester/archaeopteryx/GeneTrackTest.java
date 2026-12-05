@@ -120,20 +120,30 @@ public final class GeneTrackTest {
 
     private static boolean references() {
         boolean ok = true;
+        // a gene's click goes where its accession goes in Display Node Data: one rule (NodeDataLinks)
         final String[] bv = GeneTrack.reference( gene( "BV-BRC", "fig|1000.1.peg.1" ) );
-        ok &= ck( ( bv != null ) && bv[ 0 ].equals( "https://www.bv-brc.org/view/Feature/fig|1000.1.peg.1" ) && bv[ 1 ].equals( "BV-BRC" ),
-                  "a BV-BRC feature" );
+        ok &= ck( ( bv != null ) && bv[ 0 ].equals( "https://www.bv-brc.org/view/Feature/fig%7C1000.1.peg.1" ) && bv[ 1 ].equals( "BV-BRC" ),
+                  "a BV-BRC feature: " + ( ( bv == null ) ? null : bv[ 0 ] ) );
+        try {
+            new java.net.URI( bv[ 0 ] ); // what the launcher builds: a bare '|' is refused there
+        }
+        catch ( final Exception e ) {
+            ok = ck( false, "the BV-BRC address must be one the browser launcher takes: " + e );
+        }
+        ok &= ck( GeneTrack.reference( gene( "PATRIC", "fig|83332.12.peg.1234" ) )[ 1 ].equals( "BV-BRC" ), "PATRIC is BV-BRC" );
         final String[] nc = GeneTrack.reference( gene( "RefSeq", "WP_100002001.1" ) );
         ok &= ck( ( nc != null ) && nc[ 0 ].equals( "https://www.ncbi.nlm.nih.gov/protein/WP_100002001.1" ) && nc[ 1 ].equals( "NCBI" ),
                   "an NCBI protein" );
+        final String[] up = GeneTrack.reference( gene( "UniProt", "P38398" ) );
+        ok &= ck( ( up != null ) && up[ 1 ].equals( "UniProt" ) && up[ 0 ].equals( NodeDataLinks.accessionUrl( "P38398", "UniProt", "protein" ) ),
+                  "a UniProt accession opens UniProt" );
         ok &= ck( ( GeneTrack.reference( gene( null, null ) ) == null ) && ( GeneTrack.reference( null ) == null )
                 && ( GeneTrack.reference( gene( "mine", "g1" ) ) == null ) && ( GeneTrack.reference( gene( "ncbi", "  " ) ) == null ),
                   "no accession, an unknown source, an empty value: no link" );
-        ok &= ck( GeneTrack.reference( gene( "", "fig|1.2.peg.3" ) )[ 1 ].equals( "BV-BRC" ), "a fig| id says BV-BRC by itself" );
-        ok &= ck( GeneTrack.reference( gene( "PATRIC", "x y" ) )[ 0 ].equals( "https://www.bv-brc.org/view/Feature/x%20y" ),
-                  "a space is %20" );
-        ok &= ck( GeneTrack.reference( gene( "genbank", "A/B+C" ) )[ 0 ].equals( "https://www.ncbi.nlm.nih.gov/protein/A%2FB%2BC" ),
-                  "a slash and a plus are escaped" );
+        ok &= ck( ( GeneTrack.reference( gene( "", "fig|1.2.peg.3" ) ) == null ) && ( GeneTrack.reference( gene( "mine", "fig|1.2.peg.3" ) ) == null ),
+                  "a fig| id that names no source, or another, is not guessed at" );
+        ok &= ck( ( GeneTrack.reference( gene( "PATRIC", "x y" ) ) == null ) && ( GeneTrack.reference( gene( "BV-BRC", "KJ473821" ) ) == null ),
+                  "under BV-BRC only a feature id links" );
         return ok;
     }
 

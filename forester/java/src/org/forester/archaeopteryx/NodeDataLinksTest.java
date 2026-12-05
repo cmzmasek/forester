@@ -236,10 +236,22 @@ public final class NodeDataLinksTest {
                   NodeDataLinks.accessionUrl( "X04370", "embl", null ) );
         ok &= eq( "Pathoplexus", "https://pathoplexus.org/seq/PP_006XHL9.4",
                   NodeDataLinks.accessionUrl( "PP_006XHL9.4", "pathoplexus", null ) );
-        ok &= eq( "an unknown source is not guessed at", null,
+        ok &= eq( "a BV-BRC feature, the '|' escaped", "https://www.bv-brc.org/view/Feature/fig%7C1000.9.peg.1",
                   NodeDataLinks.accessionUrl( "fig|1000.9.peg.1", "BV-BRC", null ) );
-        ok &= eq( "an unknown source with a GenBank-shaped value: still no guess", null,
+        ok &= eq( "PATRIC is BV-BRC's former name", "https://www.bv-brc.org/view/Feature/fig%7C83332.12.peg.1234",
+                  NodeDataLinks.accessionUrl( " fig|83332.12.peg.1234 ", "patric", "protein" ) );
+        ok &= eq( "an RNA feature too", "https://www.bv-brc.org/view/Feature/fig%7C83332.12.rna.7",
+                  NodeDataLinks.accessionUrl( "fig|83332.12.rna.7", "bvbrc", null ) );
+        ok &= eq( "under BV-BRC, a value that is no feature id: no link", null,
                   NodeDataLinks.accessionUrl( "KJ473821", "BV-BRC", null ) );
+        ok &= eq( "a feature id with more glued on: no link", null,
+                  NodeDataLinks.accessionUrl( "fig|1000.9.peg.1 x", "BV-BRC", null ) );
+        ok &= eq( "a feature id that names no source is not guessed at", null,
+                  NodeDataLinks.accessionUrl( "fig|1000.9.peg.1", "", null ) );
+        ok &= eq( "an unknown source is not guessed at", null,
+                  NodeDataLinks.accessionUrl( "2511231064", "img", null ) );
+        ok &= eq( "an unknown source with a GenBank-shaped value: still no guess", null,
+                  NodeDataLinks.accessionUrl( "KJ473821", "img", null ) );
         return ok;
     }
 

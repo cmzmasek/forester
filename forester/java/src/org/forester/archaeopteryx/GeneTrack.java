@@ -24,9 +24,6 @@ package org.forester.archaeopteryx;
 
 import java.awt.Color;
 import java.awt.geom.Path2D;
-import java.io.UnsupportedEncodingException;
-import java.net.URLEncoder;
-import java.util.Locale;
 
 import org.forester.archaeopteryx.GeneRegions.Gene;
 
@@ -62,8 +59,6 @@ final class GeneTrack {
     static final Color  SINGLETON_COLOR  = new Color( 0x9e9e9e );
     /** A gene with no family at all. */
     static final Color  NO_FAMILY_COLOR  = new Color( 0xcfcfcf );
-    static final String BVBRC_FEATURE    = "https://www.bv-brc.org/view/Feature/";
-    static final String NCBI_PROTEIN     = "https://www.ncbi.nlm.nih.gov/protein/";
     /** The anchor settings that are no family. */
     static final String ANCHOR_AUTO      = "auto";
     static final String ANCHOR_NONE      = "none";
@@ -141,9 +136,14 @@ final class GeneTrack {
     }
 
     /**
-     * Where a click on a gene goes: its BV-BRC feature page for a BV-BRC / PATRIC accession ({@code fig|...}), NCBI's
-     * protein page for a GenBank / RefSeq / UniProt-sourced one; nowhere otherwise (an unknown source is never
-     * guessed).
+     * Where a click on a gene goes: where its accession goes in Display Node Data and the node menu
+     * ({@link NodeDataLinks#accessionUrl}, the ONE rule) -- the database its source names, for a value shaped like
+     * that database's accessions: BV-BRC's feature page for a {@code fig|...} id sourced BV-BRC or PATRIC, NCBI
+     * Protein or Nucleotide for a GenBank / RefSeq accession, UniProt for a UniProt one. Nowhere otherwise: an
+     * unknown source is never guessed, nor an id without one.
+     * <p>
+     * (Archaeopteryx.js sends a UniProt-sourced accession to NCBI Protein and links a {@code fig|} id that names no
+     * source: named differences.)
      *
      * @return { url, site }, or null
      */
@@ -151,29 +151,34 @@ final class GeneTrack {
         if ( ( gene == null ) || ( gene.accession_value == null ) ) {
             return null;
         }
-        final String v = gene.accession_value.trim();
-        final String src = ( gene.accession_source == null ) ? "" : gene.accession_source.toLowerCase( Locale.ROOT );
-        if ( v.isEmpty() ) {
+        final String url = NodeDataLinks.accessionUrl( gene.accession_value, gene.accession_source, "protein" );
+        if ( url == null ) {
             return null;
         }
-        if ( v.startsWith( "fig|" ) || src.matches( ".*(bv-?brc|patric).*" ) ) {
-            return new String[] { BVBRC_FEATURE + encode( v ).replace( "%7C", "|" ), "BV-BRC" };
-        }
-        if ( src.matches( ".*(ncbi|genbank|refseq|uniprot).*" ) ) {
-            return new String[] { NCBI_PROTEIN + encode( v ), "NCBI" };
-        }
-        return null;
+        return new String[] { url, site( url ) };
     }
 
-    /** As JavaScript's encodeURIComponent: UTF-8, a space is %20, and - _ . ! ~ * ' ( ) stay. */
-    static String encode( final String s ) {
-        try {
-            return URLEncoder.encode( s, "UTF-8" ).replace( "+", "%20" ).replace( "%21", "!" ).replace( "%27", "'" )
-                    .replace( "%28", "(" ).replace( "%29", ")" ).replace( "%7E", "~" );
+    /** The database a link opens, as the hover card names it. */
+    private static String site( final String url ) {
+        if ( url.startsWith( NodeDataLinks.BVBRC_FEATURE ) ) {
+            return "BV-BRC";
         }
-        catch ( final UnsupportedEncodingException e ) {
-            throw new IllegalStateException( e ); // UTF-8 is always there
+        if ( url.contains( "ncbi.nlm.nih.gov" ) ) {
+            return "NCBI";
         }
+        if ( url.contains( "uniprot.org" ) ) {
+            return "UniProt";
+        }
+        if ( url.contains( "ebi.ac.uk/ena" ) ) {
+            return "ENA";
+        }
+        if ( url.contains( "ensembl.org" ) ) {
+            return "Ensembl";
+        }
+        if ( url.contains( "rcsb.org" ) ) {
+            return "PDB";
+        }
+        return "database";
     }
 
     /** The arrow's outline: its fill, each channel 30% darker. */
@@ -200,7 +205,7 @@ final class GeneTrack {
             sb.append( "\nFamily: " ).append( family );
         }
         sb.append( "\nLocation: " ).append( GeneRegions.geneLocationText( g ) ).append( flipped ? " (the row is mirrored)" : "" );
-        sb.append( "\nLength: " ).append( String.format( Locale.US, "%,d", g.length() ) ).append( " bp" );
+        sb.append( "\nLength: " ).append( String.format( java.util.Locale.US, "%,d", g.length() ) ).append( " bp" );
         if ( ( tip != null ) && !tip.isEmpty() ) {
             sb.append( "\nTip: " ).append( tip );
         }

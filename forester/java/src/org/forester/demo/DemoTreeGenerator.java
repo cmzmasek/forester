@@ -1490,12 +1490,11 @@ public final class DemoTreeGenerator {
 
     /** The twin of {@link #nodeDataLinksTree}: node data that names no page we know -- nothing may link. */
     private static Phylogeny nodeDataLinksNoneTree() throws PhyloXmlDataFormatException {
-        final PhylogenyNode bvbrc = leaf( "fig|1000.9.peg.1" ); // a BV-BRC feature id: a source we do not know
-        final Sequence s = linkSequence( bvbrc, "Type II topoisomerase subunit", "protein", "fig|1000.9.peg.1",
-                                         "BV-BRC" );
+        final PhylogenyNode bvbrc = leaf( "img_2511231064" ); // an IMG gene id: a source we do not know
+        final Sequence s = linkSequence( bvbrc, "Type II topoisomerase subunit", "protein", "2511231064", "img" );
         s.addUri( new Uri( URI.create( "file:///data/genomes/1000.9.fasta" ), "local copy", null ) );
         bvbrc.getNodeData().setReference( new Reference( "Unpublished (no DOI)" ) );
-        cat( bvbrc, "data:note", "see the BV-BRC record" ); // mentions a database, is not an address
+        cat( bvbrc, "data:note", "see the IMG record" ); // mentions a database, is not an address
         final PhylogenyNode ecoli = leaf( "dnaA_E_coli" );
         final Taxonomy gtdb = new Taxonomy(); // a GTDB taxon as the id, and a common name (never a link)
         gtdb.setIdentifier( new Identifier( "s__Escherichia coli", "gtdb" ) );
@@ -1517,7 +1516,7 @@ public final class DemoTreeGenerator {
         final PhylogenyNode root = clade( 0, clade( 0.05, bvbrc, ecoli ), clade( 0.05, itis, shape ) );
         return tree( root, "Node Data Links: none (demo)",
                      "The twin of node-data-links.xml: node data that names no page Archaeopteryx knows how to open "
-                             + "(a BV-BRC feature id, a GTDB and an ITIS taxonomy id, a KEGG cross-reference, a "
+                             + "(an IMG gene id, a GTDB and an ITIS taxonomy id, a KEGG cross-reference, a "
                              + "file: URI, a reference without a DOI, an NCBI accession of unknown shape and no "
                              + "type, a pdb_ids field saying none). Display Node Data shows every value as plain "
                              + "text: no links, and the node menu's \"Open PDB\" is greyed." );

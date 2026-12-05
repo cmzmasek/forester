@@ -63,7 +63,9 @@ import org.forester.util.SequenceAccessionTools;
  * <li>A sequence ACCESSION opens the database its SOURCE names, and only when the value is shaped like that
  * database's accessions. With no source -- or the placeholders forester writes for none, "unknown" (phyloXML)
  * and "?" (NHX) -- only a value that IS a UniProt, RefSeq or GenBank accession links. A source we do not know
- * links nothing: a BV-BRC "fig|1000.9.peg.1" is not guessed at.</li>
+ * links nothing, and neither does a value its source would not write: a "fig|1000.9.peg.1" opens its BV-BRC feature
+ * page under the source BV-BRC (or PATRIC, its former name), and nothing under none or another (Christian,
+ * 2026-12-04: one rule for Display Node Data, the node menu and the gene track's arrows).</li>
  * <li>At NCBI the accession's FORMAT picks Protein or Nucleotide, not the sequence's declared type. Measured
  * 2026-10-30 on 725 trees (Downloads, the family reference trees, the demos): 2,287 sequences declared "protein"
  * carry a genome accession (KJ473821, NC_009021). The declared type decides only a format we do not recognise.</li>
@@ -93,6 +95,9 @@ final class NodeDataLinks {
     static final String PATHOPLEXUS             = "https://pathoplexus.org/seq/";
     static final String DOI                     = "https://doi.org/";
     static final String RCSB_PDB                = "https://www.rcsb.org/structure/";
+    static final String BVBRC_FEATURE           = "https://www.bv-brc.org/view/Feature/";
+    /** A BV-BRC / PATRIC feature id: fig|genome.version.type.number, "fig|83332.12.peg.1234". */
+    private static final Pattern BVBRC_FEATURE_ID = Pattern.compile( "fig\\|\\d+\\.\\d+\\.[A-Za-z_]+\\.\\d+" );
 
     /** The leading run of characters an accession is made of; what follows must be a separator (":NS5"). */
     private static final Pattern TOKEN              = Pattern.compile( "[A-Za-z0-9_.]+" );
@@ -239,6 +244,12 @@ final class NodeDataLinks {
             }
             case "pathoplexus":
                 return PATHOPLEXUS_ID.matcher( token ).matches() ? PATHOPLEXUS + token : null;
+            case "bv-brc":
+            case "bvbrc":
+            case "bv_brc":
+            case "patric":
+                // the whole value, and the '|' escaped: a web address may not hold one bare (java.net.URI refuses it)
+                return BVBRC_FEATURE_ID.matcher( v ).matches() ? BVBRC_FEATURE + v.replace( "|", "%7C" ) : null;
             case "pdb":
             case "rcsb":
             case "rcsb pdb":

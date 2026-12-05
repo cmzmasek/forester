@@ -267,13 +267,13 @@ public final class NodeDataFormTest {
         final PhylogenyNode n = NodeDataDraftTest.richNode();
         final Sequence s1 = n.getNodeData().getSequences().get( 0 );
         s1.addCrossReference( new Accession( "IPR002552", "interpro" ) );
-        s1.addCrossReference( new Accession( "fig|1000.9.peg.1", "BV-BRC" ) ); // a source we do not know
+        s1.addCrossReference( new Accession( "2511231064", "img" ) ); // a source we do not know
         final DomainArchitecture da = new DomainArchitecture();
         da.addDomain( new ProteinDomain( "NB-ARC", 1, 10, "PF00931" ) );
         da.addDomain( new ProteinDomain( "WD40", 20, 60 ) ); // a name only: a search, as in the tree
         da.setTotalLength( 100 );
         s1.setDomainArchitecture( da );
-        n.getNodeData().getSequences().get( 1 ).setAccession( new Accession( "fig|1000.9.peg.1", "BV-BRC" ) );
+        n.getNodeData().getSequences().get( 1 ).setAccession( new Accession( "2511231064", "img" ) );
         final Sequence s3 = new Sequence(); // a shape only the declared type can place: the card passes the type on
         s3.setType( "rna" );
         s3.setAccession( new Accession( "XYZ12345678", "ncbi" ) );
@@ -310,7 +310,7 @@ public final class NodeDataFormTest {
         boolean ok = eq( "the links, in page order", want, flatten( v.linksForTest() ) );
         final JComponent bv = v.fieldForTest( NodeDataDraft.sequenceKey( 1, NodeDataDraft.SEQ_ACC ) );
         ok &= check( "an accession of an unknown source is shown, as plain text",
-                     ( bv instanceof JTextField ) && "fig|1000.9.peg.1".equals( ( (JTextField) bv ).getText() )
+                     ( bv instanceof JTextField ) && "2511231064".equals( ( (JTextField) bv ).getText() )
                              && ( bv.getClientProperty( FormWidgets.LINK_URL_PROPERTY ) == null ) );
         ok &= check( "a plain value is not a link", !v.clickLinkForTest( "Linnaeus, 1758", 0, 1 ) );
         ok &= check( "a plain left click opens", v.clickLinkForTest( "HUMAN", 0, 1 ) )
