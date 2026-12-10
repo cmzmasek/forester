@@ -23,9 +23,12 @@
 package org.forester.archaeopteryx;
 
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
@@ -33,6 +36,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.SwingUtilities;
 
 import org.forester.archaeopteryx.GeneRegions.Gene;
@@ -53,6 +58,10 @@ import org.forester.phylogeny.PhylogenyNode;
  * itself; colours follow the family; switching the track off draws nothing; "no anchor" breaks the line-up and "auto"
  * restores it; a collapsed clade's rows go; the legend lists the shared families; the settings travel with a figure
  * and Reset puts them back. The twin, {@code genome-regions-none.xml}, is never offered the track.</li>
+ * <li><b>The Settings controls and the legend</b>: Settings &gt; Layout &gt; Genome Regions sets the tab's names,
+ * anchor, family prefix and width; a tab switch re-seeds the lists from the tab in front and writes nothing onto it
+ * (greyed and empty for a tree that is not one of genomes); the gene-family legend is grabbed, dragged, sent home by
+ * a double click, and counts in the legend column only where it stands by default.</li>
  * </ul>
  * The windowed half is a no-op on a headless box.
  */
@@ -81,6 +90,8 @@ public final class GeneTrackTest {
             if ( !GraphicsEnvironment.isHeadless() ) {
                 ok &= inTheWindow();
                 ok &= theTwin();
+                ok &= settingsAndLegend();
+                ok &= ringBesideDomains();
             }
             return ok;
         }
@@ -377,6 +388,62 @@ public final class GeneTrackTest {
                 tp.setGeneFamilyNamespace( "plf" );
                 ok[ 0 ] &= ck( "plf:P005".equals( tp.geneAnchorFamily() ) && "plf".equals( tp.getGeneFamilyNamespaceSetting() ),
                                "families from plf anchor on P005: " + tp.geneAnchorFamily() );
+                // the automatic choices are remembered (a paint asks for them often) but follow an EDIT, and an Undo:
+                // six of the eleven synF genes lose their fam family (F006), so F006 is single-copy in only five
+                // genomes (under half: it cannot anchor) and fam (109 genes) falls behind plf (114)
+                tp.setGeneFamilyNamespace( null );
+                ok[ 0 ] &= ck( "fam".equals( tp.geneFamilyNamespace() ) && "fam:F006".equals( tp.geneAnchorFamily() ), "before the edit: fam, F006" );
+                tp.pushUndoCheckpoint( "drop F006" );
+                int dropped = 0;
+                for( final PhylogenyNode n : tp.getPhylogeny().getExternalNodes() ) {
+                    for( int i = 0; ( n.getNodeData().getSequences() != null ) && ( i < n.getNodeData().getSequences().size() ) && ( dropped < 6 ); ++i ) {
+                        // written as an editor writes: a NEW sequence in the node's list (a sequence's copy shares its
+                        // annotation set -- Sequence.copy is "not a deep copy" -- so an in-place removal would reach
+                        // the undo snapshot too)
+                        final org.forester.phylogeny.data.Sequence seq = n.getNodeData().getSequence( i );
+                        if ( !hasRef( seq, "fam:F006" ) ) {
+                            continue;
+                        }
+                        try {
+                            final org.forester.phylogeny.data.Sequence edited = new org.forester.phylogeny.data.Sequence();
+                            edited.setName( seq.getName() );
+                            edited.setGeneName( seq.getGeneName() );
+                            edited.setSymbol( seq.getSymbol() );
+                            edited.setLocation( seq.getLocation() );
+                            edited.setType( seq.getType() );
+                            edited.setAccession( seq.getAccession() );
+                            for( final org.forester.phylogeny.data.Annotation an : seq.getAnnotations() ) {
+                                if ( !"fam:F006".equals( an.getRef() ) ) {
+                                    edited.addAnnotation( an );
+                                }
+                            }
+                            n.getNodeData().getSequences().set( i, edited );
+                            ++dropped;
+                        }
+                        catch ( final Exception e ) {
+                            ok[ 0 ] &= ck( false, "the edit: " + e );
+                        }
+                    }
+                }
+                tp.setEdited( true ); // what every editor does after writing (EditFollowersTest)
+                final List<GeneRegions.Region> fresh = new ArrayList<>();
+                for( final PhylogenyNode n : tp.getPhylogeny().getExternalNodes() ) {
+                    if ( GeneRegions.geneRegionOf( n ) != null ) {
+                        fresh.add( GeneRegions.geneRegionOf( n ) );
+                    }
+                }
+                ok[ 0 ] &= ck( ( dropped == 6 ) && "plf".equals( tp.geneFamilyNamespace() )
+                        && java.util.Objects.equals( GeneRegions.geneDefaultAnchor( fresh, "plf" ), tp.geneAnchorFamily() ),
+                               "after the edit the automatic prefix is read again: " + dropped + " dropped, " + tp.geneFamilyNamespace() );
+                tp.setGeneFamilyNamespace( "fam" ); // the anchor remembered for fam before the edit was F006
+                final String fam_now = GeneRegions.geneDefaultAnchor( fresh, "fam" );
+                ok[ 0 ] &= ck( !"fam:F006".equals( fam_now ) && java.util.Objects.equals( fam_now, tp.geneAnchorFamily() ),
+                               "after the edit the automatic anchor is read again: " + tp.geneAnchorFamily() + ", fresh " + fam_now );
+                tp.setGeneFamilyNamespace( null );
+                mf.undo(); // Edit > Undo: the tree before the edit comes back
+                ok[ 0 ] &= ck( "fam".equals( tp.geneFamilyNamespace() ) && "fam:F006".equals( tp.geneAnchorFamily() ),
+                               "after Undo: fam, F006 again: " + tp.geneFamilyNamespace() + ", " + tp.geneAnchorFamily() );
+                tp.setGeneFamilyNamespace( "plf" );
                 // the settings travel with a figure...
                 tp.setGeneAnchor( "plf:P001" );
                 final String figure = FigureSpec.capture( tp ).toString();
@@ -443,6 +510,260 @@ public final class GeneTrackTest {
         }
         finally {
             SwingUtilities.invokeAndWait( () -> mf.dispose() );
+        }
+        return ok[ 0 ];
+    }
+
+    /**
+     * Settings &gt; Layout &gt; Genome Regions and the gene-family legend, on the demo with its twin in a second tab:
+     * the real dialog, opened and registered as the Settings menu does, driven through its own lists and buttons.
+     */
+    private static boolean settingsAndLegend() throws Exception {
+        final MainFrame mf = open( DEMO );
+        final boolean[] ok = { true };
+        final SettingsDialog[] dlg = { null };
+        try {
+            final Phylogeny twin = FigureRenderer.readTrees( new File( System.getProperty( "user.dir" ), TWIN ) )[ 0 ];
+            SwingUtilities.invokeAndWait( () -> {
+                AptxUtil.addPhylogeniesToTabs( new Phylogeny[] { twin }, "twin", TWIN, mf.getConfiguration(), mf.getMainPanel() );
+                mf.getMainPanel().getTabbedPane().setSelectedIndex( 0 );
+                dlg[ 0 ] = new SettingsDialog( mf );
+                mf.setOpenSettingsDialog( dlg[ 0 ] );
+                dlg[ 0 ].setLocation( -20000, -20000 );
+                dlg[ 0 ].setVisible( true ); // modeless; a tab switch re-seeds only a SHOWING dialog
+            } );
+            SwingUtilities.invokeAndWait( () -> {
+                final TreePanel genomes = mf.getMainPanel().getTreePanels().get( 0 );
+                final TreePanel other = mf.getMainPanel().getTreePanels().get( 1 );
+                final JComboBox<GeneTrack.LabelMode> labels = dlg[ 0 ].geneLabelsComboForTest();
+                final JComboBox<SettingsDialog.GeneChoice> anchor = dlg[ 0 ].geneAnchorComboForTest();
+                final JComboBox<SettingsDialog.GeneChoice> family = dlg[ 0 ].geneFamilyComboForTest();
+                ok[ 0 ] &= ck( ( mf.getCurrentTreePanel() == genomes ) && dlg[ 0 ].isShowing() && labels.isEnabled()
+                        && anchor.isEnabled() && family.isEnabled(), "the dialog is open on the genome tree, its lists live" );
+                ok[ 0 ] &= ck( ( genomes.getGeneLabelMode() == GeneTrack.LabelMode.GENES ) && GeneTrack.ANCHOR_AUTO.equals( genomes.getGeneAnchor() )
+                        && ( genomes.getGeneFamilyNamespaceSetting() == null ), "filling the lists wrote nothing onto the tab: "
+                                + genomes.getGeneAnchor() + ", " + genomes.getGeneFamilyNamespaceSetting() );
+                // seeded from the tab: names on the genes, anchor automatic, families from fam (of two prefixes)
+                ok[ 0 ] &= ck( ( labels.getSelectedItem() == GeneTrack.LabelMode.GENES ) && ( anchor.getItemCount() == 13 )
+                        && GeneTrack.ANCHOR_AUTO.equals( value( anchor ) ) && ( family.getItemCount() == 2 ) && "fam".equals( value( family ) ),
+                               "seeded: " + labels.getSelectedItem() + ", " + anchor.getItemCount() + " anchors, " + value( anchor ) + ", " + value( family ) );
+                // each list sets the tab
+                labels.setSelectedItem( GeneTrack.LabelMode.LEGEND );
+                ok[ 0 ] &= ck( genomes.getGeneLabelMode() == GeneTrack.LabelMode.LEGEND, "Gene names: In a legend" );
+                ok[ 0 ] &= ck( pick( anchor, "fam:F002" ) && "fam:F002".equals( genomes.getGeneAnchor() )
+                        && "fam:F002".equals( genomes.geneAnchorFamily() ), "Anchor gene: fam:F002, " + genomes.getGeneAnchor() );
+                ok[ 0 ] &= ck( pick( anchor, GeneTrack.ANCHOR_NONE ) && GeneTrack.ANCHOR_NONE.equals( genomes.getGeneAnchor() ), "Anchor gene: None" );
+                ok[ 0 ] &= ck( pick( family, "plf" ) && "plf".equals( genomes.getGeneFamilyNamespaceSetting() )
+                        && GeneTrack.ANCHOR_AUTO.equals( genomes.getGeneAnchor() ), "Gene families from plf: the anchor goes back to automatic" );
+                boolean plf_only = anchor.getItemCount() > 2;
+                for( int i = 0; i < anchor.getItemCount(); ++i ) {
+                    plf_only &= !anchor.getItemAt( i ).value.startsWith( "fam:" );
+                }
+                ok[ 0 ] &= ck( plf_only && GeneTrack.ANCHOR_AUTO.equals( value( anchor ) ) && "plf".equals( value( family ) ),
+                               "the anchor list follows the prefix: " + anchor.getItemCount() + " anchors, none of fam" );
+                paint( mf, genomes );
+                final double w0 = genomes.geneTrackWidth();
+                final AbstractButton wider = button( dlg[ 0 ], "Wider" );
+                final AbstractButton narrower = button( dlg[ 0 ], "Narrower" );
+                ok[ 0 ] &= ck( ( wider != null ) && ( narrower != null ), "the dialog has Wider and Narrower" );
+                if ( ( wider == null ) || ( narrower == null ) ) {
+                    return;
+                }
+                wider.doClick();
+                ok[ 0 ] &= ck( Math.abs( genomes.geneTrackWidth() - ( w0 * 1.2 ) ) < 1e-9, "Wider: one step, x 1.2: " + w0 + " -> " + genomes.geneTrackWidth() );
+                narrower.doClick();
+                ok[ 0 ] &= ck( Math.abs( genomes.geneTrackWidth() - ( w0 * 1.2 * 0.8 ) ) < 1e-9, // the domain track's d+ / d- steps
+                               "Narrower: one step, x 0.8: " + genomes.geneTrackWidth() );
+                // a tab switch re-seeds the lists from the tab in front -- a tree that is not one of genomes greys
+                // them -- and writes nothing onto that tab
+                mf.getMainPanel().getTabbedPane().setSelectedIndex( 1 );
+                ok[ 0 ] &= ck( ( mf.getCurrentTreePanel() == other ) && !labels.isEnabled() && !anchor.isEnabled() && !family.isEnabled()
+                        && ( anchor.getItemCount() == 0 ) && ( family.getItemCount() == 0 ) && ( labels.getSelectedItem() == GeneTrack.LabelMode.GENES ),
+                               "on the twin the lists are greyed and empty, names show its own setting" );
+                ok[ 0 ] &= ck( ( other.getGeneLabelMode() == GeneTrack.LabelMode.GENES ) && GeneTrack.ANCHOR_AUTO.equals( other.getGeneAnchor() )
+                        && ( other.getGeneFamilyNamespaceSetting() == null ), "the switch wrote nothing onto the twin" );
+                mf.getMainPanel().getTabbedPane().setSelectedIndex( 0 );
+                ok[ 0 ] &= ck( ( labels.getSelectedItem() == GeneTrack.LabelMode.LEGEND ) && "plf".equals( value( family ) )
+                        && GeneTrack.ANCHOR_AUTO.equals( value( anchor ) ) && labels.isEnabled(), "back on the genomes the lists show its settings" );
+                ok[ 0 ] &= ck( ( genomes.getGeneLabelMode() == GeneTrack.LabelMode.LEGEND ) && "plf".equals( genomes.getGeneFamilyNamespaceSetting() ),
+                               "and the round trip changed none of them" );
+                // the legend: in the legend column while it stands where it was put by default
+                genomes.setReserveLegendColumn( true );
+                paint( mf, genomes );
+                final Rectangle home = genomes.geneLegendBoundsForTest();
+                final Rectangle vp = genomes.getVisibleRect();
+                if ( home == null ) {
+                    ok[ 0 ] &= ck( false, "the legend is drawn" );
+                    return;
+                }
+                ok[ 0 ] &= ck( genomes.legendColumnReserve() >= home.width, "the column holds the legend: " + genomes.legendColumnReserve() + " >= " + home.width );
+                ok[ 0 ] &= ck( genomes.isOnGeneLegend( at( genomes, home.x + ( home.width / 2 ), home.y + 3, 1 ) )
+                        && genomes.isOnAnyLegend( at( genomes, home.x + ( home.width / 2 ), home.y + 3, 1 ) )
+                        && !genomes.isOnGeneLegend( at( genomes, vp.x + 5, vp.y + 5, 1 ) ), "the legend is hit where it is drawn, only there" );
+                // grabbed 10, 5 inside and dropped near the top left of the view, by the panel's own mouse listener
+                final MouseListener ml = new MouseListener( genomes );
+                drag( ml, genomes, home.x + 10, home.y + 5, vp.x + 10 + 40, vp.y + 5 + 30 );
+                paint( mf, genomes );
+                final Rectangle moved = genomes.geneLegendBoundsForTest();
+                ok[ 0 ] &= ck( ( moved != null ) && ( Math.abs( moved.x - ( vp.x + 40 ) ) <= 1 ) && ( Math.abs( moved.y - ( vp.y + 30 ) ) <= 1 ),
+                               "the legend follows the drag: " + moved + " (home " + home + "), view at " + vp.x + "," + vp.y );
+                final Rectangle grab = ( moved != null ) ? moved : home; // a failed drag must not end the checks below
+                ok[ 0 ] &= ck( genomes.legendColumnReserve() == 0, "a dragged legend asks for no column: " + genomes.legendColumnReserve() );
+                // a double click sends it home, and the column comes back
+                doubleClick( ml, genomes, grab.x + 5, grab.y + 5 );
+                paint( mf, genomes );
+                final Rectangle back = genomes.geneLegendBoundsForTest();
+                ok[ 0 ] &= ck( ( back != null ) && ( Math.abs( back.x - home.x ) <= 1 ) && ( Math.abs( back.y - home.y ) <= 1 )
+                        && ( genomes.legendColumnReserve() >= home.width ), "a double click: home again " + back + ", column " + genomes.legendColumnReserve() );
+                // dragged again, Reset forgets where it was put
+                final Rectangle from = ( back != null ) ? back : home;
+                drag( ml, genomes, from.x + 10, from.y + 5, vp.x + 10 + 40, vp.y + 5 + 30 );
+                mf.resetToDefaults(); // Settings > Reset to Defaults
+                genomes.setGeneFamilyNamespace( "plf" ); // the legend measured at home listed plf's families
+                genomes.setGeneLabelMode( GeneTrack.LabelMode.LEGEND );
+                paint( mf, genomes );
+                final Rectangle after_reset = genomes.geneLegendBoundsForTest();
+                ok[ 0 ] &= ck( ( after_reset != null ) && ( Math.abs( after_reset.x - home.x ) <= 1 ) && ( Math.abs( after_reset.y - home.y ) <= 1 ),
+                               "after Reset the legend stands at home: " + after_reset );
+            } );
+        }
+        finally {
+            SwingUtilities.invokeAndWait( () -> {
+                if ( dlg[ 0 ] != null ) {
+                    dlg[ 0 ].dispose();
+                }
+                mf.dispose();
+            } );
+        }
+        return ok[ 0 ];
+    }
+
+    private static boolean hasRef( final org.forester.phylogeny.data.Sequence seq, final String ref ) {
+        if ( seq.getAnnotations() != null ) {
+            for( final org.forester.phylogeny.data.Annotation an : seq.getAnnotations() ) {
+                if ( ref.equals( an.getRef() ) ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String value( final JComboBox<SettingsDialog.GeneChoice> combo ) {
+        final SettingsDialog.GeneChoice c = ( SettingsDialog.GeneChoice ) combo.getSelectedItem();
+        return ( c == null ) ? null : c.value;
+    }
+
+    /** Selects the list's entry for {@code value} as a user would; false when the list has none. */
+    private static boolean pick( final JComboBox<SettingsDialog.GeneChoice> combo, final String value ) {
+        for( int i = 0; i < combo.getItemCount(); ++i ) {
+            if ( combo.getItemAt( i ).value.equals( value ) ) {
+                combo.setSelectedIndex( i );
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static AbstractButton button( final Container c, final String text ) {
+        for( final Component k : c.getComponents() ) {
+            if ( ( k instanceof AbstractButton ) && text.equals( ( ( AbstractButton ) k ).getText() ) ) {
+                return ( AbstractButton ) k;
+            }
+            if ( k instanceof Container ) {
+                final AbstractButton b = button( ( Container ) k, text );
+                if ( b != null ) {
+                    return b;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A press, a move and a release with the left button, as the panel's mouse listener receives them. */
+    private static void drag( final MouseListener ml, final TreePanel tp, final int x0, final int y0, final int x1, final int y1 ) {
+        ml.mousePressed( new MouseEvent( tp, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x0, y0, 1, false ) );
+        ml.mouseDragged( new MouseEvent( tp, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x1, y1, 1, false ) );
+        ml.mouseReleased( new MouseEvent( tp, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, x1, y1, 1, false ) );
+    }
+
+    /** A double click as the toolkit delivers it: press, release, click, then the same with a click count of two. */
+    private static void doubleClick( final MouseListener ml, final TreePanel tp, final int x, final int y ) {
+        for( int n = 1; n <= 2; ++n ) {
+            ml.mousePressed( new MouseEvent( tp, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, n, false ) );
+            ml.mouseReleased( new MouseEvent( tp, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, x, y, n, false ) );
+            ml.mouseClicked( new MouseEvent( tp, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, x, y, n, false ) );
+        }
+    }
+
+    private static MouseEvent at( final TreePanel tp, final int x, final int y, final int clicks ) {
+        return new MouseEvent( tp, ( clicks > 1 ) ? MouseEvent.MOUSE_CLICKED : MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, x, y,
+                               clicks, false );
+    }
+
+    /**
+     * The circular gene ring past a domain ring, where the longest label and the widest architecture belong to
+     * DIFFERENT tips: the ring must be reserved as the SUM of the two maxima plus the gene ring (a per-tip maximum of
+     * label + architecture under-reserves by ~40 px here and pushes the rows off the panel). The demo with one tip
+     * renamed longer and another, short-named, given a 1,000-residue architecture on its first sequence; the tree's
+     * share at its least (0.25) so that its floor does not decide the radius (at the default 0.4 the tree keeps its share
+     * and the outer rings run off the panel BY DESIGN -- they would with either reservation).
+     */
+    private static boolean ringBesideDomains() throws Exception {
+        final Phylogeny phy = FigureRenderer.readTrees( new File( System.getProperty( "user.dir" ), DEMO ) )[ 0 ];
+        for( final PhylogenyNode n : phy.getExternalNodes() ) {
+            if ( n.getName().endsWith( "S01" ) ) {
+                n.setName( "Synthobacter sp. S01 strain 7" ); // the longest label: no architecture
+            }
+            else if ( n.getName().endsWith( "S12" ) ) {
+                final List<org.forester.phylogeny.data.PhylogenyData> d = new ArrayList<>();
+                d.add( new org.forester.phylogeny.data.ProteinDomain( "Big", 1, 1000, 0.0 ) );
+                n.getNodeData().getSequence().setDomainArchitecture( new org.forester.phylogeny.data.DomainArchitecture( d, 1000 ) );
+            }
+        }
+        final MainFrame[] mf = new MainFrame[ 1 ];
+        SwingUtilities.invokeAndWait( () -> {
+            mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] {}, new Configuration(), "gene ring" );
+            AptxUtil.addPhylogeniesToTabs( new Phylogeny[] { phy }, "gene ring", DEMO, mf[ 0 ].getConfiguration(), mf[ 0 ].getMainPanel() );
+            mf[ 0 ]._window.setSize( 1300, 850 );
+            mf[ 0 ]._window.validate();
+        } );
+        final boolean[] ok = { true };
+        try {
+            SwingUtilities.invokeAndWait( () -> {
+                final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
+                final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
+                if ( ( mf[ 0 ]._window.getWidth() < 1300 ) || ( mf[ 0 ]._window.getHeight() < 850 ) ) {
+                    System.out.println( "  [GeneTrackTest] NOT CHECKED: the gene ring beside a domain ring needs a 1300 x 850 window, the screen gave "
+                            + mf[ 0 ]._window.getWidth() + " x " + mf[ 0 ]._window.getHeight() );
+                    return;
+                }
+                cp.setCheckbox( DisplayOption.SHOW_GENES, true );
+                cp.setCheckbox( DisplayOption.SHOW_DOMAIN_ARCHITECTURES, true );
+                tp.setGeneLabelMode( GeneTrack.LabelMode.NONE );
+                cp.treeShareSliderForTest().setValue( cp.treeShareSliderForTest().getMinimum() ); // "Tree share" at its least, as dragged
+                mf[ 0 ].typeChanged( mf[ 0 ]._circular_type_cbmi ); // the Circular layout, as the menu and button choose it
+                paint( mf[ 0 ], tp );
+                ok[ 0 ] &= ck( ( tp.getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR )
+                        && ( Math.abs( tp.getOptions().getTreeWidthShare() - AptxConstants.TREE_WIDTH_SHARE_MIN ) < 1e-9 ),
+                               "precondition: circular, the tree's share at its least when measured: " + tp.getOptions().getTreeWidthShare() );
+                ok[ 0 ] &= ck( tp.domainBoxesDrawnInCurrentLayout() && ( tp.genesDrawnForTest() > 100 ),
+                               "precondition: the domain ring and the gene ring are both drawn, " + tp.genesDrawnForTest() + " genes" );
+                final PhylogenyNode centre = tp.getPhylogeny().getRoot();
+                final double room = Math.min( tp.getWidth(), tp.getHeight() ) / 2.0;
+                double reach = 0;
+                for( final GeneHit h : tp.geneHitsForTest() ) {
+                    final Rectangle2D b = h.shape.getBounds2D();
+                    for( final double[] c : new double[][] { { b.getMinX(), b.getMinY() }, { b.getMaxX(), b.getMinY() }, { b.getMinX(), b.getMaxY() },
+                            { b.getMaxX(), b.getMaxY() } } ) {
+                        reach = Math.max( reach, Math.hypot( c[ 0 ] - centre.getXcoord(), c[ 1 ] - centre.getYcoord() ) );
+                    }
+                }
+                ok[ 0 ] &= ck( reach < room, "the gene ring past the domain ring fits the panel's shorter side: reaches " + reach + " of " + room );
+            } );
+        }
+        finally {
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
         }
         return ok[ 0 ];
     }

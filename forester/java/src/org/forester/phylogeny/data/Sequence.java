@@ -154,13 +154,17 @@ public class Sequence implements PhylogenyData, MultipleUris, Comparable<Sequenc
     }
 
     /**
-     * Not a deep copy.
-     *
+     * Not a deep copy: the annotations and the cross-references are NEW sets holding the same objects, so adding to
+     * or removing from the copy's sets leaves this sequence's alone. (Until 2026-12-09 the annotation set itself was
+     * shared: Fetch Sequence &amp; Taxonomic Data, which works on a copy of the tree, wrote its GO ids straight into
+     * the open tree and into the undo snapshot, so Undo could not take them out.)
      */
     @Override
     public PhylogenyData copy() {
         final Sequence seq = new Sequence();
-        seq.setAnnotations( getAnnotations() );
+        if ( _annotations != null ) {
+            seq.setAnnotations( new TreeSet<Annotation>( _annotations ) );
+        }
         seq.setName( getName() );
         seq.setGeneName( getGeneName() );
         try {

@@ -1116,6 +1116,11 @@ final class ControlPanel extends JPanel implements ActionListener {
         displayedPhylogenyMightHaveChanged(true);
     }
 
+    /** Test hook: the "Tree share" slider (percent of the width the tree keeps). */
+    javax.swing.JSlider treeShareSliderForTest() {
+        return _tree_share_slider;
+    }
+
     /** Syncs the tree-share slider + label to the current Options value (Settings, Reset to Defaults, a new tab). */
     void updateTreeShareSlider() {
         if ((_tree_share_slider == null) || (getOptions() == null)) {

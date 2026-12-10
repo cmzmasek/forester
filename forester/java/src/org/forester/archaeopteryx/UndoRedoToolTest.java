@@ -66,7 +66,7 @@ public final class UndoRedoToolTest {
             return true;
         }
         return basicUndoRedo() && undoWithDomainArchitectures() && searchBoxTextUndo() && asyncToolCheckpoints()
-                && collapseUndo() && nodeEditUndo();
+                && fetchUndoTakesAnnotationsBack() && extractDataFromLabelsUndo() && collapseUndo() && nodeEditUndo();
     }
 
     /**
@@ -122,6 +122,150 @@ public final class UndoRedoToolTest {
             e.printStackTrace();
             return false;
         }
+    }
+
+    /**
+     * Fetch Sequence &amp; Taxonomic Data on a tip that ALREADY has a sequence (its annotations are added to, not
+     * replaced), as the menu runs it: the resolver works on a copy of the tree, the commit installs it, Edit &gt; Undo
+     * brings the tree before back. The GO id the fetch adds must not reach the open tree before the commit, and must
+     * be gone after Undo -- both failed while a sequence's copy shared its annotation set with the original.
+     */
+    private static boolean fetchUndoTakesAnnotationsBack() {
+        try {
+            final Phylogeny phy = tree( 2 );
+            final PhylogenyNode tip = phy.getNode( "t0" );
+            tip.setName( "P99999" ); // a UniProt accession: the resolver looks it up
+            final Sequence had = new Sequence();
+            had.setName( "cytochrome c, as the file had it" );
+            had.addAnnotation( new org.forester.phylogeny.data.Annotation( "fam:F1" ) );
+            tip.getNodeData().addSequence( had );
+            final Configuration conf = new Configuration();
+            final MainFrame[] mf = new MainFrame[ 1 ];
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] { phy }, conf, "fetch undo" ) );
+            final boolean[] ok = { true };
+            SwingUtilities.invokeAndWait( () -> {
+                final MainFrame frame = mf[ 0 ];
+                final TreePanel tp = frame.getMainPanel().getCurrentTreePanel();
+                final Phylogeny work = tp.getPhylogeny().copy(); // MainFrameApplication.obtainSequenceAndTaxonomicInformation
+                final SequenceTaxonomyResolver.Result res = new SequenceTaxonomyResolver( acc -> {
+                    if ( ( acc != null ) && "P99999".equals( acc.getValue() ) ) {
+                        return new org.forester.ws.seqdb.SequenceEntry( "P99999", "CYC_HUMAN", "Cytochrome c", "CYCS", "MGDVEK",
+                                                                        org.forester.ws.seqdb.SequenceEntry.MoleculeType.PROTEIN, "Homo sapiens",
+                                                                        "9606", java.util.Arrays.asList( "Eukaryota", "Homo sapiens" ),
+                                                                        java.util.Arrays.asList( "GO:0005739" ), new ArrayList<String>(),
+                                                                        new java.util.LinkedHashMap<String, String>() );
+                    }
+                    return org.forester.ws.seqdb.SequenceEntry.EMPTY;
+                }, new org.forester.ws.seqdb.TaxonomicLineageService() {
+
+                    @Override
+                    public org.forester.ws.seqdb.TaxonLineage lineageOf( final String taxon ) {
+                        return null;
+                    }
+
+                    @Override
+                    public org.forester.ws.seqdb.TaxonLineage fetch( final String query ) {
+                        return org.forester.ws.seqdb.TaxonLineage.EMPTY;
+                    }
+                } ).resolve( work, org.forester.ws.seqdb.CancelFlag.NEVER );
+                final Sequence live_before = tp.getPhylogeny().getNode( "P99999" ).getNodeData().getSequence();
+                if ( ( res.getSequencesWritten() != 1 ) || !hasAnnotation( work.getNode( "P99999" ).getNodeData().getSequence(), "GO:0005739" ) ) {
+                    fail( ok, "precondition: the fetch wrote the GO id onto its copy, " + res.getSequencesWritten() + " written" );
+                }
+                if ( hasAnnotation( live_before, "GO:0005739" ) || !hasAnnotation( live_before, "fam:F1" ) ) {
+                    fail( ok, "before the commit the open tree must not have the fetched GO id: " + live_before.getAnnotations() );
+                }
+                new SequenceAndTaxonomyDataObtainer( (MainFrameApplication) frame, tp, work ).commit( res );
+                if ( !hasAnnotation( tp.getPhylogeny().getNode( "P99999" ).getNodeData().getSequence(), "GO:0005739" ) ) {
+                    fail( ok, "after the commit the open tree has the fetched GO id" );
+                }
+                frame.undo(); // Edit > Undo
+                final Sequence back = tp.getPhylogeny().getNode( "P99999" ).getNodeData().getSequence();
+                if ( hasAnnotation( back, "GO:0005739" ) || !hasAnnotation( back, "fam:F1" ) ) {
+                    fail( ok, "Undo must take the fetched GO id back out: " + back.getAnnotations() );
+                }
+                frame.dispose();
+            } );
+            return ok[ 0 ];
+        }
+        catch ( final Throwable e ) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    /**
+     * Tools &gt; Extract Data from Labels is a tree edit like any other: ONE undo step, named, taken only when
+     * something changed, and a provenance sentence in the description; Edit &gt; Undo gives the headers back.
+     */
+    private static boolean extractDataFromLabelsUndo() {
+        try {
+            final Phylogeny phy = tree( 4 );
+            final String[] headers = { "sp|P69905|HBA_HUMAN Hemoglobin subunit alpha OS=Homo sapiens OX=9606 GN=HBA1 PE=1 SV=2",
+                    "sp|P68871|HBB_HUMAN Hemoglobin subunit beta OS=Homo sapiens OX=9606 GN=HBB PE=1 SV=2",
+                    "tr|Q12345|Q12345_YEAST Some other protein OS=Saccharomyces cerevisiae OX=4932 GN=G3 PE=4 SV=1" };
+            for( int i = 0; i < 3; ++i ) {
+                phy.getNode( "t" + i ).setName( headers[ i ] );
+            }
+            phy.setName( "globins" );
+            phy.setDescription( "As read." );
+            final Phylogeny plain = tree( 3 ); // nothing to extract: no step, no sentence
+            plain.setDescription( "Plain." );
+            final Configuration conf = new Configuration();
+            final MainFrame[] mf = new MainFrame[ 1 ];
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication.createInstance( new Phylogeny[] { plain, phy }, conf, "extract undo" ) );
+            final boolean[] ok = { true };
+            SwingUtilities.invokeAndWait( () -> {
+                final MainFrame frame = mf[ 0 ];
+                frame.getMainPanel().getTabbedPane().setSelectedIndex( 0 );
+                final TreePanel tp0 = frame.getMainPanel().getCurrentTreePanel();
+                final boolean could = tp0.canUndo();
+                if ( ( frame.extractLabelDataAndRefit( tp0 ) != 0 ) || ( tp0.canUndo() != could )
+                        || !"Plain.".equals( tp0.getPhylogeny().getDescription() ) ) {
+                    fail( ok, "nothing extracted must leave no undo step and no sentence: " + tp0.getPhylogeny().getDescription() );
+                }
+                frame.getMainPanel().getTabbedPane().setSelectedIndex( 1 );
+                final TreePanel tp = frame.getMainPanel().getCurrentTreePanel();
+                final boolean edited_before = tp.isEdited();
+                final int n = frame.extractLabelDataAndRefit( tp );
+                final PhylogenyNode first = tp.getPhylogeny().getExternalNodes().get( 0 );
+                if ( ( n != 3 ) || !"P69905".equals( first.getName() ) || !first.getNodeData().isHasSequence() ) {
+                    fail( ok, "precondition: three headers extracted, names shortened: " + n + ", " + first.getName() );
+                }
+                if ( !tp.canUndo() || !"Extract Data from Labels".equals( tp.undoLabel() ) ) {
+                    fail( ok, "the extraction must be one named undo step, got '" + tp.undoLabel() + "'" );
+                }
+                final String desc = tp.getPhylogeny().getDescription();
+                if ( ( desc == null ) || !desc.startsWith( "As read. Used the FASTA-header label extraction" ) || !desc.contains( "for 3 tips" )
+                        || !desc.contains( "from tree named \"globins\" with 4 tips." ) ) {
+                    fail( ok, "the description must say what was done: " + desc );
+                }
+                frame.undo(); // Edit > Undo
+                final PhylogenyNode back = tp.getPhylogeny().getExternalNodes().get( 0 );
+                if ( !headers[ 0 ].equals( back.getName() ) || back.getNodeData().isHasSequence() || back.getNodeData().isHasTaxonomy()
+                        || !"As read.".equals( tp.getPhylogeny().getDescription() ) || ( tp.isEdited() != edited_before ) ) {
+                    fail( ok, "Undo must give the header, no extracted data and the old description back: " + back.getName() + ", "
+                            + tp.getPhylogeny().getDescription() );
+                }
+                frame.dispose();
+            } );
+            return ok[ 0 ];
+        }
+        catch ( final Throwable e ) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    private static boolean hasAnnotation( final Sequence seq, final String ref ) {
+        if ( ( seq != null ) && ( seq.getAnnotations() != null ) ) {
+            for( final org.forester.phylogeny.data.Annotation a : seq.getAnnotations() ) {
+                if ( ref.equals( a.getRef() ) ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static SequenceTaxonomyResolver.Result result( final int sequences_written, final int taxonomies_written ) {

@@ -2708,8 +2708,15 @@ public abstract class MainFrame extends JPanel implements ActionListener {
      * until the user manually zooms.
      */
     int extractLabelDataAndRefit(final TreePanel tp) {
-        final int n = LabelDataExtractor.extract(tp.getPhylogeny());
+        final Phylogeny phy = tp.getPhylogeny();
+        final Phylogeny before = phy.copy(); // the undo step, kept only when the extraction changes something
+        final boolean was_edited = tp.isEdited();
+        final int n = LabelDataExtractor.extract(phy);
         if (n > 0) {
+            tp.pushUndoSnapshot(before, was_edited, "Extract Data from Labels");
+            final String prov = LabelDataExtractor.provenanceSentence(n, phy.getNumberOfExternalNodes(), phy.getName());
+            final String existing = phy.getDescription();
+            phy.setDescription(ForesterUtil.isEmpty(existing) ? prov : existing + " " + prov);
             tp.setEdited(true);
             tp.getControlPanel().setCheckbox(DisplayOption.SHOW_SEQ_NAMES, true);
             tp.getControlPanel().setCheckbox(DisplayOption.SHOW_TAXONOMY_SCIENTIFIC_NAMES, true);

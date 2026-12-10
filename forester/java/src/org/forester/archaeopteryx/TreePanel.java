@@ -348,6 +348,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private Phylogeny _gene_facts_for;            // the whole tree the three facts below were read from
     private List<GeneRegions.Region> _gene_tree_regions;
     private Map<String, Integer> _gene_palette;   // shared family -> palette index, dealt on the WHOLE tree
+    // the automatic namespace and anchor(s), remembered for the regions LIST they were read from (geneAutoFacts):
+    // each scans every gene of the tree, and a paint asks for them several times (13 of 33 ms a zoomed paint at
+    // 5,000 genomes, 2026-12-09). An edit or another tree makes a new list, which forgets them.
+    private List<GeneRegions.Region> _gene_auto_for;
+    private boolean _gene_auto_ns_known;
+    private String _gene_auto_ns;
+    private final Map<String, String> _gene_auto_anchor = new HashMap<>(); // namespace (null too) -> anchor or null
     private final Set<Long> _gene_labelled_tips = new HashSet<>(); // rectangular: tips whose label this paint drew
     private int _gene_column_offset;              // rectangular: from the tip column to past labels + domain track
     private final List<GeneHit> _gene_hits = new ArrayList<>(); // the arrows the last SCREEN paint drew
@@ -15710,8 +15717,35 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!ForesterUtil.isEmpty(_gene_family_ns)) {
             return _gene_family_ns;
         }
-        final List<GeneRegions.NamespaceCount> all = GeneRegions.geneFamilyNamespaces(geneTreeRegions());
-        return all.isEmpty() ? null : all.get(0).ns;
+        final List<GeneRegions.Region> regions = geneAutoFacts();
+        if (!_gene_auto_ns_known) {
+            final List<GeneRegions.NamespaceCount> all = GeneRegions.geneFamilyNamespaces(regions);
+            _gene_auto_ns = all.isEmpty() ? null : all.get(0).ns;
+            _gene_auto_ns_known = true;
+        }
+        return _gene_auto_ns;
+    }
+
+    /** The automatic anchor for a namespace (the tree's best: single-copy in the most genomes, at least half), as
+     *  remembered for the tree's regions; the drawing and the Settings list's "Auto (...)" read this one value. */
+    private String geneAutoAnchor(final String ns) {
+        final List<GeneRegions.Region> regions = geneAutoFacts();
+        if (!_gene_auto_anchor.containsKey(ns)) {
+            _gene_auto_anchor.put(ns, GeneRegions.geneDefaultAnchor(regions, ns));
+        }
+        return _gene_auto_anchor.get(ns);
+    }
+
+    /** The tree's regions, forgetting the remembered automatic choices when they were read from another list. */
+    private List<GeneRegions.Region> geneAutoFacts() {
+        final List<GeneRegions.Region> regions = geneTreeRegions();
+        if (_gene_auto_for != regions) {
+            _gene_auto_for = regions;
+            _gene_auto_ns_known = false;
+            _gene_auto_ns = null;
+            _gene_auto_anchor.clear();
+        }
+        return regions;
     }
 
     /** The anchor family: none for "none", the tree's best for "auto" (single-copy in the most genomes, at least
@@ -15721,7 +15755,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return null;
         }
         if (ForesterUtil.isEmpty(_gene_anchor) || GeneTrack.ANCHOR_AUTO.equals(_gene_anchor)) {
-            return GeneRegions.geneDefaultAnchor(geneTreeRegions(), geneFamilyNamespace());
+            return geneAutoAnchor(geneFamilyNamespace());
         }
         return _gene_anchor;
     }
@@ -15769,7 +15803,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final List<SettingsDialog.GeneChoice> out = new ArrayList<>();
         final List<GeneRegions.Region> regions = geneTreeRegions();
         final String ns = geneFamilyNamespace();
-        final String auto = GeneRegions.geneDefaultAnchor(regions, ns);
+        final String auto = geneAutoAnchor(ns);
         final List<GeneRegions.AnchorCandidate> candidates = GeneRegions.geneAnchorCandidates(regions, ns);
         String auto_name = "none";
         boolean set_listed = false;

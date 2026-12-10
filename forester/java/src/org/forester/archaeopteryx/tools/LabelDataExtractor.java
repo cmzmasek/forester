@@ -102,6 +102,17 @@ public final class LabelDataExtractor {
     }
 
     /**
+     * The sentence appended to the tree's description after an extraction that changed {@code changed} of the
+     * tree's {@code tips} tips (the provenance every tree-changing tool leaves).
+     */
+    public static String provenanceSentence( final int changed, final int tips, final String tree_name ) {
+        return "Used the FASTA-header label extraction (UniProt and GenBank/RefSeq headers; offline, only empty fields"
+                + " filled) to extract accession, description, gene and taxonomy, and to shorten the names to the"
+                + " accession, for " + changed + " tips, from tree named \"" + ( ForesterUtil.isEmpty( tree_name ) ? "" : tree_name )
+                + "\" with " + tips + " tips.";
+    }
+
+    /**
      * True if more than half the external nodes are UniProt headers -- the threshold for <i>proactively</i>
      * offering extraction when a tree is loaded (a few stray header-like names among ordinary labels
      * should not nag the user; the menu action has no such gate). Pure.
