@@ -57,6 +57,9 @@ public class vipr_x6 {
 
     public final static Pattern PATTERN5_YEAR = Pattern.compile("/([12]\\d{3})\\(");
 
+    // ISO-style collection dates: "2012-04" or "2011-03-23" (not ranges such as "2023-2024")
+    public final static Pattern PATTERN_ISO_YEAR_MONTH = Pattern.compile("^\\s*[12]\\d{3}-(\\d{2})(?:-\\d{2})?\\s*$");
+
     public final static Pattern GENOTYPE_PATTERN = Pattern.compile("/\\[([A-Z0-9]+)\\]");
     public final static Pattern GENOTYPE_PATTERN_2 = Pattern.compile("enotype\\s+([A-Z0-9]+)");
     public final static Pattern GENOTYPE_PATTERN_3 = Pattern.compile("ubgroup\\s+([A-Z0-9]+)");
@@ -621,6 +624,14 @@ public class vipr_x6 {
     }
 
     private static String makeYearMonth(String year, String m_coldate) {
+        final Matcher iso = PATTERN_ISO_YEAR_MONTH.matcher(m_coldate);
+        if (iso.matches()) {
+            final int month = Integer.parseInt(iso.group(1));
+            if (month >= 1 && month <= 12) {
+                return year + "_" + iso.group(1);
+            }
+            return null;
+        }
         m_coldate = m_coldate.toLowerCase();
         String year_month = year + "_";
         if (m_coldate.indexOf("jan") > -1) {
@@ -774,7 +785,7 @@ public class vipr_x6 {
 
     private static boolean checkYear(final String year) {
         int year_int = Integer.parseInt(year);
-        return (year_int <= 2025 && year_int >= 1800);
+        return (year_int <= java.time.Year.now().getValue() && year_int >= 1800);
     }
 
     private static String cap(final String s) {
