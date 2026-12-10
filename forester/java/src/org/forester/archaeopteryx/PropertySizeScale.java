@@ -38,7 +38,7 @@ final class PropertySizeScale {
     // The symbol diameter spans [MIN_FACTOR, MAX_FACTOR] x the caller's base size; MIN_FACTOR = 1 so the smallest
     // (and any value-less) node keeps the base dot, and the largest grows to MAX_FACTOR x.
     private static final double MIN_FACTOR = 1.0;
-    private static final double MAX_FACTOR = 3.0;
+    static final double MAX_FACTOR = 3.0; // package-private: TreePanel.firstRowReach sizes the largest dot by it
 
     private final String _ref;
     private final double _min;

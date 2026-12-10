@@ -10320,6 +10320,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private java.util.List<Rectangle> _default_legend_claims = null;
     /** Beyond this share of the width the tree would be squeezed unreadable: no column, the legend floats as before. */
     private final static double LEGEND_COLUMN_MAX_SHARE = 0.4;
+    // THE ROOM ABOVE THE TREE, for one legend pass (null outside it, and whenever there is none). When the column is
+    // given up, a legend at the top-right corner stands on the annotation-column headers, the column dendrogram and
+    // the last columns -- the clustergram demo at the program's own 900 px window lost 11 of its 17 dendrogram leaves
+    // to the Color-by legend (2026-12-10). The same rows that hold those headers leave the strip above the TREE
+    // empty, so a legend that fits there goes there instead (topRightDefaultSpot); one that does not stays at the
+    // corner, as before.
+    private Rectangle           _room_above_tree       = null;
 
     final void setReserveLegendColumn(final boolean reserve_legend_column) {
         _reserve_legend_column = reserve_legend_column;
@@ -10362,6 +10369,97 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return 0;
         }
         return legendColumnLeavesNoTree(reserve) ? 0 : reserve;
+    }
+
+    /** Whether a legend stands at the right edge, wants a column there, and was refused one (wider than
+     *  {@link #LEGEND_COLUMN_MAX_SHARE} of the width, or a column that would leave the tree no room). Not when the
+     *  user turned the column off: then the legend floats where it always did. */
+    private boolean legendColumnGivenUp() {
+        if (!reservesLegendColumn() || isRadialLayout() || isVerticalOrientation()) {
+            return false;
+        }
+        return (rightEdgeLegendWidth() > 0) && (legendColumnReserveWanted() == 0);
+    }
+
+    /**
+     * The empty strip above the tree, in the coordinates of {@code bounds} (the view on screen, the page in an
+     * export), when the legend column was given up -- or null. It runs from the left edge of {@code bounds} to where
+     * the tip labels end (the annotation columns, their headers and the column dendrogram start past that), and down
+     * to the first tip's row: its y less {@link #firstRowReach} and a gap, so the first row's labels and marks stay
+     * below it. Without annotation-column headers the tree starts near the
+     * top and the strip is too short for a legend; that is the ordinary case, and the legends then keep their corner.
+     * On screen it stops at the overview when that is shown in its way.
+     */
+    private Rectangle roomAboveTreeForLegends(final Rectangle bounds, final boolean to_screen) {
+        if (!legendColumnGivenUp()) {
+            return null;
+        }
+        float min_tip_y = Float.MAX_VALUE;
+        for (final PhylogenyNode t : visibleExternalTips()) {
+            min_tip_y = Math.min(min_tip_y, t.getYcoord());
+        }
+        if (min_tip_y == Float.MAX_VALUE) {
+            return null;
+        }
+        final int bottom = (int) Math.floor(min_tip_y) - firstRowReach() - LEGEND_EDGE_INSET;
+        final int right = (int) Math.floor(labelsRightEdge());
+        final Rectangle room = new Rectangle(bounds.x, bounds.y, Math.min(right, bounds.x + bounds.width) - bounds.x,
+                Math.min(bottom, bounds.y + bounds.height) - bounds.y);
+        if ((room.width <= 0) || (room.height <= 0)) {
+            return null;
+        }
+        if (to_screen && getOptions().isShowOverview() && isOvOn()) {
+            final Rectangle ov = new Rectangle(getVisibleRect().x + getOvXPosition(),
+                    getVisibleRect().y + getOvYPosition(), (int) Math.ceil(getOvMaxWidth()),
+                    (int) Math.ceil(getOvMaxHeight()));
+            if (ov.intersects(room)) {
+                return null; // the overview's corner (upper left by default): the legends keep theirs
+            }
+        }
+        return room;
+    }
+
+    /**
+     * How far above its tip the first row's marks can reach (px): half the tip spacing, the tip-label font's height,
+     * the largest node mark at a tip (a styled one included), the Color-by / Size-by dot (up to
+     * {@link PropertySizeScale#MAX_FACTOR} times the base dot while Size by is on) and an ancestral-state pie.
+     */
+    private int firstRowReach() {
+        double reach = Math.max(getYdistance(), getFontMetricsForLargeDefaultFont().getHeight());
+        reach = Math.max(reach, maxTipEffectiveHalfBoxSize());
+        if (isColorByProperty() || isSizeByProperty()) {
+            reach = Math.max(reach, ((isSizeByProperty() ? PropertySizeScale.MAX_FACTOR : 1.0) * baseDotSize()) / 2.0);
+        }
+        if (isShowAncestralPies()) {
+            reach = Math.max(reach, ancestralPieDiameter() / 2.0);
+        }
+        return (int) Math.ceil(reach);
+    }
+
+    /** Test hook: the room above the tree as the last legend pass would compute it for the view, or null. */
+    Rectangle roomAboveTreeForTest() {
+        return roomAboveTreeForLegends(getVisibleRect(), true);
+    }
+
+    /**
+     * The default spot of a legend whose default corner is the TOP RIGHT (the shared and the rank legend, the
+     * Size-by legend on its own, the pie legend on its own): in the room above the tree when there is one this pass
+     * and the box, stacked below any legend already put there, fits in it with the inset to spare; else the corner,
+     * through claimDefaultLegendSpot as before. Outside a legend pass (a measurement) always the plain corner.
+     */
+    private Point topRightDefaultSpot(final Rectangle bounds, final int box_w, final int box_h) {
+        if ((_room_above_tree != null) && (_default_legend_claims != null)) {
+            final Rectangle at = new Rectangle(_room_above_tree.x + LEGEND_EDGE_INSET,
+                    _room_above_tree.y + LEGEND_EDGE_INSET, box_w, box_h);
+            final Rectangle box = stackedPastClaims(at, true, true);
+            if (((box.x + box.width + LEGEND_EDGE_INSET) <= (_room_above_tree.x + _room_above_tree.width))
+                    && ((box.y + box.height) <= (_room_above_tree.y + _room_above_tree.height))) {
+                _default_legend_claims.add(box);
+                return box.getLocation();
+            }
+        }
+        return claimDefaultLegendSpot(bounds, legendTopLeftFor(bounds, getVisibleRect(), null, box_w, box_h), box_w,
+                box_h);
     }
 
     /**
@@ -10599,8 +10697,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return claimDefaultLegendSpot(bounds, new Point(bounds.x + 10, bounds.y + 10), box_w, box_h);
         }
         if (_slot.offset == null) {
-            return claimDefaultLegendSpot(bounds, legendTopLeftFor(bounds, getVisibleRect(), null, box_w, box_h),
-                    box_w, box_h);
+            return topRightDefaultSpot(bounds, box_w, box_h);
         }
         return legendTopLeftFor(bounds, getVisibleRect(), _slot.offset, box_w, box_h);
     }
@@ -11937,9 +12034,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return legendTopLeftFor(bounds, getVisibleRect(), _size_legend_offset, box_w, box_h);
         }
         if (!sharedLegendHoldsTopRight()) {
-            // the shared top-right default
-            return claimDefaultLegendSpot(bounds, legendTopLeftFor(bounds, getVisibleRect(), null, box_w, box_h),
-                    box_w, box_h);
+            return topRightDefaultSpot(bounds, box_w, box_h); // the shared top-right default
         }
         // a color legend already holds the top-right default -> drop to the bottom-right so the two never collide
         return claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
@@ -12032,8 +12127,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, bounds.x + 10),
                     Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h); // bottom-left
         }
-        return claimDefaultLegendSpot(bounds, legendTopLeftFor(bounds, getVisibleRect(), null, box_w, box_h), box_w,
-                box_h); // top-right
+        return topRightDefaultSpot(bounds, box_w, box_h); // top-right
     }
 
     /**
@@ -21111,6 +21205,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean legend_to_screen = !(to_pdf || to_graphics_file);
             final Rectangle categorical_bounds = legend_to_screen ? getVisibleRect()
                     : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+            _room_above_tree = roomAboveTreeForLegends(categorical_bounds, legend_to_screen);
             if (draw_annotation_legend || draw_color_legend) {
                 // the shared slot: a header-focused annotation-column legend wins (the user just clicked it), else the
                 // property-color legend
@@ -21172,6 +21267,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         } finally {
             _default_legend_claims = null; // no pass, no claims -- also when a draw throws
+            _room_above_tree = null;
         }
         // reconcile the "Pulse Found Nodes" animation timer after EVERY screen paint (all layouts): starts it when a
         // hit halo was drawn (rectangular OR radial), stops it when none was (option off / no hit).
