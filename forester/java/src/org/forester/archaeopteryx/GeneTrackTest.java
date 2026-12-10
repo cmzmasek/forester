@@ -730,6 +730,9 @@ public final class GeneTrackTest {
         } );
         final boolean[] ok = { true };
         try {
+            // the size check below reads the window, which can say 1300 x 850 while it is still laid out at the
+            // 900 x 900 it was created at: settle it first (TestWindows says why)
+            TestWindows.settle( mf[ 0 ]._window, 1300, 850 );
             SwingUtilities.invokeAndWait( () -> {
                 final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                 final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();

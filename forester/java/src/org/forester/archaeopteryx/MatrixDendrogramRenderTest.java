@@ -129,6 +129,8 @@ public final class MatrixDendrogramRenderTest {
                 mf[ 0 ]._window.setSize( W, H );
                 mf[ 0 ]._window.setVisible( true );
             } );
+            // measured at W x H, never at the 900 x 900 the window was created at (TestWindows says why)
+            TestWindows.settle( mf[ 0 ]._window, W, H );
             SwingUtilities.invokeAndWait( () -> {
                 try {
                     mf[ 0 ].applyClustergramPreset();
@@ -281,6 +283,16 @@ public final class MatrixDendrogramRenderTest {
         final MatrixColumnOrder.Dendrogram d = tp.matrixColumnDendrogram();
         if ( ( d == null ) || ( d.stages() < 1 ) ) {
             fail( ok, "fixture: a dendrogram is needed here" );
+            return;
+        }
+        // Nothing may stand over the band: the stems are looked for as ink, and the Color-by legend is opaque. It
+        // stands in a column of its own at this window's size; in a panel too narrow for that column (the 720 px of
+        // the program's own 900 x 900 window) it covers the band, and the check below would blame the dendrogram.
+        final Rectangle legend = tp.getPropertyLegendBounds();
+        if ( ( legend != null ) && legend.intersects( band ) ) {
+            fail( ok, "fixture: the colour legend " + legend + " covers the dendrogram band " + band + " in a panel "
+                    + tp.getWidth() + " px wide (window " + W + " x " + H + " asked for): the stems cannot be seen" );
+            tp.setAnnotationColumns( original );
             return;
         }
         final BufferedImage img = render( tp );

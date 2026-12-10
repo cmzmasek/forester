@@ -85,6 +85,7 @@ public final class LegendColumnTest {
                     mf[ 0 ]._window.setSize( 1200, 800 );
                     mf[ 0 ]._window.setVisible( true );
                 } );
+                TestWindows.settle( mf[ 0 ]._window, 1200, 800 ); // never the stale 900 x 900 (TestWindows says why)
                 SwingUtilities.invokeAndWait( () -> {
                     final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                     final ControlPanel cp = mf[ 0 ].getMainPanel().getControlPanel();
@@ -172,6 +173,9 @@ public final class LegendColumnTest {
                 mf[ 0 ]._window.setSize( 1200, 800 );
                 mf[ 0 ]._window.setVisible( true );
             } );
+            // Measured at 1200 x 800, never at the 900 x 900 the window was created at (TestWindows says why): in the
+            // 720 px panel of that window the column would leave the tree no room, so it is given up by design.
+            TestWindows.settle( mf[ 0 ]._window, 1200, 800 );
             SwingUtilities.invokeAndWait( () -> {
                 try {
                     mf[ 0 ].applyClustergramPreset(); // rectangular, root on the left, the matrix at the right
@@ -238,7 +242,9 @@ public final class LegendColumnTest {
                     }
                     // ON: the same header, clear of the legend, in a column of its own
                     if ( on_reserve <= 0 ) {
-                        fail( ok, "with the setting ON the legend must get a column, reserve was " + on_reserve );
+                        fail( ok, "with the setting ON the legend must get a column, reserve was " + on_reserve
+                                + " (in a panel " + tp.getWidth() + " px wide; where the column would leave the tree"
+                                + " no room it is given up by design)" );
                     }
                     if ( on_legend.intersects( on_band ) ) {
                         fail( ok, "with the setting ON the legend " + on_legend + " still covers the last column's"
