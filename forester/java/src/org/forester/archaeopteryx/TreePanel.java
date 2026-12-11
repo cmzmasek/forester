@@ -9154,6 +9154,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // below, which would then grow the font back and re-overflow -- an oscillation between two sizes.
             _tip_label_pixel_cap = Integer.MAX_VALUE;
             calculateLongestExtNodeInfo();
+            // a fixed-size export: a legend too wide for its column at its ordinary size gets the size that fits
+            // (before the labels fit to what the column leaves them)
+            fitLegendFontToColumn();
             // Fit the labels to the width the BUDGET leaves them, not to a fixed 60/70% of the panel. The old
             // fractions were blind to the alignment and the annotation columns, so on a tree carrying both, the
             // labels were "fitted" into room that was already spoken for and the tree got whatever survived --
@@ -11450,9 +11453,80 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     static final float PROPERTY_LEGEND_MIN_FONT_SIZE = 11f;
     static final float PROPERTY_LEGEND_MAX_FONT_SIZE = 16f;
 
+    private boolean _paint_legends_for_test = true;
+
+    /** Test hook: paint the legends or leave them out, WITHOUT changing where anything goes -- they are still placed
+     *  and measured (into a sink), so a render without them shows what lies under them. */
+    void paintLegendsForTest(final boolean paint) {
+        _paint_legends_for_test = paint;
+    }
+
+    /** A Graphics2D that keeps no ink but measures like {@code g}: same transform, hints, font, colour and stroke. */
+    private static Graphics2D legendSink(final Graphics2D g) {
+        final Graphics2D s = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+        s.setRenderingHints(g.getRenderingHints());
+        s.setTransform(g.getTransform());
+        s.setFont(g.getFont());
+        s.setColor(g.getColor());
+        s.setStroke(g.getStroke());
+        return s;
+    }
+
     private Font legendFont() {
         final Font small = getTreeFontSet().getSmallFont();
-        return small.deriveFont(legendFontSize(small.getSize2D(), legendFontFloor()));
+        final float size = legendFontSize(small.getSize2D(), legendFontFloor());
+        return small.deriveFont((_legend_font_cap > 0f) ? Math.min(size, _legend_font_cap) : size);
+    }
+
+    /** The legend font size {@link #fitLegendFontToColumn} settled on for this layout pass; 0 = none. */
+    private float _legend_font_cap = 0f;
+
+    /**
+     * In a FIXED-SIZE export, the legends' font is made just small enough for the right-edge legends to keep their
+     * column, when at their ordinary size it would be given up (wider than {@link #LEGEND_COLUMN_MAX_SHARE} of the
+     * page, or leaving the tree no room): the largest whole point size from there down to the labels' own floor
+     * ({@link #autofitMinFontSize}) at which the column is granted. The labels then fit beside it, as on any page with
+     * a column. Measured before this existed, on the demo trees with a legend, exported root-left with the column
+     * on: wherever the column was given up the legend lay over the tree -- 41 of 42 at 76 x 76 mm, 40 at 85 x 85 mm,
+     * 15 at 120 x 100 mm and 1 at the default 180 x 130 mm -- and none found room above the tree instead.
+     * <p>
+     * Not on screen: the window's legend keeps its size and can be dragged. Not when the column fits at the ordinary
+     * size (nothing changes), nor when it does not fit even at the floor (given up as before, at the ordinary size).
+     * Run before the label font auto-fit, which then shrinks the labels to the room the column leaves them.
+     */
+    private void fitLegendFontToColumn() {
+        _legend_font_cap = 0f;
+        if ((_export_layout_height <= 0) || !legendColumnGivenUp()) {
+            return;
+        }
+        final float floor = autofitMinFontSize();
+        for (float size = (float) Math.ceil(legendFont().getSize2D()) - 1f; size >= floor; size -= 1f) {
+            _legend_font_cap = size;
+            if (legendColumnReserveWanted() > 0) {
+                return;
+            }
+        }
+        _legend_font_cap = 0f; // not even at the floor: the column is given up, the legend keeps its size
+    }
+
+    /**
+     * What the categorical legend's swatch, gap and padding are multiplied by: the legend's font size over
+     * {@link #PROPERTY_LEGEND_MIN_FONT_SIZE} while {@link #fitLegendFontToColumn} has capped the font, else 1. They are
+     * fixed sizes (33 pt of a legend's width) made for an 11 pt legend: beside 6 pt text they were half of what an
+     * 85 mm page's column could give a legend. Only under the cap, so a legend nobody had to shrink keeps its look.
+     */
+    private double legendGeometryScale() {
+        return (_legend_font_cap > 0f) ? Math.min(1.0, legendFont().getSize2D() / PROPERTY_LEGEND_MIN_FONT_SIZE) : 1.0;
+    }
+
+    /** Test hook: the cap {@link #fitLegendFontToColumn} settled on (0 = none). */
+    float legendFontCapForTest() {
+        return _legend_font_cap;
+    }
+
+    /** Test hook: {@link #legendGeometryScale} now. */
+    double legendGeometryScaleForTest() {
+        return legendGeometryScale();
     }
 
     /**
@@ -11461,7 +11535,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * labels' own size. The
      * floor keeps a legend readable in the window when the labels are set tiny; on a page 85 mm wide it left an
      * 11 pt legend beside 6 pt labels, a third of the panel (Christian, 2026-12-04: "Build it"). The screen, and an
-     * export at the window's own size, are as they were.
+     * export at the window's own size, are as they were. Below this floor only {@link #fitLegendFontToColumn} goes,
+     * to keep the legend's column on a small page.
      */
     private float legendFontFloor() {
         if (_export_layout_height <= 0) {
@@ -11821,10 +11896,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                        final Map<String, Integer> counts, final int more, final int missing,
                                        final boolean mode_chip) {
         final int shown = values.size();
-        final int swatch = 10;
-        final int gap = 5;
-        final int pad = 7;
-        final int max_text_px = 200;
+        // shrunk with its font only where the font was shrunk to keep the legend's column (fitLegendFontToColumn)
+        final double k = legendGeometryScale();
+        final int swatch = (int) Math.round(10 * k);
+        final int gap = (int) Math.round(5 * k);
+        final int pad = (int) Math.round(7 * k);
+        final int max_text_px = 200; // a cut on the TEXT: under the cap the font shrinks, the names stay whole
         g.setFont(legendFont());
         final FontMetrics fm = g.getFontMetrics();
         final int row_h = fm.getHeight() + 2;
@@ -21252,6 +21329,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // aren't drawn (its bounds nulled so a stale hit region from a prior paint isn't clickable). The RANK legend
         // keys BRANCH colors, which render in every layout.
         _default_legend_claims = new java.util.ArrayList<>(); // this pass's default spots (claimDefaultLegendSpot)
+        // the legends draw on the page -- or, for a test, into a sink that measures alike and keeps no ink
+        final Graphics2D lg = _paint_legends_for_test ? g : legendSink(g);
         try {
             final boolean draw_annotation_legend = annotationLegendVisible();
             final boolean draw_color_legend = hasColorByPropertyLegend();
@@ -21266,9 +21345,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 // colour chooser is modal), and must not record this legend into that one
                 inSlot(_shared_slot, () -> {
                     if (draw_annotation_legend) {
-                        drawAnnotationColumnLegend(g, categorical_bounds, legend_to_screen);
+                        drawAnnotationColumnLegend(lg, categorical_bounds, legend_to_screen);
                     } else {
-                        drawPropertyColorLegend(g, categorical_bounds, legend_to_screen);
+                        drawPropertyColorLegend(lg, categorical_bounds, legend_to_screen);
                     }
                 });
             } else {
@@ -21277,7 +21356,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // the rank legend in its OWN slot, beside the shared one (both on screen at once); drawn after it, so it
             // stacks below it at its default corner and is on top for a click
             if (hasRankLegend()) {
-                inSlot(_rank_slot, () -> drawRankLegend(g, categorical_bounds, legend_to_screen));
+                inSlot(_rank_slot, () -> drawRankLegend(lg, categorical_bounds, legend_to_screen));
             } else {
                 _rank_slot.bounds = null;
             }
@@ -21288,7 +21367,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
                 final Rectangle legend_bounds = to_screen ? getVisibleRect()
                         : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
-                drawSizeLegend(g, legend_bounds, to_screen);
+                drawSizeLegend(lg, legend_bounds, to_screen);
             }
             // ancestral-state pies have their OWN key (state -> color), drawn last so it can appear alongside the
             // others.
@@ -21297,7 +21376,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
                 final Rectangle legend_bounds = to_screen ? getVisibleRect()
                         : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
-                drawAncestralPieLegend(g, legend_bounds, to_screen,
+                drawAncestralPieLegend(lg, legend_bounds, to_screen,
                         (to_pdf || to_graphics_file) && getOptions().isExportBlackAndWhite());
             }
             // the internal-taxonomy key has its OWN text key (taxa by rank), drawn last (on top) so it can appear
@@ -21306,7 +21385,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
                 final Rectangle legend_bounds = to_screen ? getVisibleRect()
                         : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
-                drawInternalTaxonomyKey(g, legend_bounds, to_screen);
+                drawInternalTaxonomyKey(lg, legend_bounds, to_screen);
             }
             // the protein-domain legend (LEGEND label mode): its own draggable slot, drawn last so an overlap grab
             // wins;
@@ -21315,10 +21394,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
                 final Rectangle legend_bounds = to_screen ? getVisibleRect()
                         : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
-                drawDomainLegend(g, legend_bounds, to_screen);
-                drawGeneLegend(g, legend_bounds, to_screen); // the gene families, in the track's LEGEND mode
+                drawDomainLegend(lg, legend_bounds, to_screen);
+                drawGeneLegend(lg, legend_bounds, to_screen); // the gene families, in the track's LEGEND mode
             }
         } finally {
+            if (lg != g) {
+                lg.dispose();
+            }
             _default_legend_claims = null; // no pass, no claims -- also when a draw throws
             _room_above_tree = null;
         }
