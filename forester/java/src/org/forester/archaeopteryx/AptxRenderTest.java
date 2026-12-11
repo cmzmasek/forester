@@ -107,7 +107,50 @@ public final class AptxRenderTest {
         if ( ( default_size == null ) || !( default_size.endsWith( "mm" ) || default_size.endsWith( "in" ) ) ) {
             return fail( "the default figure size must be a PHYSICAL size, got \"" + default_size + "\"" );
         }
-        return settingsIsolationOk();
+        return smallPixelPageNoteOk() && settingsIsolationOk();
+    }
+
+    /**
+     * A PIXEL size whose page is smaller than the default figure is SAID (what it means is not changed): 900x900px at
+     * the default 300 dpi is a 76 mm page, and the clustergram demo lost its whole dendrogram there.
+     */
+    private static boolean smallPixelPageNoteOk() {
+        final String n = FigureRenderer.smallPixelPageNote( "900x900px", 300 );
+        if ( ( n == null ) || !n.contains( "900 × 900 px at 300 dpi is a 76.2 × 76.2 mm page" )
+                || !n.contains( "smaller than the default 180 × 130 mm figure" ) || !n.contains( "-dpi=72" ) ) {
+            return fail( "900x900px at 300 dpi must get the small-page note with its numbers, got: " + n );
+        }
+        // smaller in EITHER direction
+        if ( FigureRenderer.smallPixelPageNote( "3000x1000px", 300 ) == null ) {
+            return fail( "3000x1000px at 300 dpi is only 85 mm tall: it must get the note, wide as it is" );
+        }
+        if ( FigureRenderer.smallPixelPageNote( "1000x3000px", 300 ) == null ) {
+            return fail( "1000x3000px at 300 dpi is only 85 mm wide: it must get the note, tall as it is" );
+        }
+        // the edge, both sides: 2125 x 1538 px at 300 dpi IS the default page (510 x 369 pt); 2120 px is a point less
+        if ( FigureRenderer.smallPixelPageNote( "2125x1538px", 300 ) != null ) {
+            return fail( "2125x1538px at 300 dpi is the default page: no note" );
+        }
+        if ( FigureRenderer.smallPixelPageNote( "2120x1538px", 300 ) == null ) {
+            return fail( "2120x1538px at 300 dpi is a point narrower than the default page: it must get the note" );
+        }
+        // what it never says
+        if ( FigureRenderer.smallPixelPageNote( "400x300px", 72 ) != null ) {
+            return fail( "at 72 dpi a pixel is a point: the page is a window's of that size, no note" );
+        }
+        if ( FigureRenderer.smallPixelPageNote( "400x300px", 96 ) == null ) {
+            return fail( "400x300px at 96 dpi is a 106 x 79 mm page: it must get the note" );
+        }
+        for( final String asked : new String[] { "85x85mm", "3x3in" } ) {
+            if ( FigureRenderer.smallPixelPageNote( asked, 300 ) != null ) {
+                return fail( asked + " is the page asked for: no note" );
+            }
+        }
+        if ( ( FigureRenderer.smallPixelPageNote( null, 300 ) != null )
+                || ( FigureRenderer.smallPixelPageNote( "900x900", 300 ) != null ) ) {
+            return fail( "no size, or one that does not parse: no note" );
+        }
+        return true;
     }
 
     /**
@@ -171,9 +214,20 @@ public final class AptxRenderTest {
             spec.size = "120x90mm";
             spec.dpi = 150;
             final File png = new File( dir, "a.png" );
-            FigureRenderer.render( phy, png, spec );
+            final String report_mm = FigureRenderer.render( phy, png, spec );
             if ( !png.exists() || ( png.length() < 1000 ) ) {
                 return fail( "no PNG produced (" + png.length() + " bytes)" );
+            }
+            // the small-page note reaches the report aptx_render prints -- for a pixel size only
+            if ( report_mm.contains( "Note:" ) ) {
+                return fail( "a size in mm must get no small-page note, got: " + report_mm );
+            }
+            final FigureRenderer.Spec px = new FigureRenderer.Spec();
+            px.size = "900x900px";
+            final String report_px = FigureRenderer.render( phy, new File( dir, "px.png" ), px );
+            if ( !report_px.contains( "\nNote: " + FigureRenderer.smallPixelPageNote( "900x900px", 300 ) ) ) {
+                return fail( "900x900px at the default dpi must say it is a small page in the report, got: "
+                        + report_px );
             }
             // PDF is the one that used to write NOTHING: it has its own exporter, and the raster path
             // accepts the request and silently produces no file.

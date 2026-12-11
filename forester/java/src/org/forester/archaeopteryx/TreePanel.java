@@ -204,6 +204,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private final static int MAX_SUBTREES = 100;
     private final static int MIN_ROOT_LENGTH = 3;
     private final static int MOVE = 20;
+    /** How far above the bottom of its band the tree name's BASELINE sits ({@link #paintTreeName}); one source with
+     *  the room a fixed-size export keeps for the name ({@link #treeNameExportReserve}). */
+    private final static int TREE_NAME_BASELINE_LIFT = 18;
+    /** The gap a fixed-size export keeps between the top of the tree name and the tree above it. */
+    private final static int TREE_NAME_GAP = 4;
     // In a radial (circular/unrooted) layout the tip labels radiate OUTWARD, so their reach is reserved from the
     // radius, and the "Tree share" setting splits that radius between the ring (or fan) and the labels the way it
     // splits the width in the rectangular layouts -- see circularRadius, setUpUrtFactor and radialMaxLabelWidth.
@@ -8057,13 +8062,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                      final boolean align_right,
                                      final boolean raise_for_scale_axis) {
         g.setFont(getTreeFontSet().getSmallFont());
-        if (raise_for_scale_axis) {
-            // the labeled scale axis occupies the bottom band -- lift the name clear above it (same band height the
-            // axis reserves, so the two can't drift), never past the top edge
-            y1 = Math.max(g.getFontMetrics().getHeight(), y1 - scaleAxisBottomReserve());
+        // the labeled scale axis occupies the bottom band -- lift the name clear above it (same band height the axis
+        // reserves, so the two can't drift), never past the top edge. In a fixed-size export the alignment's ruler and
+        // conservation bands stand between the axis and the tree as well: lift the name over them too, into the band
+        // treeNameExportReserve keeps for it (on screen the name stays where it always was)
+        int lift = raise_for_scale_axis ? scaleAxisBottomReserve() : 0;
+        if (treeNameExportReserve() > 0) {
+            lift += msaRulerReserve() + msaConservationReserve();
         }
-        y1 -= 12;
-        final int y3 = y1 - 4;
+        if (lift > 0) {
+            y1 = Math.max(g.getFontMetrics().getHeight(), y1 - lift);
+        }
         g.setColor(scaleInkColor(to_pdf, to_graphics_file));
         final Stroke s = g.getStroke();
         g.setStroke(STROKE_1);
@@ -8079,8 +8088,50 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int x = align_right
                 ? Math.max(left_x, region_x + region_width - g.getFontMetrics().stringWidth(name) - MOVE)
                 : left_x;
-        g.drawString(name, x, y3 - 2);
+        g.drawString(name, x, y1 - TREE_NAME_BASELINE_LIFT);
         g.setStroke(s);
+    }
+
+    /**
+     * The room (px) a FIXED-SIZE export keeps at the bottom of a root-left tree for the tree's NAME, so the name never
+     * prints over the tree. Measured before this existed, on the named demo trees: the name overprinted 16 of 90 at
+     * the default 180 x 130 mm and 55 of 90 at 85 x 85 mm -- the root's own line, the last tip's branch or its label
+     * running under it, because the root-left fit keeps only half a row below the last tip. The band is the name's
+     * reach above its band ({@link #TREE_NAME_BASELINE_LIFT} + the small font's ascent, as {@link #paintTreeName}
+     * draws it) plus {@link #TREE_NAME_GAP}, stacked above the scale-axis and alignment bands the name sits on.
+     * <p>
+     * 0 unless all of these hold:
+     * <ul>
+     * <li>an export laid out at a fixed size ({@link #layoutForExportSize}: aptx_render and "Export at a fixed size").
+     * Not on screen: the window shows the user's view, and the name there stays where it always was;</li>
+     * <li>the name is shown and the tree has one;</li>
+     * <li>rectangular ROOT-LEFT. Root-top/bottom: their depth fit keeps {@link #MOVE} below the tree (twice that below
+     * the root in root-bottom), and the same survey found no overprint there that a band could cure (its one case was
+     * a tree its gene track had squeezed to no depth). Circular and unrooted draw no tree name.</li>
+     * </ul>
+     * Left out of {@link #treeBreadthExtent}: the band exists only while a fixed-size export is laid out, and such an
+     * export paints its own frame, not the preferred size.
+     */
+    private int treeNameExportReserve() {
+        if ((_export_layout_height <= 0) || isRadialLayout() || isVerticalOrientation()
+                || !getOptions().isShowTreeName() || (getPhylogeny() == null)
+                || ForesterUtil.isEmpty(getPhylogeny().getName())) {
+            return 0;
+        }
+        return TREE_NAME_BASELINE_LIFT + getFontMetrics(getTreeFontSet().getSmallFont()).getAscent() + TREE_NAME_GAP;
+    }
+
+    /** Test hook: the band {@link #treeNameExportReserve} keeps now. */
+    int treeNameExportReserveForTest() {
+        return treeNameExportReserve();
+    }
+
+    private boolean _paint_tree_name_for_test = true;
+
+    /** Test hook: paint the tree name or leave it out, WITHOUT touching the layout (which reads only the option), so
+     *  a render without the name shows what lies under it. */
+    void paintTreeNameForTest(final boolean paint) {
+        _paint_tree_name_for_test = paint;
     }
 
     /** @param max_px the widest this taxonomy segment may be DRAWN ({@link Integer#MAX_VALUE} for no cap) -- the
@@ -9203,8 +9254,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // vertical orientation (verticalScaleAxisReserve), a bottom band in a horizontal one (scaleAxisBottomReserve)
             // -- the two are mutually exclusive by orientation, and both are 0 when the axis is off. Reserving it here
             // (and in treeBreadthExtent) is what keeps the axis from overlapping the bottommost tip on a dense fit.
+            // A fixed-size export of a root-left tree also keeps the tree NAME's band above those (treeNameExportReserve).
             final int axis_reserve = verticalScaleAxisReserve() + scaleAxisBottomReserve() + msaRulerReserve()
-                    + msaConservationReserve();
+                    + msaConservationReserve() + treeNameExportReserve();
             float ydist = (float) ((y - TreePanel.MOVE - (2 * verticalBreadthPad()) - top_reserve - breadth_label
                     - axis_reserve) / (breadth_rows * 2.0));
             if (xdist < 0.0) {
@@ -21005,7 +21057,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     paintCalendarAxis(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
                 }
             }
-            if (getOptions().isShowTreeName() && !ForesterUtil.isEmpty(getPhylogeny().getName())) {
+            if (getOptions().isShowTreeName() && !ForesterUtil.isEmpty(getPhylogeny().getName())
+                    && _paint_tree_name_for_test) {
                 // the name sits in the lower-left, but slides to the lower-right when the scale is shown there, and
                 // is raised above the scale axis when that occupies the bottom strip -- so it never overlaps either
                 if (!(to_graphics_file || to_pdf)) {

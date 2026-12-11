@@ -197,6 +197,8 @@ public final class aptx_render {
         System.out.println( "                     (default 180x130mm -- an ordinary journal figure)" );
         System.out.println( "  -dpi=<n>           dots per inch (default 300). With a mm or inch size this sets" );
         System.out.println( "                     the pixel count; with a pixel size it sets the physical size" );
+        System.out.println( "                     (900x900px at 300 dpi is a 76 mm page; -dpi=72 lays it out like" );
+        System.out.println( "                     a window that size)" );
         System.out.println( "  -style=<s>         rectangular, circular or unrooted (default: the layout of the" );
         System.out.println( "                     figure saved with the tree, else rectangular)" );
         System.out.println( "  -labels=<d>        in circular/unrooted: radial (default; along the spoke) or horizontal" );

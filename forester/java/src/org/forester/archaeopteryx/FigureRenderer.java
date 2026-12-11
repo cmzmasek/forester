@@ -55,10 +55,14 @@ public final class FigureRenderer {
         RECTANGULAR, CIRCULAR, UNROOTED
     }
 
-    /** What the figure should look like. Null means "leave at the default". */
     /** The value of {@link Spec#color_by_ref} (aptx_render's {@code -color=none}) that asks for no colouring. */
     public static final String COLOR_NONE = "none";
 
+    /** The default figure size: an ordinary journal figure (see {@link Spec#size}), and the page below which a pixel
+     *  size gets a note ({@link #smallPixelPageNote}). */
+    public static final String DEFAULT_SIZE = "180x130mm";
+
+    /** What the figure should look like. Null means "leave at the default". */
     public static final class Spec {
 
         /** null = the layout of the figure saved with the tree, else rectangular. A style given wins over it. */
@@ -89,7 +93,7 @@ public final class FigureRenderer {
          * 300 dpi is only 4 x 3 inches, and figures came out cramped, with radial labels truncated to a few
          * characters. 180 x 130 mm is an ordinary journal figure and looks right with no flags at all.
          */
-        public String  size            = "180x130mm";
+        public String  size            = DEFAULT_SIZE;
         public int     dpi             = 300;
         public int     width           = 1200;
         public int     height          = 900;
@@ -196,6 +200,34 @@ public final class FigureRenderer {
     }
 
     /**
+     * A note for a PIXEL size whose page is smaller than the default figure ({@link #DEFAULT_SIZE}) in either
+     * direction at a dpi above 72; null otherwise. The tree is laid out in points, so text keeps its size and a pixel
+     * count at a high dpi is a small page with little room for the tree: 900x900px at 300 dpi is a 76 mm square
+     * (measured: the clustergram demo lost its whole dendrogram there, and drew cleanly at -dpi=72). What a pixel size
+     * MEANS is not changed, only said: it has meant this page since it existed, and changing it would change every
+     * scripted figure. No note for a size in mm or inches (that page is what was asked for), nor at 72 dpi or below
+     * (the page is then at least as large as the pixel count, laid out like a window of that size).
+     */
+    public static String smallPixelPageNote( final String size, final int dpi ) {
+        final ExportSizeSpec s = parseSize( size, dpi );
+        if ( ( s == null ) || ( s.unit() != ExportSizeSpec.Unit.PIXELS ) || ( s.dpi() <= 72 ) ) {
+            return null;
+        }
+        final ExportSizeSpec d = parseSize( DEFAULT_SIZE, dpi );
+        if ( ( s.layoutWidthPt() >= d.layoutWidthPt() ) && ( s.layoutHeightPt() >= d.layoutHeightPt() ) ) {
+            return null;
+        }
+        return String.format( Locale.ROOT,
+                              "%d × %d px at %d dpi is a %.1f × %.1f mm page, smaller than the default %.0f × %.0f mm"
+                                      + " figure: text keeps its size in points, so the tree gets less room. For the"
+                                      + " layout of a window this size use -dpi=72; for a printed figure give the size"
+                                      + " in mm.",
+                              s.imageWidthPx(), s.imageHeightPx(), s.dpi(),
+                              s.widthInches() * ExportSizeSpec.MM_PER_INCH, s.heightInches() * ExportSizeSpec.MM_PER_INCH,
+                              d.widthInches() * ExportSizeSpec.MM_PER_INCH, d.heightInches() * ExportSizeSpec.MM_PER_INCH );
+    }
+
+    /**
      * Reads a tree file the way the WINDOW reads it -- the same parser options (incl. bracket annotations: a BEAST
      * tree's posterior, node ages and traits) and the same internal-label promotion, each through the one shared
      * helper -- or "the same command gives the same figure" is false. May return an empty array; never null.
@@ -250,28 +282,34 @@ public final class FigureRenderer {
         // ON THE EDT. The frame is showing (it has to be -- see below), so the event thread is painting it; doing
         // the layout and the export from another thread lets a repaint re-run calcParametersForPainting in
         // between and quietly change the figure, which would defeat the determinism this class exists for.
+        final String report;
         if ( javax.swing.SwingUtilities.isEventDispatchThread() ) {
-            return renderOnEdt( tree, output, type, size, spec );
+            report = renderOnEdt( tree, output, type, size, spec );
         }
-        final String[] out = new String[ 1 ];
-        final IOException[] err = new IOException[ 1 ];
-        try {
-            javax.swing.SwingUtilities.invokeAndWait( () -> {
-                try {
-                    out[ 0 ] = renderOnEdt( tree, output, type, size, spec );
-                }
-                catch ( final IOException e ) {
-                    err[ 0 ] = e;
-                }
-            } );
+        else {
+            final String[] out = new String[ 1 ];
+            final IOException[] err = new IOException[ 1 ];
+            try {
+                javax.swing.SwingUtilities.invokeAndWait( () -> {
+                    try {
+                        out[ 0 ] = renderOnEdt( tree, output, type, size, spec );
+                    }
+                    catch ( final IOException e ) {
+                        err[ 0 ] = e;
+                    }
+                } );
+            }
+            catch ( final Exception e ) {
+                throw new IOException( e.getMessage(), e );
+            }
+            if ( err[ 0 ] != null ) {
+                throw err[ 0 ];
+            }
+            report = out[ 0 ];
         }
-        catch ( final Exception e ) {
-            throw new IOException( e.getMessage(), e );
-        }
-        if ( err[ 0 ] != null ) {
-            throw err[ 0 ];
-        }
-        return out[ 0 ];
+        // ONE exit for both threads: the report plus, for a pixel size that makes a small page, what that page is
+        final String note = smallPixelPageNote( spec.size, spec.dpi );
+        return ( note == null ) ? report : ( report + "\nNote: " + note );
     }
 
     /**
