@@ -23,6 +23,7 @@ package org.forester.archaeopteryx;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,9 +45,16 @@ import org.forester.phylogeny.data.Sequence;
  * so the (rightward-shifted) domain architectures were clipped at the panel edge until the user manually zoomed.
  * The fix routes {@link MainFrame#extractLabelDataAndRefit(TreePanel)} through {@link ControlPanel#fitWidth()},
  * which recalcs the longest-ext-node info AND resets the preferred size. The test asserts the extraction fired,
- * the two columns were revealed, the preferred width is left FRESH (a second {@code resetPreferredSize()} is a
- * no-op -- it would change under the old, stale path), and the painted content fits within it. Guarded to a
+ * the two columns were revealed, the preferred width is left FRESH (measuring the labels again and resetting the size
+ * changes nothing -- without a re-fit it would), and the painted content fits within it. Guarded to a
  * no-op on a headless box (needs FlatLaf via {@code createInstance}).
+ * <p>
+ * In EVERY domain label mode (the enum iterated, not a list of the modes thought of): the mode is a saved setting, and
+ * a test reads whatever is saved where it runs. With "Legend" saved this test failed every time -- the August flake,
+ * found 2026-12-10 -- because its scan for ink past the preferred width counted the domain legend, which floats at the
+ * view's corner by design and is not clipped content. The legend's own box is left out of the scan, and in that mode
+ * the legend must really be drawn, so leaving it out is exercised. Zebra Stripes, also saved, shade every row across
+ * the whole panel by design: pinned off, through their menu item, for the same reason.
  */
 public final class LabelExtractionResizeTest {
 
@@ -60,6 +68,14 @@ public final class LabelExtractionResizeTest {
         if ( GraphicsEnvironment.isHeadless() ) {
             return true; // GUI integration test; needs a display toolkit
         }
+        boolean ok = true;
+        for( final Options.DOMAIN_LABEL_MODE mode : Options.DOMAIN_LABEL_MODE.values() ) {
+            ok &= testIn( mode );
+        }
+        return ok;
+    }
+
+    private static boolean testIn( final Options.DOMAIN_LABEL_MODE mode ) {
         try {
             final Configuration conf = new Configuration();
             final MainFrame[] mf = new MainFrame[ 1 ];
@@ -70,7 +86,7 @@ public final class LabelExtractionResizeTest {
             SwingUtilities.invokeAndWait( () -> {
                 final MainFrame frame = mf[ 0 ];
                 try {
-                    exercise( frame, ok );
+                    exercise( frame, ok, mode );
                 }
                 finally {
                     frame.dispose();
@@ -84,55 +100,72 @@ public final class LabelExtractionResizeTest {
         }
     }
 
-    private static void exercise( final MainFrame frame, final boolean[] ok ) {
+    private static void exercise( final MainFrame frame, final boolean[] ok, final Options.DOMAIN_LABEL_MODE mode ) {
+        final String m = "[" + mode + "] ";
         frame._window.setSize( 1000, 600 );
         frame._window.validate();
         final TreePanel tp = frame.getMainPanel().getCurrentTreePanel();
         final ControlPanel cp = tp.getControlPanel();
+        // the saved settings this measurement depends on, set the user's way (see the class comment)
+        frame.getOptions().setDomainLabelMode( mode ); // as Settings > Domains > Domain labels sets it
+        if ( frame._show_zebra_stripes_cbmi.isSelected() ) {
+            frame._show_zebra_stripes_cbmi.doClick();
+        }
+        if ( frame.getOptions().isShowZebraStripes() || ( frame.getOptions().getDomainLabelMode() != mode ) ) {
+            fail( ok, m + "precondition: Zebra Stripes off and the domain label mode set" );
+        }
         cp.setCheckbox( DisplayOption.SHOW_DOMAIN_ARCHITECTURES, true );
         cp.showWhole();
 
         // preconditions: the two columns the extraction reveals are off to begin with
         if ( cp.isShowSeqNames() ) {
-            fail( ok, "precondition: Seq Names should start hidden" );
+            fail( ok, m + "precondition: Seq Names should start hidden" );
         }
 
         final int n = frame.extractLabelDataAndRefit( tp );
 
         // all three header tips are parsed + changed
         if ( n != 3 ) {
-            fail( ok, "expected 3 labels extracted, got " + n );
+            fail( ok, m + "expected 3 labels extracted, got " + n );
         }
         // the freshly-populated columns are revealed
         if ( !cp.isShowSeqNames() || !cp.isShowTaxonomyScientificNames() ) {
-            fail( ok, "extraction must reveal Seq Name + Taxonomy Scientific" );
+            fail( ok, m + "extraction must reveal Seq Name + Taxonomy Scientific" );
         }
         if ( !tp.isEdited() ) {
-            fail( ok, "extraction must mark the tree edited" );
+            fail( ok, m + "extraction must mark the tree edited" );
         }
 
-        // THE REGRESSION: the preferred width must be left FRESH -- consistent with the current longest-ext-node
-        // info -- not stale. A second resetPreferredSize() must therefore be a no-op. Under the old path
-        // (displayedPhylogenyMightHaveChanged, which recalcs the longest info but never resets the size) the
-        // width stayed at its pre-extraction value, so this second reset would change it.
+        // THE REGRESSION: the preferred width must be left FRESH -- what the labels as they now read need -- not
+        // stale. So measuring the labels afresh and resetting the size must change nothing. A bare second
+        // resetPreferredSize() is not enough: it reuses the label measurement the extraction should have redone, so
+        // with no re-fit at all it reproduced the stale width (measured 2026-12-10: 735 before the extraction, 735
+        // after it and after a bare reset, 759 once the labels are measured again).
         final int w_after_extract = tp.getPreferredSize().width;
+        tp.initNodeData();
+        tp.calculateLongestExtNodeInfo();
         tp.resetPreferredSize();
         final int w_recomputed = tp.getPreferredSize().width;
         if ( w_after_extract != w_recomputed ) {
-            fail( ok, "extraction left the panel width STALE: " + w_after_extract + " -> " + w_recomputed
+            fail( ok, m + "extraction left the panel width STALE: " + w_after_extract + " -> " + w_recomputed
                     + " (domains would be clipped)" );
         }
 
         // and the painted content -- domains included -- is reachable within that width (not clipped off the edge)
-        final int rightmost = rightmostPaintedPixel( tp );
+        final Rectangle[] legend = { null };
+        final int rightmost = rightmostPaintedPixel( tp, legend );
+        if ( ( mode == Options.DOMAIN_LABEL_MODE.LEGEND ) != ( legend[ 0 ] != null ) ) {
+            fail( ok, m + "precondition: the domain legend is drawn in the Legend mode and only there, got " + legend[ 0 ] );
+        }
         if ( rightmost > tp.getPreferredSize().width ) {
-            fail( ok, "content extends past the preferred width (" + rightmost + " > " + tp.getPreferredSize().width
+            fail( ok, m + "content extends past the preferred width (" + rightmost + " > " + tp.getPreferredSize().width
                     + "): domains clipped" );
         }
     }
 
-    // render onto a canvas wider than the preferred width and find the rightmost non-white column
-    private static int rightmostPaintedPixel( final TreePanel tp ) {
+    // render onto a canvas wider than the preferred width and find the rightmost non-white column, leaving out the
+    // domain legend's own box (handed back in legend[0]; null when none was drawn): it floats at the view's corner
+    private static int rightmostPaintedPixel( final TreePanel tp, final Rectangle[] legend ) {
         final int w = tp.getPreferredSize().width + 500;
         final int h = Math.max( 400, tp.getPreferredSize().height + 50 );
         tp.setSize( w, h );
@@ -144,10 +177,14 @@ public final class LabelExtractionResizeTest {
         g.fillRect( 0, 0, w, h );
         tp.printAll( g );
         g.dispose();
+        legend[ 0 ] = ( tp.getDomainLegendBoundsForTest() == null ) ? null
+                : new Rectangle( tp.getDomainLegendBoundsForTest() );
+        final Rectangle skip = ( legend[ 0 ] == null ) ? new Rectangle() : new Rectangle( legend[ 0 ] );
+        skip.grow( 2, 2 ); // the box's antialiased edge
         final int white = Color.WHITE.getRGB();
         for( int x = w - 1; x >= 0; --x ) {
             for( int y = 0; y < h; ++y ) {
-                if ( img.getRGB( x, y ) != white ) {
+                if ( ( img.getRGB( x, y ) != white ) && !skip.contains( x, y ) ) {
                     return x;
                 }
             }
