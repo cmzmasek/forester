@@ -2073,6 +2073,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Legend strip below the tree on a small page: ");
+        if (org.forester.archaeopteryx.LegendStripTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Clustergram layout (render): ");
         if (org.forester.archaeopteryx.ClustergramRenderTest.test()) {
             System.out.println("OK.");

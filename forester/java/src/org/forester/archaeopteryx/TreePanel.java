@@ -9146,6 +9146,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int x = isVerticalOrientation() ? y_in : x_in;
         final int y = isVerticalOrientation() ? x_in : y_in;
         _layout_width = x_in; // what legendColumnReserve() judges "too wide a legend" against
+        _legend_strip = null; // planned below, once the fonts have settled (fixed-size exports only)
         // updateStyle(); not needed?
         invalidateAlignmentLength(); // a fresh pass: everything below may ask for it many times
         if ((_phylogeny != null) && !_phylogeny.isEmpty()) {
@@ -9257,9 +9258,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // vertical orientation (verticalScaleAxisReserve), a bottom band in a horizontal one (scaleAxisBottomReserve)
             // -- the two are mutually exclusive by orientation, and both are 0 when the axis is off. Reserving it here
             // (and in treeBreadthExtent) is what keeps the axis from overlapping the bottommost tip on a dense fit.
-            // A fixed-size export of a root-left tree also keeps the tree NAME's band above those (treeNameExportReserve).
+            // A fixed-size export of a root-left tree also keeps the tree NAME's band above those (treeNameExportReserve),
+            // and, where it gave up the legend column, the legend strip below them all (legendStripPlan: the fonts have
+            // settled, so the legends are measured at the size they are drawn).
+            _legend_strip = legendStripPlan();
             final int axis_reserve = verticalScaleAxisReserve() + scaleAxisBottomReserve() + msaRulerReserve()
-                    + msaConservationReserve() + treeNameExportReserve();
+                    + msaConservationReserve() + treeNameExportReserve() + legendStripHeight();
             float ydist = (float) ((y - TreePanel.MOVE - (2 * verticalBreadthPad()) - top_reserve - breadth_label
                     - axis_reserve) / (breadth_rows * 2.0));
             if (xdist < 0.0) {
@@ -10536,6 +10540,319 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return (usable - smallest_tree - fixed_tracks - reserve) < LABEL_CAP_MIN_PX;
     }
 
+    // THE LEGEND STRIP. In a FIXED-SIZE export the page has no window to drag a legend out of the way in: where the
+    // column is given up even after the legend was drawn smaller (fitLegendFontToColumn), the right-edge legends lay
+    // over the tree -- on the demo trees with a legend, 12 of 42 at 85 x 85 mm, a single journal column. On such a page
+    // the WIDTH is what is short (tip labels, clade names and tracks all compete for it) and the height is shared only
+    // by the rows, so those legends go to a band across the bottom of the page instead, below the tree and the bands
+    // pinned under it (the scale axis, the alignment's ruler, the tree name), which move up by its height. A list
+    // legend spreads its entries over as many columns as the page width holds.
+    /** The legends that can go to the strip: those standing at the right edge by default, as rightEdgeLegendWidth
+     *  counts them, in the order the legend pass draws them. */
+    private enum StripLegend {
+        SHARED, RANK, SIZE, PIES, TAXA_KEY, DOMAIN, GENE
+    }
+
+    /** Where each legend in the strip goes (its box relative to the strip's top-left) and the band the layout keeps for
+     *  them at the bottom of the page. */
+    private static final class LegendStrip {
+
+        final java.util.EnumMap<StripLegend, Rectangle> boxes = new java.util.EnumMap<>(StripLegend.class);
+        /** A list legend's number of columns, decided once when planned: the paint's metrics run a little wider
+         *  than the measurement's, and must not take a column away (a box one row taller than its band). */
+        final java.util.EnumMap<StripLegend, Integer>   cols  = new java.util.EnumMap<>(StripLegend.class);
+        int                                             height;
+    }
+
+    /** Beyond this share of the page height the rows would be squeezed too far: no strip, the legends float as before. */
+    private final static double LEGEND_STRIP_MAX_SHARE = 1.0 / 3.0;
+    /** Between the lowest band pinned under the tree (or the tree) and the strip's first legend. */
+    private final static int    LEGEND_STRIP_GAP       = 10;
+    /** The strip this layout keeps (null: none), from {@link #legendStripPlan}, set by calcParametersForPainting. */
+    private LegendStrip         _legend_strip          = null;
+    /** The page point the strip's boxes are placed from, during an export's legend pass that draws a strip; else null. */
+    private Point               _legend_strip_origin   = null;
+    /** > 0 while the strip is being planned: the width a list legend measured then may spread its entries over. */
+    private int                 _legend_strip_planning = 0;
+    /** While the strip is planned: the columns each list legend measured took. */
+    private final java.util.EnumMap<StripLegend, Integer> _legend_strip_planned_cols = new java.util.EnumMap<>(
+            StripLegend.class);
+
+    /**
+     * The strip for this layout, or null: in a FIXED-SIZE export ({@link #layoutForExportSize}) of a rectangular
+     * ROOT-LEFT tree with the legend column on, when the column is given up for the legends as they stand now (after
+     * {@link #fitLegendFontToColumn} and the label fit). It holds every legend at the right edge by default -- the
+     * shared and rank legends (unless the clade marks send them left), the Size-by legend, the pie legend when it holds
+     * the top right, the internal-taxonomy key, the domain and gene-family legends; a dragged one stays where it was
+     * put -- laid out left to right and wrapped, a list legend in columns, a name cut to the page width. These
+     * legends then do not try the room above the tree: the strip was kept for them.
+     * <p>
+     * At their ordinary size when the strip fits there; else drawn smaller, as the column would draw them
+     * ({@link #fitLegendFontToColumn}): the largest whole point size down to the labels' floor
+     * ({@link #autofitMinFontSize}) at which every legend fits the page width and the strip
+     * {@link #LEGEND_STRIP_MAX_SHARE} of its height. An 11 pt legend of seven rows beside 12 pt labels on an 85 mm
+     * page wants 102 pt of 241; the band is the page's to share with the tree.
+     * <p>
+     * Null when nothing would be in it, or when not even at the floor does it fit (then the legends float over the
+     * figure as before, at their ordinary size). Not on screen (the window's legends can be dragged), not in the other
+     * layouts (no legend column there), and not with the column turned off (the user chose floating legends).
+     */
+    private LegendStrip legendStripPlan() {
+        if ((_export_layout_height <= 0) || (_layout_width <= 0) || !legendColumnGivenUp()) {
+            return null;
+        }
+        final float cap = _legend_font_cap;
+        LegendStrip strip = legendStripAtThisSize();
+        if (strip != null) {
+            return strip;
+        }
+        final float floor = autofitMinFontSize();
+        _legend_font_cap = 0f;
+        for (float size = (float) Math.ceil(legendFont().getSize2D()); size >= floor; size -= 1f) {
+            _legend_font_cap = size;
+            // (the column fit tried every one of these sizes and gave the column up at each; were it granted at one
+            // after all, the strip would be the wrong answer and the width budget out of step with the paint)
+            if (legendColumnReserveWanted() > 0) {
+                continue;
+            }
+            strip = legendStripAtThisSize();
+            if (strip != null) {
+                return strip;
+            }
+        }
+        _legend_font_cap = cap; // not even at the floor: no strip, the legends as they were
+        return null;
+    }
+
+    /** The strip at the legend size in force now, or null: nothing in it, a legend wider than the page, or a strip
+     *  taller than {@link #LEGEND_STRIP_MAX_SHARE} of it. */
+    private LegendStrip legendStripAtThisSize() {
+        final int room = _layout_width - (2 * LEGEND_EDGE_INSET);
+        if (room <= 0) {
+            return null;
+        }
+        final java.util.List<StripLegend> kinds = new ArrayList<>();
+        final java.util.List<Dimension> sizes = new ArrayList<>();
+        final Rectangle anywhere = new Rectangle(0, 0, 100000, 100000);
+        _legend_strip_planned_cols.clear();
+        _legend_strip_planning = room;
+        try {
+            // exactly the legends rightEdgeLegendWidth counts, measured as an export draws them (no screen chrome)
+            if ((_shared_slot.offset == null) && !defaultLegendGoesLeft()) {
+                addStripLegend(kinds, sizes, StripLegend.SHARED, measureSharedLegend(false));
+            }
+            if (hasRankLegend() && (_rank_slot.offset == null) && !defaultLegendGoesLeft()) {
+                addStripLegend(kinds, sizes, StripLegend.RANK, measureRankLegend(false));
+            }
+            if (isSizeByProperty() && (_size_legend_offset == null)) {
+                addStripLegend(kinds, sizes, StripLegend.SIZE, measureLegend(g -> drawSizeLegend(g, anywhere, false)));
+            }
+            if (isShowAncestralPies() && (_ancestral_pie_legend_offset == null) && !sharedLegendHoldsTopRight()) {
+                addStripLegend(kinds, sizes, StripLegend.PIES,
+                        measureLegend(g -> drawAncestralPieLegend(g, anywhere, false, false)));
+            }
+            if ((_internal_taxa_key_offset == null) && getOptions().isShowInternalTaxonomyKey()) {
+                addStripLegend(kinds, sizes, StripLegend.TAXA_KEY,
+                        measureLegend(g -> drawInternalTaxonomyKey(g, anywhere, false)));
+            }
+            if ((_domain_legend_offset == null)
+                    && (getOptions().getDomainLabelMode() == Options.DOMAIN_LABEL_MODE.LEGEND)) {
+                addStripLegend(kinds, sizes, StripLegend.DOMAIN, measureLegend(g -> drawDomainLegend(g, anywhere, false)));
+            }
+            if ((_gene_legend_offset == null) && (_gene_label_mode == GeneTrack.LabelMode.LEGEND)) {
+                addStripLegend(kinds, sizes, StripLegend.GENE, measureLegend(g -> drawGeneLegend(g, anywhere, false)));
+            }
+        } finally {
+            _legend_strip_planning = 0;
+        }
+        if (kinds.isEmpty()) {
+            return null;
+        }
+        final java.util.List<Rectangle> boxes = flowStripBoxes(sizes, room, LEGEND_EDGE_INSET);
+        if (boxes == null) {
+            return null; // a legend wider than the page: it would be cut at the page's edge
+        }
+        final LegendStrip strip = new LegendStrip();
+        int bottom = 0;
+        for (int i = 0; i < kinds.size(); ++i) {
+            strip.boxes.put(kinds.get(i), boxes.get(i));
+            bottom = Math.max(bottom, boxes.get(i).y + boxes.get(i).height);
+        }
+        strip.cols.putAll(_legend_strip_planned_cols);
+        strip.height = LEGEND_STRIP_GAP + bottom + LEGEND_EDGE_INSET;
+        if (strip.height > (_export_layout_height * LEGEND_STRIP_MAX_SHARE)) {
+            return null;
+        }
+        return strip;
+    }
+
+    private static void addStripLegend(final java.util.List<StripLegend> kinds, final java.util.List<Dimension> sizes,
+                                       final StripLegend kind, final Dimension size) {
+        if (size != null) {
+            kinds.add(kind);
+            sizes.add(size);
+        }
+    }
+
+    /**
+     * Boxes of {@code sizes} laid out in reading order across a band {@code width} wide: left to right with
+     * {@code gap} between them, a new line below the tallest of the last when the next would pass the right edge. Null
+     * when one box alone is wider than the band.
+     */
+    static java.util.List<Rectangle> flowStripBoxes(final java.util.List<Dimension> sizes, final int width,
+                                                    final int gap) {
+        final java.util.List<Rectangle> boxes = new ArrayList<>();
+        int x = 0;
+        int y = 0;
+        int line_h = 0;
+        for (final Dimension d : sizes) {
+            if (d.width > width) {
+                return null;
+            }
+            if ((x > 0) && ((x + d.width) > width)) {
+                x = 0;
+                y += line_h + gap;
+                line_h = 0;
+            }
+            boxes.add(new Rectangle(x, y, d.width, d.height));
+            x += d.width + gap;
+            line_h = Math.max(line_h, d.height);
+        }
+        return boxes;
+    }
+
+    /** The height of the strip this layout keeps at the bottom of the page (0: none). */
+    private int legendStripHeight() {
+        return (_legend_strip == null) ? 0 : _legend_strip.height;
+    }
+
+    /** Whether {@code kind} is placed or measured for the strip now: while the strip is planned, or during an export's
+     *  legend pass that draws one and holds that legend. */
+    private boolean inLegendStrip(final StripLegend kind) {
+        if (_legend_strip_planning > 0) {
+            return true;
+        }
+        return (_legend_strip_origin != null) && (_legend_strip != null) && _legend_strip.boxes.containsKey(kind);
+    }
+
+    /** The width a legend of {@code kind} has in the strip, its box included: the page's less the insets while it is
+     *  planned for or drawn in the strip, else 0. */
+    private int stripListRoom(final StripLegend kind) {
+        if (_legend_strip_planning > 0) {
+            return _legend_strip_planning;
+        }
+        return inLegendStrip(kind) ? (_layout_width - (2 * LEGEND_EDGE_INSET)) : 0;
+    }
+
+    /**
+     * The columns a list legend of {@code kind} lays its entries ({@code widths}) out in, with {@code gap} between and
+     * {@code room} for all of them: in the strip as many as fit -- decided when the strip is PLANNED and kept for the
+     * paint -- else one.
+     */
+    private int[] listLegendColumnsFor(final StripLegend kind, final int[] widths, final int room, final int gap) {
+        if (_legend_strip_planning > 0) {
+            final int[] col_w = listLegendColumns(widths, room, gap);
+            _legend_strip_planned_cols.put(kind, col_w.length);
+            return col_w;
+        }
+        final Integer planned = inLegendStrip(kind) ? _legend_strip.cols.get(kind) : null;
+        return listLegendColumnsOf(widths, (planned == null) ? 1 : planned.intValue());
+    }
+
+    /** The widths of {@code cols} columns the entries {@code widths} fill row by row: each its widest entry's. */
+    static int[] listLegendColumnsOf(final int[] widths, final int cols) {
+        final int c = Math.max(1, Math.min(cols, Math.max(1, widths.length)));
+        final int[] col_w = new int[c];
+        for (int i = 0; i < widths.length; ++i) {
+            col_w[i % c] = Math.max(col_w[i % c], widths[i]);
+        }
+        return col_w;
+    }
+
+    /** The cut on an entry's text in the strip: {@code max_text}, or less when the strip's {@code content_room} (the
+     *  box's inside) less its swatch and gap, and {@code reserved} px after the text (a count), is narrower. */
+    private static int stripTextCut(final int max_text, final int content_room, final int swatch_and_gap,
+                                    final int reserved) {
+        if (content_room <= 0) {
+            return max_text;
+        }
+        return Math.max(1, Math.min(max_text, content_room - swatch_and_gap - reserved));
+    }
+
+    /** The top-left of {@code kind}'s box on the page when it goes to the strip in this legend pass, else null (it goes
+     *  where it always did). */
+    private Point stripSpot(final StripLegend kind) {
+        if ((_legend_strip_planning > 0) || !inLegendStrip(kind)) {
+            return null;
+        }
+        final Rectangle b = _legend_strip.boxes.get(kind);
+        return new Point(_legend_strip_origin.x + b.x, _legend_strip_origin.y + b.y);
+    }
+
+    /**
+     * The widths of the columns a list legend's entries ({@code widths}, each its swatch and text) are laid out in, row
+     * by row: as many columns as fit {@code room} with {@code gap} between them, each as wide as its widest entry --
+     * one column when {@code room} is 0 or even two would not fit.
+     */
+    static int[] listLegendColumns(final int[] widths, final int room, final int gap) {
+        final int n = widths.length;
+        if ((room > 0) && (n > 1)) {
+            for (int cols = n; cols > 1; --cols) {
+                final int[] col_w = new int[cols];
+                for (int i = 0; i < n; ++i) {
+                    col_w[i % cols] = Math.max(col_w[i % cols], widths[i]);
+                }
+                int total = (cols - 1) * gap;
+                for (final int w : col_w) {
+                    total += w;
+                }
+                if (total <= room) {
+                    return col_w;
+                }
+            }
+        }
+        int widest = 0;
+        for (final int w : widths) {
+            widest = Math.max(widest, w);
+        }
+        return new int[] { widest };
+    }
+
+    /** The total width of the columns {@link #listLegendColumns} laid out, the gaps included. */
+    static int listLegendWidth(final int[] col_w, final int gap) {
+        int total = (col_w.length - 1) * gap;
+        for (final int w : col_w) {
+            total += w;
+        }
+        return total;
+    }
+
+    /** The x of column {@code c} relative to the first, the gaps included. */
+    private static int listLegendColumnX(final int[] col_w, final int c, final int gap) {
+        int x = 0;
+        for (int i = 0; i < c; ++i) {
+            x += col_w[i] + gap;
+        }
+        return x;
+    }
+
+    /** Test hook: the strip this layout keeps -- per legend, its box relative to the strip -- or null. */
+    java.util.Map<String, Rectangle> legendStripForTest() {
+        if (_legend_strip == null) {
+            return null;
+        }
+        final java.util.Map<String, Rectangle> m = new java.util.LinkedHashMap<>();
+        for (final Map.Entry<StripLegend, Rectangle> e : _legend_strip.boxes.entrySet()) {
+            m.put(e.getKey().name(), new Rectangle(e.getValue()));
+        }
+        return m;
+    }
+
+    /** Test hook: {@link #legendStripHeight}. */
+    int legendStripHeightForTest() {
+        return legendStripHeight();
+    }
+
     final void setLegendOffsetForTest(final Point offset) {
         hookSlot().offset = offset;
     }
@@ -10724,11 +11041,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // tests ran inside a legend pass, so its mutation survives; kept for the same invariant.
         final java.util.List<Rectangle> saved_claims = _default_legend_claims;
         _default_legend_claims = null;
+        // ...and the legend strip's pass: a legend measured during it (for its column, say) is measured as it stands at
+        // the right edge, in one column -- only the strip's own planning measures the strip's form
+        final Point saved_strip_origin = _legend_strip_origin;
+        _legend_strip_origin = null;
         try {
             _last_legend_box_size = null;
             draw.accept(g);
             return _last_legend_box_size;
         } finally {
+            _legend_strip_origin = saved_strip_origin;
             g.dispose();
             _shared_slot.restore(saved_shared);
             _rank_slot.restore(saved_rank);
@@ -10752,9 +11074,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return claimDefaultLegendSpot(bounds, new Point(bounds.x + 10, bounds.y + 10), box_w, box_h);
         }
         if (_slot.offset == null) {
-            return topRightDefaultSpot(bounds, box_w, box_h);
+            final Point strip = stripSpot(slotStripLegend());
+            return (strip != null) ? strip : topRightDefaultSpot(bounds, box_w, box_h);
         }
         return legendTopLeftFor(bounds, getVisibleRect(), _slot.offset, box_w, box_h);
+    }
+
+    /** Which of the strip's legends the slot being drawn is. */
+    private StripLegend slotStripLegend() {
+        return (_slot == _rank_slot) ? StripLegend.RANK : StripLegend.SHARED;
     }
 
     /**
@@ -11491,8 +11819,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * 15 at 120 x 100 mm and 1 at the default 180 x 130 mm -- and none found room above the tree instead.
      * <p>
      * Not on screen: the window's legend keeps its size and can be dragged. Not when the column fits at the ordinary
-     * size (nothing changes), nor when it does not fit even at the floor (given up as before, at the ordinary size).
+     * size (nothing changes), nor when it does not fit even at the floor (given up as before, at the ordinary size;
+     * the export then puts it in the strip below the tree, {@link #legendStripPlan}).
      * Run before the label font auto-fit, which then shrinks the labels to the room the column leaves them.
+     * <p>
+     * The first size tried is the legend's OWN: a legend already at the floor because the labels are (6 pt beside 6 pt
+     * labels) has no smaller size to go to, but under a cap its swatch and padding shrink with its font
+     * ({@link #legendGeometryScale}) -- on the node-data-links demo at 85 mm that is the difference between a 102 pt
+     * column, refused, and 96, kept. An 11 pt legend's geometry is its ordinary one, so the first try changes nothing.
      */
     private void fitLegendFontToColumn() {
         _legend_font_cap = 0f;
@@ -11500,7 +11834,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         final float floor = autofitMinFontSize();
-        for (float size = (float) Math.ceil(legendFont().getSize2D()) - 1f; size >= floor; size -= 1f) {
+        for (float size = (float) Math.ceil(legendFont().getSize2D()); size >= floor; size -= 1f) {
             _legend_font_cap = size;
             if (legendColumnReserveWanted() > 0) {
                 return;
@@ -11513,7 +11847,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * What the categorical legend's swatch, gap and padding are multiplied by: the legend's font size over
      * {@link #PROPERTY_LEGEND_MIN_FONT_SIZE} while {@link #fitLegendFontToColumn} has capped the font, else 1. They are
      * fixed sizes (33 pt of a legend's width) made for an 11 pt legend: beside 6 pt text they were half of what an
-     * 85 mm page's column could give a legend. Only under the cap, so a legend nobody had to shrink keeps its look.
+     * 85 mm page's column could give a legend. Only under the cap, so a legend nobody had to shrink keeps its look
+     * (in the strip below the tree too: no cap there).
      */
     private double legendGeometryScale() {
         return (_legend_font_cap > 0f) ? Math.min(1.0, legendFont().getSize2D() / PROPERTY_LEGEND_MIN_FONT_SIZE) : 1.0;
@@ -11782,7 +12117,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int box_h = ((1 + labels.size() + (more_footer ? 1 : 0)) * row_h) + (2 * pad);
         final Point tl = legendTopLeft(bounds, box_w, box_h);
         final int x = tl.x;
-        final int y = clampLegendTop(bounds, tl.y, row_h, pad);
+        // (a legend in the strip stands below the frame the others are kept in)
+        final int y = inLegendStrip(slotStripLegend()) ? tl.y : clampLegendTop(bounds, tl.y, row_h, pad);
         if (draggable) {
             _slot.row_labels = labels; // nulls at the header rows -> a click there resolves to no taxon
             _slot.rows_top = y + pad + row_h;
@@ -11916,14 +12252,30 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final String sort_chip = _slot.sort_by_count ? "[by count]" : "[A-Z]";
         final String mode_chip_text = (draggable && mode_chip) ? "[gradient]" : null; // flip to a gradient
         final String more_text = "… +" + more + " more";
-        int text_w = fm.stringWidth(title) + (show_sort ? (gap + fm.stringWidth(sort_chip)) : 0)
+        // in the strip below the tree (content_room > 0) the value rows take as many columns as the page width holds
+        // (row by row), each name cut to the width there is, and the text is measured as the paint lays it out
+        final int content_room = stripListRoom(slotStripLegend()) - (2 * pad) - 4;
+        final boolean strip = content_room > 0;
+        int text_w = legendTextWidth(fm, title, strip) + (show_sort ? (gap + fm.stringWidth(sort_chip)) : 0)
                 + ((expand_chip != null) ? (gap + fm.stringWidth(expand_chip)) : 0)
                 + ((mode_chip_text != null) ? (gap + fm.stringWidth(mode_chip_text)) : 0);
+        final String[] entry_text = new String[shown];
+        final int[] entry_w = new int[shown];
+        int entry = 0;
         for (final String v : values.keySet()) {
-            text_w = Math.max(text_w, swatch + gap + fm.stringWidth(legendRowText(v, counts, fm, max_text_px)));
+            final Integer count = (counts == null) ? null : counts.get(v);
+            final int cut = stripTextCut(max_text_px, content_room, swatch + gap,
+                    (count == null) ? 0 : legendTextWidth(fm, " (" + count + ")", strip));
+            entry_text[entry] = legendRowText(v, counts, fm, cut, strip);
+            entry_w[entry] = swatch + gap + legendTextWidth(fm, entry_text[entry], strip);
+            ++entry;
         }
+        final int col_gap = 2 * gap;
+        final int[] col_w = listLegendColumnsFor(slotStripLegend(), entry_w, content_room, col_gap);
+        final int value_rows = (shown + col_w.length - 1) / col_w.length;
+        text_w = Math.max(text_w, listLegendWidth(col_w, col_gap));
         if (more_footer) {
-            text_w = Math.max(text_w, fm.stringWidth(more_text));
+            text_w = Math.max(text_w, legendTextWidth(fm, more_text, strip));
         }
         // a few extra px on the right so the longest value clears the border even
         // when PDF font metrics run slightly wider than AWT's stringWidth().
@@ -11932,13 +12284,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // in exports too (like "+N more"); it is NOT in _slot.row_labels, so a click on it is inert.
         final String no_value_text = "no value (" + missing + ")";
         if (missing > 0) {
-            text_w = Math.max(text_w, swatch + gap + fm.stringWidth(no_value_text));
+            text_w = Math.max(text_w, swatch + gap + legendTextWidth(fm, no_value_text, strip));
         }
         final int box_w = text_w + (2 * pad) + 4;
-        final int box_h = ((1 + shown + (more_footer ? 1 : 0) + ((missing > 0) ? 1 : 0)) * row_h) + (2 * pad);
+        final int box_h = ((1 + value_rows + (more_footer ? 1 : 0) + ((missing > 0) ? 1 : 0)) * row_h) + (2 * pad);
         final Point tl = legendTopLeft(bounds, box_w, box_h);
         final int x = tl.x;
-        final int y = clampLegendTop(bounds, tl.y, row_h, pad);
+        // (a legend in the strip stands below the frame the others are kept in)
+        final int y = inLegendStrip(slotStripLegend()) ? tl.y : clampLegendTop(bounds, tl.y, row_h, pad);
         if (draggable) {
             _slot.row_labels = new java.util.ArrayList<>(values.keySet());
             _slot.rows_top = y + pad + row_h; // first value row starts just below the title row
@@ -11975,13 +12328,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             g.drawString(mode_chip_text, chip_x, baseline);
             _slot.mode_toggle = new Rectangle(chip_x - 2, y + pad, chip_w + 4, row_h);
         }
+        entry = 0;
         for (final Map.Entry<String, Color> e : values.entrySet()) {
-            baseline += row_h;
+            final int ex = x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
+            final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
             g.setColor(e.getValue());
-            g.fillRect(x + pad, baseline - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
+            g.fillRect(ex, eb - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
             g.setColor(fg);
-            g.drawString(legendRowText(e.getKey(), counts, fm, max_text_px), x + pad + swatch + gap, baseline);
+            g.drawString(entry_text[entry], ex + swatch + gap, eb);
+            ++entry;
         }
+        baseline += value_rows * row_h;
         if (more_footer) { // "+N more": informative only now (also in exports); its control is in the title row
             baseline += row_h;
             g.drawString(more_text, x + pad, baseline);
@@ -12007,8 +12364,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** A legend row: the (clipped) value label followed by its count, e.g. {@code "USA (42)"}. */
     private String legendRowText(final String value, final Map<String, Integer> counts, final FontMetrics fm,
                                  final int max_px) {
+        return legendRowText(value, counts, fm, max_px, false);
+    }
+
+    /** As above, the cut measured as the strip measures ({@link #legendTextWidth}) when {@code strip}. */
+    private static String legendRowText(final String value, final Map<String, Integer> counts, final FontMetrics fm,
+                                        final int max_px, final boolean strip) {
         final Integer count = (counts == null) ? null : counts.get(value);
-        return clipToWidth(value, fm, max_px) + ((count != null) ? (" (" + count + ")") : "");
+        return clipToWidth(value, fm, max_px, strip) + ((count != null) ? (" (" + count + ")") : "");
     }
 
     /** Draws a gradient bar legend (low value to high value) for a continuous property.
@@ -12162,6 +12525,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (_size_legend_offset != null) {
             return legendTopLeftFor(bounds, getVisibleRect(), _size_legend_offset, box_w, box_h);
         }
+        final Point strip = stripSpot(StripLegend.SIZE);
+        if (strip != null) {
+            return strip;
+        }
         if (!sharedLegendHoldsTopRight()) {
             return topRightDefaultSpot(bounds, box_w, box_h); // the shared top-right default
         }
@@ -12196,14 +12563,31 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final String title = clipToWidth("Ancestral state: " + _ancestral_pie_trait, fm, max_text);
         final String more_text = "… +" + more + " more";
         int text_w = fm.stringWidth(title);
+        // the rows: one column, or in the strip below the tree as many as the page width holds
+        final int content_room = stripListRoom(StripLegend.PIES) - (2 * pad) - 4;
+        final boolean strip = content_room > 0;
+        text_w = legendTextWidth(fm, title, strip);
+        final int cut = stripTextCut(max_text, content_room, swatch + gap, 0);
+        final String[] entry_text = new String[shown];
+        final int[] entry_w = new int[shown];
+        int entry = 0;
         for (final String state : _ancestral_pie_colors.keySet()) {
-            text_w = Math.max(text_w, swatch + gap + fm.stringWidth(clipToWidth(state, fm, max_text)));
+            if (entry >= shown) {
+                break;
+            }
+            entry_text[entry] = clipToWidth(state, fm, cut, strip);
+            entry_w[entry] = swatch + gap + legendTextWidth(fm, entry_text[entry], strip);
+            ++entry;
         }
+        final int col_gap = 2 * gap;
+        final int[] col_w = listLegendColumnsFor(StripLegend.PIES, entry_w, content_room, col_gap);
+        final int value_rows = (shown + col_w.length - 1) / col_w.length;
+        text_w = Math.max(text_w, listLegendWidth(col_w, col_gap));
         if (more > 0) {
             text_w = Math.max(text_w, fm.stringWidth(more_text));
         }
         final int box_w = text_w + (2 * pad) + 4;
-        final int box_h = ((1 + shown + ((more > 0) ? 1 : 0)) * row_h) + (2 * pad);
+        final int box_h = ((1 + value_rows + ((more > 0) ? 1 : 0)) * row_h) + (2 * pad);
         final Point tl = ancestralPieLegendTopLeft(bounds, box_w, box_h);
         final int x = tl.x;
         final int y = tl.y;
@@ -12220,14 +12604,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (i >= shown) {
                 break;
             }
-            baseline += row_h;
+            final int ex = x + pad + listLegendColumnX(col_w, i % col_w.length, col_gap);
+            final int eb = baseline + (((i / col_w.length) + 1) * row_h);
             // swatch by GLOBAL index so it matches the wedge (color, or the gray ramp in B&W)
             g.setColor(bw ? TreePanelUtil.grayShade(i, n) : e.getValue());
-            g.fillRect(x + pad, baseline - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
+            g.fillRect(ex, eb - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
             g.setColor(fg);
-            g.drawString(clipToWidth(e.getKey(), fm, max_text), x + pad + swatch + gap, baseline);
+            g.drawString(entry_text[i], ex + swatch + gap, eb);
             ++i;
         }
+        baseline += value_rows * row_h;
         if (more > 0) {
             baseline += row_h;
             g.setColor(fg);
@@ -12256,7 +12642,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, bounds.x + 10),
                     Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h); // bottom-left
         }
-        return topRightDefaultSpot(bounds, box_w, box_h); // top-right
+        final Point strip = stripSpot(StripLegend.PIES);
+        return (strip != null) ? strip : topRightDefaultSpot(bounds, box_w, box_h); // top-right
     }
 
     /**
@@ -12281,6 +12668,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final FontMetrics fm = g.getFontMetrics();
         final int row_h = fm.getHeight() + 2;
         final String title = "Internal taxa";
+        // in the strip below the tree, each row cut to the page's width
+        final int content_room = stripListRoom(StripLegend.TAXA_KEY) - (2 * pad) - 4;
+        final boolean strip = content_room > 0;
+        final int cut = stripTextCut(max_text, content_room, 0, 0);
         final java.util.List<String> rows = new java.util.ArrayList<>();
         for (final Map.Entry<String, java.util.LinkedHashMap<String, Integer>> e : by_rank.entrySet()) {
             final StringBuilder sb = new StringBuilder(e.getKey()).append(": ");
@@ -12292,11 +12683,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 sb.append(t.getKey()).append(" (").append(t.getValue()).append(")");
                 first = false;
             }
-            rows.add(clipToWidth(sb.toString(), fm, max_text));
+            rows.add(clipToWidth(sb.toString(), fm, cut, strip));
         }
-        int text_w = fm.stringWidth(title);
+        int text_w = legendTextWidth(fm, title, strip);
         for (final String r : rows) {
-            text_w = Math.max(text_w, fm.stringWidth(r));
+            text_w = Math.max(text_w, legendTextWidth(fm, r, strip));
         }
         final int box_w = text_w + (2 * pad) + 4;
         final int box_h = ((1 + rows.size()) * row_h) + (2 * pad);
@@ -12321,6 +12712,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private Point internalTaxaKeyTopLeft(final Rectangle bounds, final int box_w, final int box_h) {
         if (_internal_taxa_key_offset != null) {
             return legendTopLeftFor(bounds, getVisibleRect(), _internal_taxa_key_offset, box_w, box_h);
+        }
+        final Point strip = stripSpot(StripLegend.TAXA_KEY);
+        if (strip != null) {
+            return strip;
         }
         return claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
                 Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h);
@@ -12355,11 +12750,26 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int row_h = fm.getHeight() + 2;
         final String title = "Protein domains (E ≤ 1e" + _domain_structure_e_value_thr_exp + ")";
         int text_w = fm.stringWidth(title);
+        // the rows: one column, or in the strip below the tree as many as the page width holds
+        final int content_room = stripListRoom(StripLegend.DOMAIN) - (2 * pad) - 4;
+        final boolean strip = content_room > 0;
+        text_w = legendTextWidth(fm, title, strip);
+        final int cut = stripTextCut(max_text, content_room, swatch + gap, 0);
+        final String[] entry_text = new String[values.size()];
+        final int[] entry_w = new int[values.size()];
+        int entry = 0;
         for (final String name : values.keySet()) {
-            text_w = Math.max(text_w, swatch + gap + fm.stringWidth(domainLegendRow(name, counts, fm, max_text)));
+            final Integer c = counts.get(name);
+            entry_text[entry] = clipToWidth(name + ((c != null) ? (" (" + c + ")") : ""), fm, cut, strip);
+            entry_w[entry] = swatch + gap + legendTextWidth(fm, entry_text[entry], strip);
+            ++entry;
         }
+        final int col_gap = 2 * gap;
+        final int[] col_w = listLegendColumnsFor(StripLegend.DOMAIN, entry_w, content_room, col_gap);
+        final int value_rows = (values.size() + col_w.length - 1) / col_w.length;
+        text_w = Math.max(text_w, listLegendWidth(col_w, col_gap));
         final int box_w = text_w + (2 * pad) + 4;
-        final int box_h = ((1 + values.size()) * row_h) + (2 * pad);
+        final int box_h = ((1 + value_rows) * row_h) + (2 * pad);
         final Point tl = domainLegendTopLeft(bounds, box_w, box_h);
         final int x = tl.x;
         final int y = tl.y;
@@ -12367,14 +12777,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _domain_legend_bounds = new Rectangle(x, y, box_w, box_h);
         }
         final Stroke saved_stroke = g.getStroke();
-        int baseline = drawLegendBox(g, x, y, box_w, box_h, pad, title, fm, false, false);
+        final int baseline = drawLegendBox(g, x, y, box_w, box_h, pad, title, fm, false, false);
         final Color fg = getTreeColorSet().getSequenceColor();
+        entry = 0;
         for (final Map.Entry<String, Color> en : values.entrySet()) {
-            baseline += row_h;
+            final int ex = x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
+            final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
             g.setColor(en.getValue());
-            g.fillRect(x + pad, (baseline - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
+            g.fillRect(ex, (eb - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
             g.setColor(fg);
-            g.drawString(domainLegendRow(en.getKey(), counts, fm, max_text), x + pad + swatch + gap, baseline);
+            g.drawString(entry_text[entry], ex + swatch + gap, eb);
+            ++entry;
         }
         g.setStroke(saved_stroke);
     }
@@ -12432,36 +12845,48 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final String ns = geneFamilyNamespace();
         final String title = "Gene families" + ((ns != null) ? (" (" + ns + ")") : "");
         int text_w = fm.stringWidth(title);
+        // the rows: one column, or in the strip below the tree as many as the page width holds
+        final int content_room = stripListRoom(StripLegend.GENE) - (2 * pad) - 4;
+        final boolean strip = content_room > 0;
+        text_w = legendTextWidth(fm, title, strip);
+        final int cut = stripTextCut(max_text, content_room, swatch + gap, 0);
+        final int[] entry_w = new int[rows.size()];
+        int entry = 0;
         for (final Object[] row : rows) {
-            row[0] = clipToWidth((String) row[0], fm, max_text);
-            text_w = Math.max(text_w, swatch + gap + fm.stringWidth((String) row[0]));
+            row[0] = clipToWidth((String) row[0], fm, cut, strip);
+            entry_w[entry++] = swatch + gap + legendTextWidth(fm, (String) row[0], strip);
         }
+        final int col_gap = 2 * gap;
+        final int[] col_w = listLegendColumnsFor(StripLegend.GENE, entry_w, content_room, col_gap);
+        final int value_rows = (rows.size() + col_w.length - 1) / col_w.length;
+        text_w = Math.max(text_w, listLegendWidth(col_w, col_gap));
         final int box_w = text_w + (2 * pad) + 4;
-        final int box_h = ((1 + rows.size()) * row_h) + (2 * pad);
+        final int box_h = ((1 + value_rows) * row_h) + (2 * pad);
+        final Point strip_spot = (_gene_legend_offset != null) ? null : stripSpot(StripLegend.GENE);
         final Point tl = (_gene_legend_offset != null)
                 ? legendTopLeftFor(bounds, getVisibleRect(), _gene_legend_offset, box_w, box_h)
-                : claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
-                        Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h);
+                : (strip_spot != null) ? strip_spot
+                        : claimDefaultLegendSpot(bounds,
+                                new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
+                                        Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)),
+                                box_w, box_h);
         if (draggable) {
             _gene_legend_bounds = new Rectangle(tl.x, tl.y, box_w, box_h);
         }
         final Stroke saved_stroke = g.getStroke();
-        int baseline = drawLegendBox(g, tl.x, tl.y, box_w, box_h, pad, title, fm, false, false);
+        final int baseline = drawLegendBox(g, tl.x, tl.y, box_w, box_h, pad, title, fm, false, false);
         final Color fg = getTreeColorSet().getSequenceColor();
+        entry = 0;
         for (final Object[] row : rows) {
-            baseline += row_h;
+            final int ex = tl.x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
+            final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
             g.setColor((Color) row[1]);
-            g.fillRect(tl.x + pad, (baseline - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
+            g.fillRect(ex, (eb - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
             g.setColor(fg);
-            g.drawString((String) row[0], tl.x + pad + swatch + gap, baseline);
+            g.drawString((String) row[0], ex + swatch + gap, eb);
+            ++entry;
         }
         g.setStroke(saved_stroke);
-    }
-
-    private String domainLegendRow(final String name, final Map<String, Integer> counts, final FontMetrics fm,
-                                   final int max_text) {
-        final Integer c = counts.get(name);
-        return clipToWidth(name + ((c != null) ? (" (" + c + ")") : ""), fm, max_text);
     }
 
     /** Collect the DISPLAYED domain names passing the E-value threshold -> box colour, ordered by first appearance with
@@ -12497,8 +12922,40 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (_domain_legend_offset != null) {
             return legendTopLeftFor(bounds, getVisibleRect(), _domain_legend_offset, box_w, box_h);
         }
+        final Point strip = stripSpot(StripLegend.DOMAIN);
+        if (strip != null) {
+            return strip;
+        }
         return claimDefaultLegendSpot(bounds, new Point(Math.max(bounds.x, (bounds.x + bounds.width) - box_w - 10),
                 Math.max(bounds.y, (bounds.y + bounds.height) - box_h - 10)), box_w, box_h);
+    }
+
+    /**
+     * A legend text's width: {@code fm}'s -- or, in the strip below the tree ({@code strip}), the larger of that and
+     * the font's FRACTIONAL width. A raster at an export's scale or a PDF lays text out near its fractional width,
+     * which on small type runs past the 1x metrics the strip is planned with (measured 2026-12-12: an 85 mm page's
+     * 220 pt legend, planned at 1x, drew 231 pt wide at 2x and reached the page's edge). Planned and drawn with this
+     * measure, the drawn legend is no wider than its plan.
+     */
+    private static int legendTextWidth(final FontMetrics fm, final String s, final boolean strip) {
+        final int w = fm.stringWidth(s);
+        return strip ? Math.max(w, (int) Math.ceil(fm.getFont().getStringBounds(s, FRC_FRACTIONAL).getWidth())) : w;
+    }
+
+    /** {@link #clipToWidth(String, FontMetrics, int)}, measured by {@link #legendTextWidth}. */
+    private static String clipToWidth(final String s, final FontMetrics fm, final int max_px, final boolean strip) {
+        if (!strip) {
+            return clipToWidth(s, fm, max_px);
+        }
+        if (legendTextWidth(fm, s, true) <= max_px) {
+            return s;
+        }
+        final String ellipsis = "…";
+        int len = s.length();
+        while ((len > 1) && (legendTextWidth(fm, s.substring(0, len) + ellipsis, true) > max_px)) {
+            --len;
+        }
+        return s.substring(0, len) + ellipsis;
     }
 
     private static String clipToWidth(final String s, final FontMetrics fm, final int max_px) {
@@ -20884,6 +21341,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.UNROOTED)
                 && (getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.CIRCULAR)) {
             _external_node_index = 0;
+            // a fixed-size export that gave up the legend column may keep a strip for the legends at the bottom of the
+            // page (legendStripPlan): everything pinned to the page bottom -- the scale bar and axis, the alignment
+            // ruler, the tree name, the grid lines' ends -- stands on top of it
+            final int tree_frame_height = graphics_file_height
+                    - (((to_pdf || to_graphics_file) && (_export_layout_height > 0)) ? legendStripHeight() : 0);
             // Position starting X of tree
             if (!_phylogeny.isRooted() /*|| ( _subtree_index > 0 )*/) {
                 _phylogeny.getRoot().setXcoord(TreePanel.MOVE);
@@ -20927,11 +21389,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     && (getScaleDistance() > 0.0) && !geologicAxisApplies() && !calendarAxisApplies()
                     && !breakLongBranchesActive();
             if (!vertical && scale_grid_shown) {
-                paintScaleGrid(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                paintScaleGrid(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
             }
             if (!vertical) {
                 // optional geologic grid lines at the fine-band boundaries (self-gated on the option + geologic axis)
-                paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
             }
             // Root-top/bottom: the tree is laid out logically (above); now rotate the whole canvas for the geometry
             // pass. Geometry (branches, boxes, triangles, halos) rides R for free; node TEXT is re-anchored upright
@@ -20946,10 +21408,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 // vertical parity: draw the scale grid INSIDE the R frame (before the node loop, behind the branches)
                 // so its logical vertical lines ride R into horizontal grid lines at each depth interval
                 if (scale_grid_shown) {
-                    paintScaleGrid(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                    paintScaleGrid(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
                 }
                 // optional geologic grid lines ride R the same way (logical lines -> horizontal grid lines by depth)
-                paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
             }
             _paint_visible = (!to_graphics_file && !to_pdf && !_no_view_cull_for_test) ? logicalVisibleRect() : null;
             _conf_strings_drawn = 0;
@@ -21046,7 +21508,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (!to_pdf && !to_graphics_file) {
                     paintAnnotationColumnDragMarker(g); // where a dragged column would land -- screen only
                 }
-                paintMsaTrack(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height); // MSA cells + ruler
+                paintMsaTrack(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height); // MSA cells + ruler
                 paintCladeBands(g); // clade boxes/bars over the tree -- node coords set by the loop above
                 paintAncestralPies(g, to_pdf, to_graphics_file); // per-node state pies, on top -- coords set above
                 paintTipImages(g); // tip images at the branch end (the label was shifted right to make room)
@@ -21109,7 +21571,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                             to_pdf,
                             to_graphics_file);
                 } else {
-                    paintScale(g, graphics_file_x, (graphics_file_y + graphics_file_height) - bottom_reserve, to_pdf,
+                    paintScale(g, graphics_file_x, (graphics_file_y + tree_frame_height) - bottom_reserve, to_pdf,
                             to_graphics_file);
                 }
             }
@@ -21117,13 +21579,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (vertical) {
                     paintScaleAxisVertical(g, to_pdf, to_graphics_file); // ruler down the breadth side, upright labels
                 } else {
-                    paintScaleAxis(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                    paintScaleAxis(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
                 }
             }
             if (geo_axis && !vertical) {
                 // horizontal (root-left) geologic axis: chrome floating at the viewport bottom (the vertical variant
                 // rode R inside the frame above, before the base transform was restored)
-                paintGeologicTimeAxis(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                paintGeologicTimeAxis(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
             }
             if (calendar_axis) {
                 // the calendar (absolute-date) axis is a tick ruler like the numeric scale axis -- chrome (upright
@@ -21131,7 +21593,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (vertical) {
                     paintCalendarAxisVertical(g, to_pdf, to_graphics_file);
                 } else {
-                    paintCalendarAxis(g, to_pdf, to_graphics_file, graphics_file_y, graphics_file_height);
+                    paintCalendarAxis(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
                 }
             }
             if (getOptions().isShowTreeName() && !ForesterUtil.isEmpty(getPhylogeny().getName())
@@ -21148,7 +21610,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                             scale_shown,
                             axis_shown_horizontal);
                 } else {
-                    paintTreeName(g, graphics_file_x, graphics_file_width, graphics_file_y + graphics_file_height,
+                    paintTreeName(g, graphics_file_x, graphics_file_width, graphics_file_y + tree_frame_height,
                             to_pdf, to_graphics_file, scale_shown, axis_shown_horizontal);
                 }
             }
@@ -21335,8 +21797,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean draw_annotation_legend = annotationLegendVisible();
             final boolean draw_color_legend = hasColorByPropertyLegend();
             final boolean legend_to_screen = !(to_pdf || to_graphics_file);
+            // a fixed-size export's legend strip (legendStripPlan) at the bottom of the page: the legends it holds go
+            // there (each default spot asks stripSpot before the room above the tree -- the strip was kept for them),
+            // every other one stays in the frame above it
+            final int strip_h = (!legend_to_screen && (_export_layout_height > 0)) ? legendStripHeight() : 0;
+            _legend_strip_origin = (strip_h > 0) ? new Point(graphics_file_x + LEGEND_EDGE_INSET,
+                    ((graphics_file_y + graphics_file_height) - strip_h) + LEGEND_STRIP_GAP) : null;
             final Rectangle categorical_bounds = legend_to_screen ? getVisibleRect()
-                    : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+                    : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height - strip_h);
             _room_above_tree = roomAboveTreeForLegends(categorical_bounds, legend_to_screen);
             if (draw_annotation_legend || draw_color_legend) {
                 // the shared slot: a header-focused annotation-column legend wins (the user just clicked it), else the
@@ -21365,8 +21833,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // render in every layout, so the legend shows in every layout too.
             if (isSizeByProperty()) {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
-                final Rectangle legend_bounds = to_screen ? getVisibleRect()
-                        : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+                final Rectangle legend_bounds = categorical_bounds; // above the strip, when there is one
                 drawSizeLegend(lg, legend_bounds, to_screen);
             }
             // ancestral-state pies have their OWN key (state -> color), drawn last so it can appear alongside the
@@ -21374,8 +21841,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // Pies draw in EVERY layout (rectangular family + circular/unrooted), so the legend is never orphaned.
             if (isShowAncestralPies()) {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
-                final Rectangle legend_bounds = to_screen ? getVisibleRect()
-                        : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+                final Rectangle legend_bounds = categorical_bounds; // above the strip, when there is one
                 drawAncestralPieLegend(lg, legend_bounds, to_screen,
                         (to_pdf || to_graphics_file) && getOptions().isExportBlackAndWhite());
             }
@@ -21383,8 +21849,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // alongside the others; a no-op unless the option is on AND the tree carries internal taxa.
             if (getOptions().isShowInternalTaxonomyKey()) {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
-                final Rectangle legend_bounds = to_screen ? getVisibleRect()
-                        : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+                final Rectangle legend_bounds = categorical_bounds; // above the strip, when there is one
                 drawInternalTaxonomyKey(lg, legend_bounds, to_screen);
             }
             // the protein-domain legend (LEGEND label mode): its own draggable slot, drawn last so an overlap grab
@@ -21392,8 +21857,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // E-value-cutoff aware. Layout-agnostic (rides every layout + export), like the other legends.
             {
                 final boolean to_screen = !(to_pdf || to_graphics_file);
-                final Rectangle legend_bounds = to_screen ? getVisibleRect()
-                        : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height);
+                final Rectangle legend_bounds = categorical_bounds; // above the strip, when there is one
                 drawDomainLegend(lg, legend_bounds, to_screen);
                 drawGeneLegend(lg, legend_bounds, to_screen); // the gene families, in the track's LEGEND mode
             }
@@ -21403,6 +21867,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             _default_legend_claims = null; // no pass, no claims -- also when a draw throws
             _room_above_tree = null;
+            _legend_strip_origin = null;
         }
         // reconcile the "Pulse Found Nodes" animation timer after EVERY screen paint (all layouts): starts it when a
         // hit halo was drawn (rectangular OR radial), stops it when none was (option off / no hit).

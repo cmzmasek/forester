@@ -33,7 +33,7 @@ import org.forester.phylogeny.Phylogeny;
  * export of a rectangular root-left tree, a right-edge legend too wide for its column at its ordinary size gets the
  * size that keeps the column, its swatch and padding shrinking with it, and the labels fit beside it -- instead of the
  * column being given up and the legend lying over the tree (on the demo trees with a legend: 41 of 42 at 85 x 85 mm
- * before, 11 after).
+ * before, 12 after; most of the rest then go to the strip below the tree, {@link LegendStripTest}).
  * <p>
  * Opened as aptx_render opens a tree (the legend column on), exported as the exporters lay out a page. Whether the
  * legend lies over the tree is measured as the paint sees it: each page is painted with the legends and with them in
@@ -44,7 +44,7 @@ import org.forester.phylogeny.Phylogeny;
  * <li>the gene-duplication demo at 85 x 85 mm: a legend that fits only with its swatch and padding shrunk with its
  * font; at the default size its 10 pt legend (the labels' size, nobody shrank it) keeps its look;</li>
  * <li>a legend too wide even at the floor (the node-data-links demo's long names at 85 x 85 mm): the column is given
- * up and the legend keeps its ordinary size;</li>
+ * up, and the legend is not over the tree (it goes below it, {@link LegendStripTest});</li>
  * <li>not on screen: a window too narrow for the column keeps the legend's size.</li>
  * </ul>
  */
@@ -131,13 +131,11 @@ public final class LegendSmallPageTest {
                 if ( small.column != 0 ) {
                     fail( ok, "node-data-links-none at 85 mm: precondition: too wide for any column, got " + small.column );
                 }
-                if ( small.cap != 0f ) {
-                    fail( ok, "node-data-links-none at 85 mm: not even at the floor -- the legend keeps its size, got a cap"
-                            + " of " + small.cap );
-                }
-                if ( small.legend_pt < PROPERTY_LEGEND_MIN() ) {
-                    fail( ok, "node-data-links-none at 85 mm: the legend keeps its ordinary size, got " + small.legend_pt
-                            + " pt" );
+                // not even at the floor: the column is given up -- and the legend goes below the tree
+                // (LegendStripTest; where not even the strip fits, it keeps its ordinary size there too)
+                if ( small.legend_over_tree > 0 ) {
+                    fail( ok, "node-data-links-none at 85 mm: no column, and the legend below the tree, not over it ("
+                            + small.legend_over_tree + " px)" );
                 }
             } );
         }
