@@ -33,6 +33,8 @@ import javax.swing.SwingUtilities;
 
 import org.forester.phylogeny.Phylogeny;
 import org.forester.phylogeny.PhylogenyNode;
+import org.forester.phylogeny.data.PropertiesList;
+import org.forester.phylogeny.data.Property;
 import org.forester.phylogeny.data.Taxonomy;
 
 /**
@@ -58,6 +60,9 @@ import org.forester.phylogeny.data.Taxonomy;
  * <li>crowded-tracks with the domain legend at 120 x 100 mm: two legends in the strip, side by side; and every other
  * legend the strip can hold, each by its own route there: Size by (on a line below the Color-by legend), the pie
  * legend, the gene-family legend, the internal-taxonomy key;</li>
+ * <li>clade-boxes-with-brackets at 180 x 130 and 120 x 100 mm: the legends the clade marks send LEFT (no column is
+ * kept for them) go to the strip too, the Color-by and the rank legend side by side; not on screen, not with the column
+ * off;</li>
  * <li>not on screen, and not with the column turned off.</li>
  * </ul>
  */
@@ -207,6 +212,46 @@ public final class LegendStripTest {
                     o.setDomainLabelMode( was );
                 }
             } );
+            // LEGENDS THE CLADE MARKS SEND LEFT: no column is kept for them (the brackets hold the right edge), and at
+            // their top-left corner they lay over the tree's first clades at every size -- in a fixed-size export they
+            // go to the strip, the Color-by and the rank legend side by side, each in fewer columns
+            withTree( "forester/demo/clade-boxes-with-brackets.xml", ok, ( mf, tp ) -> {
+                for( final double[] mm : new double[][] { { 180, 130 }, { 120, 100 } } ) {
+                    final String at = "clade-boxes-with-brackets at " + (int) mm[ 0 ] + " x " + (int) mm[ 1 ] + " mm";
+                    if ( !tp.legendDefaultGoesLeftForTest() ) {
+                        fail( ok, at + ": precondition: the clade marks send the legend left" );
+                    }
+                    final Page p = export( tp, mm[ 0 ], mm[ 1 ] );
+                    inStrip( ok, at, p, 2 );
+                    final Rectangle a = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
+                    final Rectangle b = ( p.plan == null ) ? null : p.plan.get( "RANK" );
+                    if ( ( a == null ) || ( b == null ) || ( b.y != a.y ) || ( b.x < ( a.x + a.width + 10 ) ) ) {
+                        fail( ok, at + ": the Color-by and the rank legend side by side, sharing a line (" + p.plan
+                                + ")" );
+                    }
+                }
+                // NOT WITH THE COLUMN OFF: the legends keep their corner, as on screen
+                tp.setReserveLegendColumn( false );
+                try {
+                    final Page off = export( tp, 180, 130 );
+                    if ( off.strip != 0 ) {
+                        fail( ok, "clade-boxes-with-brackets, the legend column off: no strip, got " + off.strip );
+                    }
+                    if ( ( off.legend_ink == null ) || ( off.legend_ink.x > 12 ) || ( off.legend_ink.y > 12 ) ) {
+                        fail( ok, "clade-boxes-with-brackets, the legend column off: the legends at the top left, got "
+                                + off.legend_ink );
+                    }
+                }
+                finally {
+                    tp.setReserveLegendColumn( true );
+                }
+                // NOT ON SCREEN
+                tp.calcParametersForPainting( 900, 700 );
+                if ( tp.legendStripHeightForTest() != 0 ) {
+                    fail( ok, "clade-boxes-with-brackets on screen: no strip, got " + tp.legendStripHeightForTest() );
+                }
+                mf.getMainPanel().getControlPanel().showWhole();
+            } );
             // EVERY LEGEND THE STRIP CAN HOLD goes there (each has its own default spot to route): Size by -- below the
             // Color-by legend on a page too narrow for both side by side --, the pie legend holding the top right,
             // the gene-family legend and the internal-taxonomy key
@@ -231,13 +276,34 @@ public final class LegendStripTest {
                 inStrip( ok, "genome-regions with its gene legend at 120 x 150 mm", export( tp, 120, 150 ), 1,
                          "GENE" );
             } );
-            withTree( internalTaxa(), ok, ( mf, tp ) -> {
+            withTree( internalTaxa( false ), ok, ( mf, tp ) -> {
                 final Options o = tp.getOptions();
                 final boolean was = o.isShowInternalTaxonomyKey();
                 o.setShowInternalTaxonomyKey( true );
                 try {
                     inStrip( ok, "a tree with internal taxa, its key shown, at 85 mm", export( tp, 85, 85 ), 1,
                              "TAXA_KEY" );
+                }
+                finally {
+                    o.setShowInternalTaxonomyKey( was );
+                }
+            } );
+            // TWO LEGENDS SHARING A LINE, a name cut to its share: the key's long order row beside a Color-by legend
+            withTree( internalTaxa( true ), ok, ( mf, tp ) -> {
+                final Options o = tp.getOptions();
+                final boolean was = o.isShowInternalTaxonomyKey();
+                o.setShowInternalTaxonomyKey( true );
+                try {
+                    tp.setColorByPropertyRef( "data:host" );
+                    final Page p = export( tp, 85, 85 );
+                    inStrip( ok, "internal taxa coloured by host at 85 mm", p, 2, "TAXA_KEY" );
+                    final Rectangle a = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
+                    final Rectangle b = ( p.plan == null ) ? null : p.plan.get( "TAXA_KEY" );
+                    if ( ( a == null ) || ( b == null ) || ( b.y != a.y )
+                            || ( ( a.width + b.width + 10 ) > ( p.w - 20 ) ) ) {
+                        fail( ok, "internal taxa coloured by host at 85 mm: the Color-by legend and the key share a line,"
+                                + " the key's rows cut to its share (" + p.plan + ")" );
+                    }
                 }
                 finally {
                     o.setShowInternalTaxonomyKey( was );
@@ -357,8 +423,9 @@ public final class LegendStripTest {
     }
 
     /** Nine tips under six orders, one of them holding a family: an internal-taxonomy key of two ranks whose order
-     *  row is longer than an 85 mm page is wide (it is cut to fit the strip). */
-    private static Phylogeny internalTaxa() {
+     *  row is longer than an 85 mm page is wide (it is cut to fit the strip); with {@code hosts} the tips carry a
+     *  text field, data:host. */
+    private static Phylogeny internalTaxa( final boolean hosts ) {
         final Phylogeny phy = new Phylogeny();
         phy.setRoot( node( node( taxon( "order", "Carnivora", taxon( "family", "Felidae", tip( "Felis catus" ),
                                                                       tip( "Panthera leo" ) ),
@@ -369,6 +436,16 @@ public final class LegendStripTest {
                            node( taxon( "order", "Lagomorpha", tip( "Oryctolagus cuniculus" ) ),
                                  taxon( "order", "Artiodactyla", tip( "Bos taurus" ) ) ) ) );
         phy.setRooted( true );
+        if ( hosts ) { // and a field to colour the tips by: three hosts
+            final String[] host = { "wild", "zoo", "farm" };
+            int i = 0;
+            for( final PhylogenyNode tip : phy.getExternalNodes() ) {
+                final PropertiesList pl = new PropertiesList();
+                pl.addProperty( new Property( "data:host", host[ i++ % host.length ], "", "xsd:string",
+                                              Property.AppliesTo.NODE ) );
+                tip.getNodeData().setProperties( pl );
+            }
+        }
         return phy;
     }
 

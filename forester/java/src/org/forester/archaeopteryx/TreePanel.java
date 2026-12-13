@@ -10561,6 +10561,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         /** A list legend's number of columns, decided once when planned: the paint's metrics run a little wider
          *  than the measurement's, and must not take a column away (a box one row taller than its band). */
         final java.util.EnumMap<StripLegend, Integer>   cols  = new java.util.EnumMap<>(StripLegend.class);
+        /** The width a list legend's columns and cut names were planned in: the paint lays them out in the same. */
+        int                                             list_room;
         int                                             height;
     }
 
@@ -10582,9 +10584,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * The strip for this layout, or null: in a FIXED-SIZE export ({@link #layoutForExportSize}) of a rectangular
      * ROOT-LEFT tree with the legend column on, when the column is given up for the legends as they stand now (after
      * {@link #fitLegendFontToColumn} and the label fit). It holds every legend at the right edge by default -- the
-     * shared and rank legends (unless the clade marks send them left), the Size-by legend, the pie legend when it holds
-     * the top right, the internal-taxonomy key, the domain and gene-family legends; a dragged one stays where it was
-     * put -- laid out left to right and wrapped, a list legend in columns, a name cut to the page width. These
+     * shared and rank legends, the Size-by legend, the pie legend when it holds the top right, the internal-taxonomy
+     * key, the domain and gene-family legends; a dragged one stays where it was put. And, column or no column, the
+     * shared and rank legends the clade marks send LEFT ({@link #legendsSentLeftForStrip}). Laid out left to right and
+     * wrapped, a list legend in columns, a name cut to the page width. These
      * legends then do not try the room above the tree: the strip was kept for them.
      * <p>
      * At their ordinary size when the strip fits there; else drawn smaller, as the column would draw them
@@ -10598,11 +10601,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * layouts (no legend column there), and not with the column turned off (the user chose floating legends).
      */
     private LegendStrip legendStripPlan() {
-        if ((_export_layout_height <= 0) || (_layout_width <= 0) || !legendColumnGivenUp()) {
+        if ((_export_layout_height <= 0) || (_layout_width <= 0)) {
+            return null;
+        }
+        final boolean given_up = legendColumnGivenUp();
+        if (!given_up && !legendsSentLeftForStrip()) {
             return null;
         }
         final float cap = _legend_font_cap;
-        LegendStrip strip = legendStripAtThisSize();
+        LegendStrip strip = legendStripAtThisSize(given_up);
         if (strip != null) {
             return strip;
         }
@@ -10612,10 +10619,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _legend_font_cap = size;
             // (the column fit tried every one of these sizes and gave the column up at each; were it granted at one
             // after all, the strip would be the wrong answer and the width budget out of step with the paint)
-            if (legendColumnReserveWanted() > 0) {
+            if (given_up && (legendColumnReserveWanted() > 0)) {
                 continue;
             }
-            strip = legendStripAtThisSize();
+            strip = legendStripAtThisSize(given_up);
             if (strip != null) {
                 return strip;
             }
@@ -10624,43 +10631,84 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return null;
     }
 
+    /**
+     * Whether the strip takes the legends the clade marks send LEFT ({@link #defaultLegendGoesLeft}): with the legend
+     * column on, in the rectangular root-left layout. Their corner is the top LEFT because the clade bars and brackets
+     * hold the right edge, so no column is ever kept for them; the top left is where the tree's first clades branch
+     * off, and there they lay over the tree at every size (the clade-boxes-with-brackets demo, even at the default
+     * 180 x 130 mm). On screen they stay where they were and can be dragged.
+     */
+    private boolean legendsSentLeftForStrip() {
+        return reservesLegendColumn() && defaultLegendGoesLeft();
+    }
+
     /** The strip at the legend size in force now, or null: nothing in it, a legend wider than the page, or a strip
-     *  taller than {@link #LEGEND_STRIP_MAX_SHARE} of it. */
-    private LegendStrip legendStripAtThisSize() {
+     *  taller than {@link #LEGEND_STRIP_MAX_SHARE} of it. {@code given_up}: the right-edge column is given up, so the
+     *  right-edge legends go there too (the ones sent left go whenever {@link #legendsSentLeftForStrip}). */
+    private LegendStrip legendStripAtThisSize(final boolean given_up) {
         final int room = _layout_width - (2 * LEGEND_EDGE_INSET);
         if (room <= 0) {
             return null;
         }
+        // each list legend as wide as the page allows -- or, with several, in fewer columns so they share a line
+        // (two legends of 13 rows each on a 180 mm page: stacked they fit a third of the page at 7 pt, side by side
+        // at a larger size); whichever band is lower
+        LegendStrip best = legendStripWithListRoom(given_up, room, room);
+        if (best == null) {
+            return null;
+        }
+        final int n = best.boxes.size();
+        if (n > 1) {
+            final LegendStrip shared_line = legendStripWithListRoom(given_up, room,
+                    (room - ((n - 1) * LEGEND_EDGE_INSET)) / n);
+            if ((shared_line != null) && (shared_line.height < best.height)) {
+                best = shared_line;
+            }
+        }
+        return (best.height > (_export_layout_height * LEGEND_STRIP_MAX_SHARE)) ? null : best;
+    }
+
+    /** The strip's legends measured with {@code list_room} for a list legend's columns and laid out across
+     *  {@code room}, or null: nothing in it, or a legend wider than the page. */
+    private LegendStrip legendStripWithListRoom(final boolean given_up, final int room, final int list_room) {
         final java.util.List<StripLegend> kinds = new ArrayList<>();
         final java.util.List<Dimension> sizes = new ArrayList<>();
         final Rectangle anywhere = new Rectangle(0, 0, 100000, 100000);
         _legend_strip_planned_cols.clear();
-        _legend_strip_planning = room;
+        _legend_strip_planning = list_room;
         try {
-            // exactly the legends rightEdgeLegendWidth counts, measured as an export draws them (no screen chrome)
-            if ((_shared_slot.offset == null) && !defaultLegendGoesLeft()) {
+            // the legends rightEdgeLegendWidth counts, when their column is given up, and the shared and rank legends
+            // when the clade marks send them left; measured as an export draws them (no screen chrome)
+            final boolean left = defaultLegendGoesLeft();
+            final boolean shared_and_rank = left ? legendsSentLeftForStrip() : given_up;
+            if ((_shared_slot.offset == null) && shared_and_rank) {
                 addStripLegend(kinds, sizes, StripLegend.SHARED, measureSharedLegend(false));
             }
-            if (hasRankLegend() && (_rank_slot.offset == null) && !defaultLegendGoesLeft()) {
+            if (hasRankLegend() && (_rank_slot.offset == null) && shared_and_rank) {
                 addStripLegend(kinds, sizes, StripLegend.RANK, measureRankLegend(false));
             }
-            if (isSizeByProperty() && (_size_legend_offset == null)) {
-                addStripLegend(kinds, sizes, StripLegend.SIZE, measureLegend(g -> drawSizeLegend(g, anywhere, false)));
-            }
-            if (isShowAncestralPies() && (_ancestral_pie_legend_offset == null) && !sharedLegendHoldsTopRight()) {
-                addStripLegend(kinds, sizes, StripLegend.PIES,
-                        measureLegend(g -> drawAncestralPieLegend(g, anywhere, false, false)));
-            }
-            if ((_internal_taxa_key_offset == null) && getOptions().isShowInternalTaxonomyKey()) {
-                addStripLegend(kinds, sizes, StripLegend.TAXA_KEY,
-                        measureLegend(g -> drawInternalTaxonomyKey(g, anywhere, false)));
-            }
-            if ((_domain_legend_offset == null)
-                    && (getOptions().getDomainLabelMode() == Options.DOMAIN_LABEL_MODE.LEGEND)) {
-                addStripLegend(kinds, sizes, StripLegend.DOMAIN, measureLegend(g -> drawDomainLegend(g, anywhere, false)));
-            }
-            if ((_gene_legend_offset == null) && (_gene_label_mode == GeneTrack.LabelMode.LEGEND)) {
-                addStripLegend(kinds, sizes, StripLegend.GENE, measureLegend(g -> drawGeneLegend(g, anywhere, false)));
+            if (given_up) { // the right-edge legends, their column given up (else they keep it, or have none)
+                if (isSizeByProperty() && (_size_legend_offset == null)) {
+                    addStripLegend(kinds, sizes, StripLegend.SIZE,
+                            measureLegend(g -> drawSizeLegend(g, anywhere, false)));
+                }
+                if (isShowAncestralPies() && (_ancestral_pie_legend_offset == null) && !sharedLegendHoldsTopRight()) {
+                    addStripLegend(kinds, sizes, StripLegend.PIES,
+                            measureLegend(g -> drawAncestralPieLegend(g, anywhere, false, false)));
+                }
+                if ((_internal_taxa_key_offset == null) && getOptions().isShowInternalTaxonomyKey()) {
+                    addStripLegend(kinds, sizes, StripLegend.TAXA_KEY,
+                            measureLegend(g -> drawInternalTaxonomyKey(g, anywhere, false)));
+                }
+                if ((_domain_legend_offset == null)
+                        && (getOptions().getDomainLabelMode() == Options.DOMAIN_LABEL_MODE.LEGEND)) {
+                    addStripLegend(kinds, sizes, StripLegend.DOMAIN,
+                            measureLegend(g -> drawDomainLegend(g, anywhere, false)));
+                }
+                if ((_gene_legend_offset == null) && (_gene_label_mode == GeneTrack.LabelMode.LEGEND)) {
+                    addStripLegend(kinds, sizes, StripLegend.GENE,
+                            measureLegend(g -> drawGeneLegend(g, anywhere, false)));
+                }
             }
         } finally {
             _legend_strip_planning = 0;
@@ -10679,10 +10727,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             bottom = Math.max(bottom, boxes.get(i).y + boxes.get(i).height);
         }
         strip.cols.putAll(_legend_strip_planned_cols);
+        strip.list_room = list_room;
         strip.height = LEGEND_STRIP_GAP + bottom + LEGEND_EDGE_INSET;
-        if (strip.height > (_export_layout_height * LEGEND_STRIP_MAX_SHARE)) {
-            return null;
-        }
         return strip;
     }
 
@@ -10735,13 +10781,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return (_legend_strip_origin != null) && (_legend_strip != null) && _legend_strip.boxes.containsKey(kind);
     }
 
-    /** The width a legend of {@code kind} has in the strip, its box included: the page's less the insets while it is
-     *  planned for or drawn in the strip, else 0. */
+    /** The width a legend of {@code kind} has in the strip, its box included -- the page's less the insets, or a share
+     *  of it when legends share a line -- while it is planned for or drawn in the strip, else 0. */
     private int stripListRoom(final StripLegend kind) {
         if (_legend_strip_planning > 0) {
             return _legend_strip_planning;
         }
-        return inLegendStrip(kind) ? (_layout_width - (2 * LEGEND_EDGE_INSET)) : 0;
+        return inLegendStrip(kind) ? _legend_strip.list_room : 0;
     }
 
     /**
@@ -11070,8 +11116,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // The never-dragged default is the top-RIGHT corner, which is exactly where the clade bar/bracket
             // columns are -- an annotated figure would open with its legend sitting on top of the marks it
             // describes (and, with several nested columns, hiding whole ranks of them). Start on the left
-            // instead, above the root, where a root-left tree has room. Dragging still overrides this.
-            return claimDefaultLegendSpot(bounds, new Point(bounds.x + 10, bounds.y + 10), box_w, box_h);
+            // instead, above the root, where a root-left tree has room. Dragging still overrides this. A
+            // fixed-size export puts it in the strip below the tree when there is one (legendsSentLeftForStrip).
+            final Point strip = stripSpot(slotStripLegend());
+            return (strip != null) ? strip
+                    : claimDefaultLegendSpot(bounds, new Point(bounds.x + 10, bounds.y + 10), box_w, box_h);
         }
         if (_slot.offset == null) {
             final Point strip = stripSpot(slotStripLegend());
