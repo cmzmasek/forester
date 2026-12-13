@@ -11304,6 +11304,40 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return (_rank_legend != null) && !_rank_legend.isEmpty();
     }
 
+    /**
+     * Whether the rank legend would only REPEAT the Color-by legend -- the same taxa, each in the same colour with the
+     * same count (so the same "no value" row: both count the same visible tips) -- and is therefore not drawn, in any
+     * layout, on screen or in an export (Christian, 2026-12-13, "merge into one": the clade-boxes-with-brackets demo
+     * keyed its tip dots and its genus boxes with two identical 13-row legends, Color by: Genus and Taxonomy: genus).
+     * The one legend keys both: a clade mark wears the Color-by colour of a taxon Color by also shows, so recolouring a
+     * row recolours both. Where anything differs the two say different things and both stay: another rank or several
+     * (their taxa differ), Colorize Subtrees' own colours, a tip the clade rule places by its ancestor's taxon while
+     * Color by finds no value on it (the counts differ), a gradient -- and where the shared slot shows a focused
+     * annotation column's legend instead of the Color-by one.
+     */
+    private boolean rankLegendRepeatsColorBy() {
+        // (a gradient's or an empty view's scheme has no value colours: it never equals a rank legend)
+        if (!hasRankLegend() || annotationLegendVisible() || (_property_color_scheme == null)) {
+            return false; // a focused annotation column's legend holds the shared slot: the rank legend is the key
+        }
+        final Map<String, Color> colors = _property_color_scheme.getValueColors();
+        final Map<String, Integer> counts = _property_color_scheme.getValueCounts();
+        if (!_rank_legend.equals(colors)) {
+            return false;
+        }
+        for (final String taxon : _rank_legend.keySet()) {
+            if (legendCount(_rank_legend_counts, taxon) != legendCount(counts, taxon)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Test hook: {@link #rankLegendRepeatsColorBy}. */
+    final boolean rankLegendRepeatsColorByForTest() {
+        return rankLegendRepeatsColorBy();
+    }
+
     /** Test hook: the current legend color for {@code taxon} (rank/clade legend), or null. */
     final Color rankLegendColor(final String taxon) {
         return (_rank_legend == null) ? null : _rank_legend.get(taxon);
@@ -12084,6 +12118,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** Draws the "Colorize Subtrees via Taxonomic Rank" legend (taxon -> color, with tip counts); draggable. */
     private void drawRankLegend(final Graphics2D g, final Rectangle bounds, final boolean draggable) {
         if (!hasRankLegend()) {
+            return;
+        }
+        if (rankLegendRepeatsColorBy()) {
+            _slot.bounds = null; // not drawn: no hit region left from an earlier paint
+            clearLegendRowControls();
             return;
         }
         noteLegendSubject("rank:" + _rank_legend_title);

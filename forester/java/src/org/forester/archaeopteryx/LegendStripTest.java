@@ -60,9 +60,9 @@ import org.forester.phylogeny.data.Taxonomy;
  * <li>crowded-tracks with the domain legend at 120 x 100 mm: two legends in the strip, side by side; and every other
  * legend the strip can hold, each by its own route there: Size by (on a line below the Color-by legend), the pie
  * legend, the gene-family legend, the internal-taxonomy key;</li>
- * <li>clade-boxes-with-brackets at 180 x 130 and 120 x 100 mm: the legends the clade marks send LEFT (no column is
- * kept for them) go to the strip too, the Color-by and the rank legend side by side; not on screen, not with the column
- * off;</li>
+ * <li>clade-boxes-with-brackets from 180 x 130 down to 76 x 76 mm: the legend the clade marks send LEFT (no column is
+ * kept for it) goes to the strip too -- one legend, its genus boxes' repeating one not drawn; coloured by family, two,
+ * side by side; not on screen, not with the column off;</li>
  * <li>not on screen, and not with the column turned off.</li>
  * </ul>
  */
@@ -214,21 +214,34 @@ public final class LegendStripTest {
             } );
             // LEGENDS THE CLADE MARKS SEND LEFT: no column is kept for them (the brackets hold the right edge), and at
             // their top-left corner they lay over the tree's first clades at every size -- in a fixed-size export they
-            // go to the strip, the Color-by and the rank legend side by side, each in fewer columns
+            // go to the strip. Coloured by genus, as it opens, its genus boxes' legend only repeats the Color-by legend
+            // and is not drawn (LegendRepeatTest): one legend, at every size down to a 76 mm column
             withTree( "forester/demo/clade-boxes-with-brackets.xml", ok, ( mf, tp ) -> {
-                for( final double[] mm : new double[][] { { 180, 130 }, { 120, 100 } } ) {
-                    final String at = "clade-boxes-with-brackets at " + (int) mm[ 0 ] + " x " + (int) mm[ 1 ] + " mm";
+                for( final double[] mm : new double[][] { { 180, 130 }, { 120, 100 }, { 85, 85 }, { 76.2, 76.2 } } ) {
+                    final String at = "clade-boxes-with-brackets at " + mm[ 0 ] + " x " + mm[ 1 ] + " mm";
                     if ( !tp.legendDefaultGoesLeftForTest() ) {
                         fail( ok, at + ": precondition: the clade marks send the legend left" );
                     }
-                    final Page p = export( tp, mm[ 0 ], mm[ 1 ] );
-                    inStrip( ok, at, p, 2 );
-                    final Rectangle a = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
-                    final Rectangle b = ( p.plan == null ) ? null : p.plan.get( "RANK" );
-                    if ( ( a == null ) || ( b == null ) || ( b.y != a.y ) || ( b.x < ( a.x + a.width + 10 ) ) ) {
-                        fail( ok, at + ": the Color-by and the rank legend side by side, sharing a line (" + p.plan
-                                + ")" );
+                    inStrip( ok, at, export( tp, mm[ 0 ], mm[ 1 ] ), 1, "SHARED" );
+                }
+                // coloured by FAMILY the two legends differ: both go to the strip, sharing a line, each in fewer columns
+                tp.setColorByPropertyRef( "ncbi:family" );
+                try {
+                    for( final double[] mm : new double[][] { { 180, 130 }, { 120, 100 } } ) {
+                        final String at = "clade-boxes-with-brackets coloured by family at " + mm[ 0 ] + " x " + mm[ 1 ]
+                                + " mm";
+                        final Page p = export( tp, mm[ 0 ], mm[ 1 ] );
+                        inStrip( ok, at, p, 2 );
+                        final Rectangle a = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
+                        final Rectangle b = ( p.plan == null ) ? null : p.plan.get( "RANK" );
+                        if ( ( a == null ) || ( b == null ) || ( b.y != a.y ) || ( b.x < ( a.x + a.width + 10 ) ) ) {
+                            fail( ok, at + ": the Color-by and the rank legend side by side, sharing a line (" + p.plan
+                                    + ")" );
+                        }
                     }
+                }
+                finally {
+                    tp.setColorByPropertyRef( "ncbi:genus" );
                 }
                 // NOT WITH THE COLUMN OFF: the legends keep their corner, as on screen
                 tp.setReserveLegendColumn( false );

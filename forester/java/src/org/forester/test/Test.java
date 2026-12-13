@@ -2081,6 +2081,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("One legend where two would repeat each other: ");
+        if (org.forester.archaeopteryx.LegendRepeatTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Clustergram layout (render): ");
         if (org.forester.archaeopteryx.ClustergramRenderTest.test()) {
             System.out.println("OK.");
