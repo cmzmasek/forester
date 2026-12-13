@@ -53,8 +53,8 @@ import org.forester.phylogeny.data.Taxonomy;
  * <li>nextstrain-ncov at 85 mm: its time axis and name stand above the strip;</li>
  * <li>node-data-links-none at 85 mm: names longer than the page cut to fit it; at 85 x 40 mm not even 6 pt fits a
  * third of the page -- no strip, the legend as it was;</li>
- * <li>node-data-links at 85 mm: a 6 pt legend whose swatches shrink with it keeps its COLUMN (the fit tries the
- * legend's own size first) -- no strip;</li>
+ * <li>node-data-links, labels at 6 pt, at page widths from 80 to 95 mm: somewhere a 6 pt legend whose swatches
+ * shrink with it keeps its COLUMN (the fit tries the legend's own size first) -- no strip;</li>
  * <li>crowded-tracks with the domain legend at 120 x 100 mm: two legends in the strip, side by side; and every other
  * legend the strip can hold, each by its own route there: Size by (on a line below the Color-by legend), the pie
  * legend, the gene-family legend, the internal-taxonomy key;</li>
@@ -158,19 +158,35 @@ public final class LegendStripTest {
                 }
             } );
             withTree( "forester/demo/node-data-links.xml", ok, ( mf, tp ) -> {
-                final Page p = export( tp, 85, 85 );
-                if ( p.tip_pt != 6f ) {
-                    fail( ok, "node-data-links at 85 mm: precondition: 6 pt labels, got " + p.tip_pt );
+                // labels at 6 pt as the font-size control sets them -- the label fit alone lands on 6 pt here and on 7
+                // on Linux and Windows (CI, 2026-12-13) -- so the legend's own size is the floor on every platform
+                mf.getMainPanel().getTreeFontSet().setUserFontSize( 6 );
+                mf.getMainPanel().getControlPanel().showWhole();
+                // across page widths the column goes from refused to kept with full swatches; in between lies a band
+                // where only the legend's own 6 pt with its swatches shrunk keeps it (a few mm wide, where exactly
+                // depends on the platform's metrics)
+                int reached = 0;
+                for( int mm = 80; mm <= 95; ++mm ) {
+                    final Page p = export( tp, mm, 85 );
+                    if ( p.tip_pt != 6f ) {
+                        fail( ok, "node-data-links at " + mm + " mm: precondition: 6 pt labels, got " + p.tip_pt );
+                        return;
+                    }
+                    if ( ( p.column > 0 ) && ( p.cap != 0f ) ) {
+                        if ( ( p.cap != 6f ) || ( p.legend_pt != 6f ) || !( p.geometry < 1.0 ) ) {
+                            fail( ok, "node-data-links at " + mm + " mm: a column kept under a cap keeps it at the legend's"
+                                    + " own 6 pt, its swatches shrunk (cap " + p.cap + ", " + p.legend_pt
+                                    + " pt, geometry " + p.geometry + ")" );
+                        }
+                        if ( p.strip != 0 ) {
+                            fail( ok, "node-data-links at " + mm + " mm: a kept column needs no strip, got " + p.strip );
+                        }
+                        ++reached;
+                    }
                 }
-                if ( p.column <= 0 ) {
-                    fail( ok, "node-data-links at 85 mm: a 6 pt legend with its swatches shrunk keeps its column" );
-                }
-                if ( ( p.cap != 6f ) || ( p.legend_pt != 6f ) || !( p.geometry < 1.0 ) ) {
-                    fail( ok, "node-data-links at 85 mm: the column kept at the legend's own 6 pt, its swatches shrunk"
-                            + " (cap " + p.cap + ", " + p.legend_pt + " pt, geometry " + p.geometry + ")" );
-                }
-                if ( p.strip != 0 ) {
-                    fail( ok, "node-data-links at 85 mm: a kept column needs no strip, got " + p.strip );
+                if ( reached == 0 ) {
+                    fail( ok, "node-data-links between 80 and 95 mm: at some width a 6 pt legend beside 6 pt labels keeps"
+                            + " its column with its swatches shrunk -- none found" );
                 }
             } );
             withTree( "forester/demo/crowded-tracks.xml", ok, ( mf, tp ) -> {
