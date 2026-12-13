@@ -40,9 +40,7 @@ import org.forester.util.ForesterUtil;
 public final class aptx_render {
 
     final static private String PRG_NAME    = "aptx_render";
-    final static private String PRG_VERSION = "1.0.0";
     final static private String PRG_DESC    = "render a phylogeny to a publication-ready figure";
-    final static private String PRG_DATE    = "2026-08-30";
     final static private String E_MAIL      = "phyloxml@gmail.com";
     final static private String WWW         = "https://cmzmasek.github.io/archaeopteryx/";
 
@@ -53,8 +51,9 @@ public final class aptx_render {
         // FIRST, before any Archaeopteryx class loads: render from defaults, not from the operator's own
         // saved GUI settings -- otherwise the same command gives a different figure on a different machine.
         FigureRenderer.isolateSettings();
-        ForesterUtil.printProgramInformation( PRG_NAME, PRG_DESC, PRG_VERSION, PRG_DATE, E_MAIL, WWW,
-                                              ForesterUtil.getForesterLibraryInformation() );
+        // the version is Archaeopteryx's: aptx_render ships in its jar and draws with its code
+        ForesterUtil.printProgramInformation( PRG_NAME, PRG_DESC, FigureRenderer.version(), FigureRenderer.date(),
+                                              E_MAIL, WWW, ForesterUtil.getForesterLibraryInformation() );
         CommandLineArguments cla = null;
         try {
             cla = new CommandLineArguments( args );

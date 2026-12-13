@@ -107,7 +107,65 @@ public final class AptxRenderTest {
         if ( ( default_size == null ) || !( default_size.endsWith( "mm" ) || default_size.endsWith( "in" ) ) ) {
             return fail( "the default figure size must be a PHYSICAL size, got \"" + default_size + "\"" );
         }
-        return smallPixelPageNoteOk() && settingsIsolationOk();
+        // each check runs whatever the one before it found: one failure must not hide the next
+        boolean ok = smallPixelPageNoteOk();
+        ok &= settingsIsolationOk();
+        ok &= bannerOk();
+        return ok;
+    }
+
+    /**
+     * aptx_render's banner gives ARCHAEOPTERYX's version and date -- the program ships in its jar and draws with its
+     * code; through 0.11.212 it said a frozen "1.0.0 (2026-08-30)" of its own. Run as a user runs it, in a fresh
+     * process ({@code -help}: no display, no files).
+     */
+    private static boolean bannerOk() {
+        try {
+            final String java_bin = System.getProperty( "java.home" ) + File.separator + "bin" + File.separator + "java";
+            final java.util.List<String> cmd = new java.util.ArrayList<>( Arrays.asList( java_bin,
+                    "-Djava.awt.headless=true", "-cp", System.getProperty( "java.class.path" ) ) );
+            if ( System.getProperty( "archaeopteryx.cache.dir" ) != null ) {
+                cmd.add( 1, "-Darchaeopteryx.cache.dir=" + System.getProperty( "archaeopteryx.cache.dir" ) );
+            }
+            cmd.add( "org.forester.application.aptx_render" );
+            cmd.add( "-help" );
+            // output to a file, not a pipe: a hung child then fails at the timeout instead of hanging the suite. Run
+            // in user.dir: the suite's class path is relative to it, and a child left in the OS working directory
+            // (another, when the suite is started elsewhere with -Duser.dir) would not find aptx_render
+            final File out = File.createTempFile( "aptx-render-banner", ".txt" );
+            out.deleteOnExit();
+            final Process p = new ProcessBuilder( cmd ).directory( new File( System.getProperty( "user.dir" ) ) )
+                    .redirectErrorStream( true ).redirectOutput( out ).start();
+            if ( !p.waitFor( 60, java.util.concurrent.TimeUnit.SECONDS ) ) {
+                p.destroyForcibly();
+                return fail( "aptx_render -help did not finish within 60 s" );
+            }
+            final String said = new String( Files.readAllBytes( out.toPath() ), java.nio.charset.StandardCharsets.UTF_8 );
+            // the banner line itself, wherever it is: the JVM may say something first on stderr (merged here, so a
+            // failure shows it), e.g. "Picked up JAVA_TOOL_OPTIONS: ..."
+            String first = null;
+            for( final String line : said.split( "\\r?\\n" ) ) {
+                if ( line.startsWith( "aptx_render - " ) ) {
+                    first = line.trim();
+                    break;
+                }
+            }
+            if ( ( p.exitValue() != 0 ) || ( first == null ) ) {
+                return fail( "aptx_render -help: no banner (exit " + p.exitValue() + "): " + said );
+            }
+            final String version = AptxConstants.VERSION + " (" + AptxConstants.PRG_DATE + ")";
+            if ( !first.endsWith( version ) ) {
+                return fail( "aptx_render's banner should give Archaeopteryx's version, " + version + ": " + first );
+            }
+            if ( said.contains( "1.0.0 (2026-08-30)" ) ) {
+                return fail( "aptx_render still says its frozen 1.0.0 (2026-08-30): " + first );
+            }
+            return true;
+        }
+        catch ( final Exception e ) {
+            e.printStackTrace();
+            return fail( "could not run aptx_render -help: " + e );
+        }
     }
 
     /**

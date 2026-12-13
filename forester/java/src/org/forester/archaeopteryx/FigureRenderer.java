@@ -102,6 +102,17 @@ public final class FigureRenderer {
     private FigureRenderer() {
     }
 
+    /** The version aptx_render reports: Archaeopteryx's own -- it ships in the program's jar and draws with its
+     *  code (through 0.11.212 its banner said a frozen "1.0.0 (2026-08-30)" of its own). */
+    public static String version() {
+        return AptxConstants.VERSION;
+    }
+
+    /** The date of {@link #version()}. */
+    public static String date() {
+        return AptxConstants.PRG_DATE;
+    }
+
     /**
      * Points the Archaeopteryx settings directory at a throwaway location. MUST be called before any
      * Archaeopteryx class is loaded -- i.e. the first statement of a tool's {@code main} -- or the saved
