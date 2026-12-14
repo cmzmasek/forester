@@ -107,9 +107,16 @@ public final class LegendColumnTest {
             lines[ 0 ] = String.join( "\t", header );
             final NodeDataImporter.Table table = NodeDataImporter.parseTable( String.join( "\n", lines ) );
             NodeDataImporter.apply( phy, table, table.defaultKeyColumn(), NodeDataImporter.MatchBy.TIP_NAME );
+            // two fields: the family the boxes show, and a source to colour by -- coloured by family too, the boxes'
+            // legend would only repeat the Color-by legend and is not drawn (LegendRepeatTest), and two legends are
+            // what is stacked here
+            int i = 0;
             for( final org.forester.phylogeny.PhylogenyNode t : phy.getExternalNodes() ) {
                 t.getNodeData().getProperties().addProperty( new org.forester.phylogeny.data.Property( "meta:family",
                         t.getName().startsWith( "Sma" ) ? "Yersiniaceae" : "Enterobacteriaceae", "", "xsd:string",
+                        org.forester.phylogeny.data.Property.AppliesTo.NODE ) );
+                t.getNodeData().getProperties().addProperty( new org.forester.phylogeny.data.Property( "meta:source",
+                        ( ( i++ % 3 ) == 0 ) ? "clinical" : "environmental", "", "xsd:string",
                         org.forester.phylogeny.data.Property.AppliesTo.NODE ) );
             }
             SwingUtilities.invokeAndWait( () -> {
@@ -129,6 +136,7 @@ public final class LegendColumnTest {
                     final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
                     tp.setMatrixColumnOrder( MatrixColumnOrder.Mode.CLUSTERED );
                     final int clades = tp.setCladeBands( "family", TreePanel.CLADE_VIS.BOXES );
+                    tp.setColorByPropertyRef( "meta:source" );
                     mf[ 0 ].getMainPanel().getControlPanel().showWhole();
                     final Rectangle shared = legendAfterPaint( mf[ 0 ], tp, true );
                     final Rectangle rank = tp.getRankLegendBoundsForTest() == null ? null
