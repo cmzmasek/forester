@@ -2097,6 +2097,54 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Fixed-size export independent of the window: ");
+        if (org.forester.archaeopteryx.ExportStartStateTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Window label fit settles: ");
+        if (org.forester.archaeopteryx.WindowLabelFitTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Names give way (internal, bars, brackets): ");
+        if (org.forester.archaeopteryx.NamesGiveWayTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Fixed-size export: labels sized to the rows: ");
+        if (org.forester.archaeopteryx.ExportRowsFitTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Fixed-size export: the domain track fits the page: ");
+        if (org.forester.archaeopteryx.ExportDomainTrackTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Fixed-size circular export: tree, labels and rings fit: ");
+        if (org.forester.archaeopteryx.CircularExportFitTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Clustergram layout (render): ");
         if (org.forester.archaeopteryx.ClustergramRenderTest.test()) {
             System.out.println("OK.");

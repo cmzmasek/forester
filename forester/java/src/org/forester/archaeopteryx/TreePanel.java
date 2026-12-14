@@ -386,7 +386,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             this.flipped = flipped;
         }
     }
-    private final static double DOMAIN_WIDTH_MIN = 20;   // the track width stops shrinking / growing at these
+    private final static double DOMAIN_WIDTH_MIN = 20;
+    /** The largest share of a fixed-size export's depth axis the domain track takes (the window opens it at a quarter of
+     *  its own width, ControlPanel's INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION; Christian, 2026-12-14, "cap + cut names"). */
+    private final static double EXPORT_DOMAIN_TRACK_PAGE_SHARE = 0.25;   // the track width stops shrinking / growing at these
     private final static double DOMAIN_WIDTH_MAX = 2000;
     private final static double DOMAIN_WIDTH_GROW = 1.2;   // one d+ press
     private final static double DOMAIN_WIDTH_SHRINK = 0.8; // one d- press
@@ -495,6 +498,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * out), and nothing of a node is drawn farther than {@link #UNSEEN_MARGIN} from its rows.
      */
     private boolean nodeBandOutOfView(final PhylogenyNode node) {
+        if ((_unseen_for_test != null) && _unseen_band_for_test) {
+            return _unseen_for_test.contains(node.getId());
+        }
         final double half = (_y_distance * rowWeight(node)) + UNSEEN_MARGIN;
         final double y = node.getYcoord();
         return ((y + half) < _paint_visible.getMinY()) || ((y - half) > _paint_visible.getMaxY());
@@ -1406,12 +1412,19 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     private final int calcDynamicHidingFactor() {
-        return (int) (0.5 + (getFontMetricsForLargeDefaultFont().getHeight() / (1.5 * getYdistance())));
+        return dynamicHidingFactor(getFontMetricsForLargeDefaultFont().getHeight(), getYdistance());
+    }
+
+    /** Auto-hide's thinning for labels {@code font_height} tall on rows {@code 2 * y_distance} apart: every k-th
+     *  label is drawn, 1 = all of them. */
+    private static int dynamicHidingFactor(final int font_height, final double y_distance) {
+        return (int) (0.5 + (font_height / (1.5 * y_distance)));
     }
 
     /** Whether the CURRENT layout hides labels via "Auto-hide Labels" -- used to warn on a graphics export at a
      *  small size that some labels were dropped. Rectangular: the option is on AND the rows are too close for the
-     *  font (reads the live layout, getYdistance, so it is meaningful only right after a layout). Circular and
+     *  font (reads the live layout, getYdistance, so it is meaningful only right after a layout), or the last paint
+     *  left out an internal or clade-column name another was in the way of (NAMES GIVE WAY). Circular and
      *  unrooted: the option is on AND the LAST PAINT hid at least one tip or clade label under the radial rule
      *  (the counters are reset at the start of every pass), so there it is meaningful only right after a paint --
      *  which is how the export report calls it, after the export image has been rendered. Until 2026-09-27 this
@@ -1421,9 +1434,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return false;
         }
         if (isRadialLayout()) {
-            return (_labels_hidden + _internal_labels_hidden) > 0;
+            return ((_labels_hidden + _internal_labels_hidden) > 0) || _ring_names_hidden;
         }
-        return calcDynamicHidingFactor() > 1;
+        return (calcDynamicHidingFactor() > 1) || ((_internal_names_refused + _band_names_refused) > 0);
     }
 
     /** Where the ALIGNED domain column is anchored ({@code tip_x + _length_of_longest_text}). This is a
@@ -1681,6 +1694,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  architecture, which fills {@code effectiveDomainStructureWidth * 0.9}); must stay within the preferred width. */
     final float alignedDomainColumnRightEdgeForTest() {
         return alignedPhylogramDomainColumnX() + (float) (effectiveDomainStructureWidth() * 0.9);
+    }
+
+    /** Test hook: false paints the rectangular layouts' domain tracks not at all -- the layout as with them -- so a test
+     *  can find their ink as a difference. */
+    private boolean _paint_domains_for_test = true;
+
+    final void paintDomainsForTest(final boolean paint) {
+        _paint_domains_for_test = paint;
     }
 
     /** Test hook: the user's RECTANGULAR domain-track width (the "+"/"-" domain zoom in a rectangular layout). */
@@ -2601,6 +2622,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final private boolean isNodeDataInvisible(final PhylogenyNode node) {
+        if ((_unseen_for_test != null) && !_unseen_band_for_test) {
+            return _unseen_for_test.contains(node.getId());
+        }
         // work entirely in LOGICAL space (node coords are logical): map the viewport back through R once, then cull the
         // node's incoming-branch elbow bounding box, grown by the label reach so a node whose (possibly tilted) label
         // pokes into the viewport is never culled. Correct in EVERY orientation (vertical included -- see the disabled
@@ -4437,7 +4461,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  (its own italic/colour) then the node-data string. Tips are skipped (their 45deg/90deg label is drawn
      *  elsewhere); a long label extends leftward toward the neighbouring subtree, as accepted. */
     private void paintInternalLabelLeftVertical(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
-                                                final boolean to_graphics_file) {
+                                                final boolean to_graphics_file, final boolean measure_only) {
         if (node.isRoot() || !isShowInternalDataForThisTab()) {
             return;
         }
@@ -4472,6 +4496,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // breadth edge crowds the branch (accepted) rather than clipping off-canvas at x<0 (unrecoverable)
         final float start_x = Math.max(0f, (float) (mid.x - VERTICAL_BRANCH_LABEL_PAD - align_total));
         final float baseline = (float) (mid.y + (getFontMetrics(g.getFont()).getAscent() / 2.0) - 1);
+        // NAMES GIVE WAY (in the base frame, where every internal name of a vertical layout is drawn)
+        final FontMetrics name_fm = getFontMetrics(g.getFont());
+        final float name_top = baseline - name_fm.getAscent();
+        final float name_bottom = baseline + name_fm.getDescent();
+        final String name_key = "i" + node.getId();
+        if (!nameClear(_internal_name_occupancy, start_x + (total / 2.0), (name_top + name_bottom) / 2.0, total / 2.0,
+                (name_bottom - name_top) / 2.0, 0, is_in_found_nodes, name_key)) {
+            ++_internal_names_refused;
+            g.setTransform(saved);
+            return;
+        }
+        if (measure_only || nameInkWithheld(name_key)) {
+            if (measure_only) {
+                unrecordName(name_key);
+            }
+            g.setTransform(saved);
+            return; // off the view: the space is claimed, nothing is drawn
+        }
         if (show_tax) {
             setColor(g, node, to_graphics_file, to_pdf, is_in_found_nodes, getTreeColorSet().getTaxonomyColor());
             taxonomyLabel(g, taxonomy, start_x, baseline, to_pdf, true);
@@ -4793,6 +4835,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                     final boolean is_in_found_nodes,
                                     final double add) {
         if (isNodeDataInvisible(node) && !to_graphics_file && !to_pdf) {
+            claimInternalNameUnseen(g, node, to_pdf, to_graphics_file); // NAMES GIVE WAY, wherever the view is
             return 0;
         }
         // horizontal mode draws the branch-length value here; a vertical orientation draws it (with the support value)
@@ -4816,7 +4859,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // the Color-by / Size-by tip dot is NOT drawn here: paintNodeRectangular draws it for every tip, before the
         // Auto-hide gate that skips this routine for all but every k-th tip (see paintPropertyDotRectangular)
         if (usesAboveBranchInternalLabel(node)) {
-            return paintInternalLabelAboveBranch(g, node, is_in_found_nodes, to_pdf, to_graphics_file, half_box_size);
+            return paintInternalLabelAboveBranch(g, node, is_in_found_nodes, to_pdf, to_graphics_file, half_box_size,
+                    false);
         }
 
         // Whether a taxonomy label was actually drawn. taxonomyLabel no longer leaves the label in _sb
@@ -4907,6 +4951,29 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return sb.toString().trim();
     }
 
+    /** Auto-hide's own gate for an internal node's data, before any name claims space: a child branch under 20 px
+     *  ({@code new_x_min}, the shortest), or a clade less than a line of the label font tall. */
+    private boolean internalNameTooCrowded(final PhylogenyNode node, final float new_x_min) {
+        return (new_x_min < 20)
+                || ((_y_distance * node.getNumberOfExternalNodes()) < getFontMetricsForLargeDefaultFont().getHeight());
+    }
+
+    /** An internal node's name, off the view: claimed, not drawn (NAMES GIVE WAY), so the names the window draws are
+     *  the ones an export of the same layout draws. */
+    private void claimInternalNameUnseen(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
+                                         final boolean to_graphics_file) {
+        if (node.isExternal() || node.isCollapse() || node.isRoot() || !isShowInternalDataForThisTab()
+                || !autoHideCrowdedData()) {
+            return;
+        }
+        if (isVerticalOrientation()) {
+            paintInternalLabelLeftVertical(g, node, to_pdf, to_graphics_file, true);
+        } else if (usesAboveBranchInternalLabel(node)) {
+            paintInternalLabelAboveBranch(g, node, isInFoundNodes(node), to_pdf, to_graphics_file,
+                    effectiveNodeHalfBoxSize(node), true);
+        }
+    }
+
     private boolean usesAboveBranchInternalLabel(final PhylogenyNode node) {
         if (!getOptions().isInternalLabelsAboveBranch() || node.isExternal() || node.isCollapse()
                 || node.isRoot()) {
@@ -4932,7 +4999,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                               final boolean is_in_found_nodes,
                                               final boolean to_pdf,
                                               final boolean to_graphics_file,
-                                              final int half_box_size) {
+                                              final int half_box_size,
+                                              final boolean measure_only) {
         final boolean using_visual_font = setFont(g, node);
         // Each segment is right-aligned to the node, so strip edge whitespace: a measured trailing space
         // (nodeTaxonomyDataAsSB appends one; a property's asText() might) would otherwise push the visible
@@ -4962,6 +5030,25 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final float[] layout = TreePanelUtil.internalLabelAboveBranchLayout(node.getXcoord(),
                 node.getYcoord(), half_box_size, taxo_w, data_w, INTERNAL_LABEL_SEGMENT_GAP, font_descent,
                 INTERNAL_LABEL_MIN_LEFT_MARGIN);
+        // NAMES GIVE WAY: the box the two segments fill, from the first glyph's left to the last one's right
+        final FontMetrics name_fm = getFontMetrics(g.getFont());
+        final float name_left = (taxo.length() > 0) ? layout[0] : layout[1];
+        final float name_right = (data.length() > 0) ? (layout[1] + data_w) : (layout[0] + taxo_w);
+        final float name_top = layout[2] - name_fm.getAscent();
+        final float name_bottom = layout[2] + name_fm.getDescent();
+        final String name_key = "i" + node.getId();
+        if (!nameClear(_internal_name_occupancy, (name_left + name_right) / 2.0, (name_top + name_bottom) / 2.0,
+                (name_right - name_left) / 2.0, (name_bottom - name_top) / 2.0, 0, is_in_found_nodes, name_key)) {
+            ++_internal_names_refused;
+            return 0;
+        }
+        if (measure_only) {
+            unrecordName(name_key);
+            return 0; // off the view: the space is claimed, nothing is drawn
+        }
+        if (nameInkWithheld(name_key)) {
+            return 0;
+        }
         if (data.length() > 0) {
             setColor(g, node, to_graphics_file, to_pdf, is_in_found_nodes, getTreeColorSet().getSequenceColor());
             TreePanel.drawString(data, layout[1], layout[2], g);
@@ -5487,6 +5574,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         }
         if (out_of_view) {
+            // NAMES GIVE WAY: its name still claims its space (not in the layout-only pass, which claims nothing)
+            if (!_lod_layout_pass && !node.isExternal() && !(dynamically_hide && internalNameTooCrowded(node, new_x_min))) {
+                claimInternalNameUnseen(g, node, to_pdf, to_graphics_file);
+            }
             return;
         }
         final boolean is_in_found_nodes = isInFoundNodes(node);
@@ -5494,9 +5585,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             paintPropertyDotRectangular(g, node, to_pdf, to_graphics_file); // every tip, hidden label or not
         }
         if (dynamically_hide && ((node.isExternal() && ((_external_node_index % dynamic_hiding_factor) != 1))
-                || (!node.isExternal() && ((new_x_min < 20)
-                || ((_y_distance * node.getNumberOfExternalNodes()) < getFontMetricsForLargeDefaultFont()
-                .getHeight()))))) {
+                || (!node.isExternal() && internalNameTooCrowded(node, new_x_min)))) {
             return;
         }
         if (node.isExternal()) {
@@ -5527,7 +5616,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 // internal nodes in a vertical orientation (increment 1): it needs the rotated-frame re-anchoring the
                 // tip labels get; niche for root-top/bottom (focused on internal LABELS, small trees). External nodes
                 // still draw it via the tilted paintNodeData path above.
-                paintInternalLabelLeftVertical(g, node, to_pdf, to_graphics_file);
+                paintInternalLabelLeftVertical(g, node, to_pdf, to_graphics_file, false);
             }
         } else {
             paintNodeData(g, node, to_graphics_file, to_pdf, is_in_found_nodes, 0);
@@ -5565,7 +5654,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // tip's track lines up -- the alignment the horizontal layout gives via alignedPhylogramDomainColumnX(), and
         // exactly the depth depthLabelReserve() reserves. Rides R into a vertical bar.
         recordDomainPainted(node);
-        rds.render(verticalDomainColumnStart(), node.getYcoord() - (hgt / 2.0f), g, this, to_pdf, false);
+        if (_paint_domains_for_test) {
+            rds.render(verticalDomainColumnStart(), node.getYcoord() - (hgt / 2.0f), g, this, to_pdf, false);
+        }
     }
 
     /** The COMMON depth (logical x) where the domain track starts in a VERTICAL orientation, so all tips' tracks line
@@ -5712,7 +5803,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 // compared across tips; the phylogram column is past the deepest tip + longest
                 // label, the cladogram column just past the aligned tips.
                 recordDomainPainted(node);
-                if (getControlPanel().isDrawPhylogram()) {
+                if (!_paint_domains_for_test) {
+                    // (a test's picture without the domains, laid out with them)
+                } else if (getControlPanel().isDrawPhylogram()) {
                     rds.render(alignedPhylogramDomainColumnX(),
                             node.getYcoord() - (h / 2.0f),
                             g,
@@ -9155,33 +9248,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // A fresh pass measures the labels WHOLE: last pass's cap would look like a short label to the auto-fit
             // below, which would then grow the font back and re-overflow -- an oscillation between two sizes.
             _tip_label_pixel_cap = Integer.MAX_VALUE;
+            _labels_whole_for_fit = circularExportFit(); // CIRCLE ON A PAGE: the fit sizes the labels uncut
             calculateLongestExtNodeInfo();
-            // a fixed-size export: a legend too wide for its column at its ordinary size gets the size that fits
-            // (before the labels fit to what the column leaves them)
-            fitLegendFontToColumn();
             // Fit the labels to the width the BUDGET leaves them, not to a fixed 60/70% of the panel. The old
             // fractions were blind to the alignment and the annotation columns, so on a tree carrying both, the
             // labels were "fitted" into room that was already spoken for and the tree got whatever survived --
             // which measured NEGATIVE on the deep trees. labelWidthCap takes the tree's guaranteed share and the
             // other tracks' minimums off the top first, so what the labels fit into is genuinely theirs.
-            final int label_cap = labelWidthCap(x);
-            final int label_grow_back = (int) Math.round(label_cap * LABEL_CAP_GROW_BACK);
-            final int min_font = autofitMinFontSize();
-            if ((getLongestExtNodeInfo() > label_grow_back)
-                    && (getTreeFontSet().getLargeFont().getSize() > (min_font + TreeFontSet.FONT_SIZE_CHANGE_STEP))) {
-                while ((getLongestExtNodeInfo() > label_cap)
-                        && (getTreeFontSet().getLargeFont().getSize() > min_font)) {
-                    getMainPanel().getTreeFontSet().decreaseFontSize(min_font, true);
-                    calculateLongestExtNodeInfo();
-                }
-            } else {
-                while ((getLongestExtNodeInfo() < label_grow_back) && (getTreeFontSet().getLargeFont()
-                        .getSize() <= (getTreeFontSet().getLargeFontMemory().getSize()
-                        - TreeFontSet.FONT_SIZE_CHANGE_STEP))) {
-                    getMainPanel().getTreeFontSet().increaseFontSize();
-                    calculateLongestExtNodeInfo();
-                }
-            }
+            final int label_cap = fitTipLabelFont(x);
             // The labels have settled: now divide the width for real, once, for every reserve below to read.
             computeWidthBudget(x);
             // The font auto-fit has done all it can. If the labels STILL overflow their cap it is because the font
@@ -9201,7 +9275,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 applyTipLabelPixelCap(label_cap);
                 if (_tip_label_pixel_cap != Integer.MAX_VALUE) {
                     computeWidthBudget(x);
-                    if ((_width_budget.treeWidth() - tree_before) < worthwhileTreeGain(x)) {
+                    // (not on a fixed-size page: there the overflow has no scroll bar to go to -- it ran under the legend
+                    // column and off the page, node-data-links' domains at 85 mm -- so the names stay cut; Christian,
+                    // 2026-12-14, "cap + cut names")
+                    if ((_export_layout_height <= 0)
+                            && ((_width_budget.treeWidth() - tree_before) < worthwhileTreeGain(x))) {
                         _tip_label_pixel_cap = Integer.MAX_VALUE;
                         calculateLongestExtNodeInfo();
                         computeWidthBudget(x);
@@ -9213,6 +9291,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 getControlPanel().updateFontSizeSlider();
                 // ...and the budget just decided whether "Tree share" can do anything for THIS tree
                 getControlPanel().updateTreeShareSlider();
+            }
+            fitCircularRingsToExport(); // CIRCLE ON A PAGE: the rings take what the labels, whole, leave of the outer band
+            if (_labels_whole_for_fit) {
+                _labels_whole_for_fit = false;
+                calculateLongestExtNodeInfo(); // as drawn: cut beside the rings as narrowed, past the smallest size
             }
             _length_of_longest_text = calcLengthOfLongestText(); //~~~
             // resolve AUTO (fit) ONCE for this pass, BEFORE the breadth reserves below read it -- so the reserves and the
@@ -9335,6 +9418,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((_phylogeny == null) || _phylogeny.isEmpty()) {
             return;
         }
+        ++_label_measures;
         // When "Show External Data" is off, no external-node labels/domains are drawn (see the
         // isShowExternalData guards in paintNodeData), so reserve ZERO width for them -- otherwise fit-to-window ("F")
         // and fit-width ("W") leave a large empty right margin where the (undrawn) labels would have gone. This is the
@@ -10577,6 +10661,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Beyond this share of the page height the rows would be squeezed too far: no strip, the legends float as before. */
     private final static double LEGEND_STRIP_MAX_SHARE = 1.0 / 3.0;
+    /** Where not even 6 pt fits {@link #LEGEND_STRIP_MAX_SHARE}: the strip may take up to this much of the page, at 6 pt,
+     *  before the legends are left floating over the tree (Christian, 2026-12-14, "strip up to half"). */
+    private final static double LEGEND_STRIP_LAST_SHARE = 0.5;
     /** Between the lowest band pinned under the tree (or the tree) and the strip's first legend. */
     private final static int    LEGEND_STRIP_GAP       = 10;
     /** The strip this layout keeps (null: none), from {@link #legendStripPlan}, set by calcParametersForPainting. */
@@ -10605,8 +10692,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * {@link #LEGEND_STRIP_MAX_SHARE} of its height. An 11 pt legend of seven rows beside 12 pt labels on an 85 mm
      * page wants 102 pt of 241; the band is the page's to share with the tree.
      * <p>
-     * Null when nothing would be in it, or when not even at the floor does it fit (then the legends float over the
-     * figure as before, at their ordinary size). Not on screen (the window's legends can be dragged), not in the other
+     * Where not even the floor fits a third, the strip may take up to {@link #LEGEND_STRIP_LAST_SHARE} of the page,
+     * at the floor: a legend lying over the tree hides it, a band of half the page only squeezes it (node-data-links-
+     * none at 76 mm wanted 78 pt of 216, crowded-tracks with its domain legend at 76 mm 84, genome-regions with its
+     * gene legend at 120 x 100 mm 114 of 283 -- each floated over the tree before, 2026-12-14).
+     * <p>
+     * Null when nothing would be in it, or when not even then does it fit (then the legends float over the figure as
+     * before, at their ordinary size). Not on screen (the window's legends can be dragged), not in the other
      * layouts (no legend column there), and not with the column turned off (the user chose floating legends).
      */
     private LegendStrip legendStripPlan() {
@@ -10636,8 +10728,35 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 return strip;
             }
         }
-        _legend_font_cap = cap; // not even at the floor: no strip, the legends as they were
+        // not even at the floor within a third: at the floor within half the page
+        _legend_font_cap = floor;
+        if (!(given_up && (legendColumnReserveWanted() > 0))) {
+            strip = legendStripAtThisSize(given_up, LEGEND_STRIP_LAST_SHARE);
+            if (strip != null) {
+                return strip;
+            }
+        }
+        _legend_font_cap = cap; // not even then: no strip, the legends as they were
         return null;
+    }
+
+    /** Test hook: the legends' size here without a cap (the small font, within the floor and 16 pt). */
+    float legendOrdinaryFontSizeForTest() {
+        return legendFontSize(getTreeFontSet().getSmallFont().getSize2D(), legendFontFloor());
+    }
+
+    /** Test hook: the strip's height with the legends capped at {@code size} (0: no cap) as this layout's column decision stands,
+     *  or -1 where no strip fits a third of the page at that size; the layout is left as it was. */
+    int legendStripHeightAtForTest(final float size) {
+        final float cap = _legend_font_cap;
+        final boolean given_up = legendColumnGivenUp();
+        try {
+            _legend_font_cap = size;
+            final LegendStrip strip = legendStripAtThisSize(given_up);
+            return (strip == null) ? -1 : strip.height;
+        } finally {
+            _legend_font_cap = cap;
+        }
     }
 
     /**
@@ -10655,6 +10774,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  taller than {@link #LEGEND_STRIP_MAX_SHARE} of it. {@code given_up}: the right-edge column is given up, so the
      *  right-edge legends go there too (the ones sent left go whenever {@link #legendsSentLeftForStrip}). */
     private LegendStrip legendStripAtThisSize(final boolean given_up) {
+        return legendStripAtThisSize(given_up, LEGEND_STRIP_MAX_SHARE);
+    }
+
+    /** As above, the strip no taller than {@code max_share} of the page. */
+    private LegendStrip legendStripAtThisSize(final boolean given_up, final double max_share) {
         final int room = _layout_width - (2 * LEGEND_EDGE_INSET);
         if (room <= 0) {
             return null;
@@ -10674,7 +10798,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 best = shared_line;
             }
         }
-        return (best.height > (_export_layout_height * LEGEND_STRIP_MAX_SHARE)) ? null : best;
+        return (best.height > (_export_layout_height * max_share)) ? null : best;
     }
 
     /** The strip's legends measured with {@code list_room} for a list legend's columns and laid out across
@@ -11913,7 +12037,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * Not on screen: the window's legend keeps its size and can be dragged. Not when the column fits at the ordinary
      * size (nothing changes), nor when it does not fit even at the floor (given up as before, at the ordinary size;
      * the export then puts it in the strip below the tree, {@link #legendStripPlan}).
-     * Run before the label font auto-fit, which then shrinks the labels to the room the column leaves them.
+     * Run before the label font auto-fit, which then shrinks the labels to the room the column leaves them -- and
+     * again at every size the auto-fit tries, since the legend is drawn at the labels' size and the annotation
+     * columns are as wide as the labels make them (see {@link #layoutForExportSize}).
      * <p>
      * The first size tried is the legend's OWN: a legend already at the floor because the labels are (6 pt beside 6 pt
      * labels) has no smaller size to go to, but under a cap its swatch and padding shrink with its font
@@ -15426,6 +15552,114 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     /** Whether column {@code i} may be narrowed (see {@link #annotationColumnTypeNarrowable}). */
+    // ---- CIRCLE ON A PAGE ----------------------------------------------------------------------------------------
+    // A fixed-size CIRCULAR export (Christian, 2026-12-14, "narrow rings, drop names"): the tree keeps its share of
+    // the radius, the tip labels shrink -- down to 6 pt, then cut as before -- to fit what the share leaves less the
+    // annotation rings at their thinnest, and the rings take what the labels leave of it: the colour-strip, heat-map,
+    // matrix and symbol rings at one width, from their own down to RING_MIN_PX, thinner than their names' ink where
+    // they must -- then the ring names are not drawn, and the export's report says labels were hidden. Before, the
+    // rings took their own widths first and the tree what was left: the 18-ring clustergram was a dot at 85 AND
+    // 180 x 130 mm (even at the width their names need, 18 rings outgrow what a 180 x 130 mm page's radius leaves),
+    // and labels were cut where a smaller size would have shown them whole (the bat demo at 85 mm: 12 pt names cut to
+    // a few letters, every other tip hidden; now 6 pt, every tip). Not on screen, where the window can be enlarged.
+    // CircularExportFitTest.
+    private static final int RING_MIN_PX       = 2;
+    private boolean          _ring_names_hidden = false;
+    private boolean          _labels_whole_for_fit = false;
+
+    /** Whether this layout pass is a fixed-size export of the circular layout. */
+    private boolean circularExportFit() {
+        return (_export_layout_height > 0) && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR);
+    }
+
+    /** The radius outside the tree's share: half the canvas less its margin and the clade bands, times (1 - share). */
+    private double circularOuterBand() {
+        final double r0 = (radialDiameter() / 2.0) - MOVE - circularCladeBandReserve();
+        return Math.max(0, r0 * (1.0 - treeWidthShare()));
+    }
+
+    /** The rings at their thinnest: each narrowable ring at {@link #RING_MIN_PX}, the others at their own widths, and
+     *  the gaps. 0 without rings. */
+    private int circularRingsLeast() {
+        if (!hasAnnotationColumns()) {
+            return 0;
+        }
+        ensureAnnotationColumnWidths();
+        int w = ANN_COL_GAP;
+        for (int i = 0; i < _annotation_columns.size(); ++i) {
+            w += (annotationColumnNarrowable(i) ? RING_MIN_PX : _annotation_col_widths[i]) + annotationColumnGapAfter(i);
+        }
+        return w;
+    }
+
+    /** The rings' widths for a circular export (see CIRCLE ON A PAGE): what the labels leave of the outer band, the
+     *  narrowable rings at one width between {@link #RING_MIN_PX} and their own; their names in the largest size that
+     *  keeps them apart, or not drawn at all where not even 6 pt does. */
+    private void fitCircularRingsToExport() {
+        _ring_names_hidden = false;
+        if (!circularExportFit() || !hasAnnotationColumns()) {
+            return;
+        }
+        clearAnnotationColumnFit();
+        ensureAnnotationColumnWidths();
+        final int labels = Math.min(getLongestExtNodeInfo(), (int) (circularOuterBand() - circularRingsLeast()));
+        final int grant = (int) (circularOuterBand() - Math.max(0, labels));
+        if (grant >= sumAnnotationColumnWidths()) {
+            return; // the rings at their own widths leave the tree its share
+        }
+        final int unit = narrowedColumnUnit(grant, RING_MIN_PX);
+        if (unit == Integer.MAX_VALUE) {
+            return; // no ring that may narrow
+        }
+        final int[] fitted = _annotation_col_widths.clone();
+        for (int i = 0; i < fitted.length; ++i) {
+            if (annotationColumnNarrowable(i)) {
+                fitted[i] = Math.min(fitted[i], unit);
+            }
+        }
+        _annotation_col_fitted = fitted;
+        final Font header_font = largestHeaderFontFor(unit);
+        _annotation_header_fitted_font = (header_font != null) ? header_font
+                : getTreeFontSet().getSmallFont().deriveFont(annotationHeaderFloorSize());
+        _ring_names_hidden = header_font == null;
+    }
+
+    /** Test hook: {radius of the tip ring, the radius the tree's share is of, the outer edge of the last ring}, from the
+     *  last circular paint; and whether the ring names were left out. */
+    double[] circularRingsForTest() {
+        final double r0 = (radialDiameter() / 2.0) - MOVE - circularCladeBandReserve();
+        return new double[] { _circular_radius, r0,
+                circularAnnotationRingStart(_circular_radius) + sumAnnotationColumnWidths() - ANN_COL_GAP };
+    }
+
+    boolean ringNamesHiddenForTest() {
+        return _ring_names_hidden;
+    }
+
+    /** Test hook: the tip and internal labels the last radial paint left out (Auto-hide). */
+    int radialLabelsHiddenForTest() {
+        return _labels_hidden + _internal_labels_hidden;
+    }
+
+    /** Test hook: the widest tip label measured whole (no radial cut), at the font in force; the measurement as it was
+     *  is put back. */
+    int longestWholeTipLabelForTest() {
+        final boolean was = _labels_whole_for_fit;
+        _labels_whole_for_fit = true;
+        try {
+            calculateLongestExtNodeInfo();
+            return getLongestExtNodeInfo();
+        } finally {
+            _labels_whole_for_fit = was;
+            calculateLongestExtNodeInfo();
+        }
+    }
+
+    /** Test hook: the width a tip label's text is cut at now ({@link #maxTipLabelTextWidth}). */
+    int tipLabelReachForTest() {
+        return maxTipLabelTextWidth();
+    }
+
     private boolean annotationColumnNarrowable(final int i) {
         return annotationColumnTypeNarrowable(_annotation_columns.getColumn(i).getType());
     }
@@ -15516,18 +15750,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         ensureAnnotationColumnWidths();
         final int[] fitted = _annotation_col_widths.clone();
-        int narrowable = 0;
-        int fixed = ANN_COL_GAP;
-        for (int i = 0; i < fitted.length; ++i) {
-            fixed += annotationColumnGapAfter(i);
-            if (annotationColumnNarrowable(i)) {
-                ++narrowable;
-            } else {
-                fixed += fitted[i];
-            }
-        }
         // (a stack with no narrowable column has its own width as its minimum: the budget granted it in full)
-        final int unit = (grant - fixed) / narrowable;
+        final int unit = narrowedColumnUnit(grant, Integer.MIN_VALUE);
         for (int i = 0; i < fitted.length; ++i) {
             if (annotationColumnNarrowable(i)) {
                 fitted[i] = unit;
@@ -15540,16 +15764,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 narrowest = Math.min(narrowest, fitted[i]);
             }
         }
-        final Font small = getTreeFontSet().getSmallFont();
-        final float floor_size = annotationHeaderFloorSize();
-        Font header_font = small.deriveFont(floor_size);
-        for (float size = small.getSize2D(); size > floor_size; size -= 1f) {
-            final Font f = small.deriveFont(size);
-            if (annotationHeaderColumnWidth(f) <= narrowest) {
-                header_font = f;
-                break;
-            }
-        }
+        final Font fits = largestHeaderFontFor(narrowest);
+        final Font header_font = (fits != null) ? fits
+                : getTreeFontSet().getSmallFont().deriveFont(annotationHeaderFloorSize());
         final FontMetrics hfm = getFontMetrics(header_font);
         int max_header = 0;
         for (int i = 0; i < _annotation_columns.size(); ++i) {
@@ -15561,6 +15778,37 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _annotation_col_fitted = fitted;
         _annotation_header_fitted_font = header_font;
         _annotation_header_fitted_reserve = (max_header > 0) ? (max_header + 6) : 0; // as ensureAnnotationColumnWidths
+    }
+
+    /** NARROWED COLUMNS, the rectangular fit's and the circle's: the one width the narrowable columns get out of
+     *  {@code grant}, once the gaps and the other columns at their own widths are taken off; never under
+     *  {@code least}. {@link Integer#MAX_VALUE} without a narrowable column. */
+    private int narrowedColumnUnit(final int grant, final int least) {
+        int narrowable = 0;
+        int fixed = ANN_COL_GAP;
+        for (int i = 0; i < _annotation_col_widths.length; ++i) {
+            fixed += annotationColumnGapAfter(i);
+            if (annotationColumnNarrowable(i)) {
+                ++narrowable;
+            } else {
+                fixed += _annotation_col_widths[i];
+            }
+        }
+        return (narrowable == 0) ? Integer.MAX_VALUE : Math.max(least, (grant - fixed) / narrowable);
+    }
+
+    /** The largest size for the column names, from the small font down to {@link #annotationHeaderFloorSize}, whose
+     *  ink band keeps them a point apart on columns {@code width} wide; null where not even the floor does. */
+    private Font largestHeaderFontFor(final int width) {
+        final Font small = getTreeFontSet().getSmallFont();
+        final float floor_size = annotationHeaderFloorSize();
+        for (float size = small.getSize2D(); size >= floor_size; size -= 1f) {
+            final Font f = small.deriveFont(size);
+            if (annotationHeaderColumnWidth(f) <= width) {
+                return f;
+            }
+        }
+        return null;
     }
 
     /** Every column back at its own width, the headers in the small font. */
@@ -16577,6 +16825,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  factor ({@code initNodeData}) so they agree. The same rule as Archaeopteryx.js (1439b5a). */
     private double effectiveDomainStructureWidth() {
         if (!isRadialLayout()) {
+            if (_export_layout_height > 0) {
+                // a fixed-size export: at most the share of the page the window opens the track at (a quarter of its
+                // width), along the depth -- the user's width is in the window's pixels, and on an 85 mm page a track
+                // set for a 900 px window ran past the labels' room, under the legend and off the page (2026-12-14)
+                final double depth = isVerticalOrientation() ? _export_layout_height : _layout_width;
+                return Math.min(_domain_structure_width, EXPORT_DOMAIN_TRACK_PAGE_SHARE * depth);
+            }
             return _domain_structure_width;
         }
         if (_domain_structure_radial_width <= 0) {
@@ -16611,7 +16866,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final double labels_share = 1.0 - treeWidthShare();
         final double reach;
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) {
-            reach = circularAvailableRadius(radialDiameter()) * labels_share;
+            reach = circularLabelReach(circularAvailableRadius(radialDiameter()));
         }
         else {
             reach = ((radialDiameter() / 2.0) * labels_share) - MOVE;
@@ -16635,6 +16890,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  out ({@link Integer#MAX_VALUE} while it has not, which is the usual case). One method so the reservation and
      *  the paint cannot disagree about it. */
     private int maxTipLabelTextWidth() {
+        if (_labels_whole_for_fit) {
+            return Integer.MAX_VALUE;
+        }
         return isRadialLayout() ? radialMaxLabelWidth() : _tip_label_pixel_cap;
     }
 
@@ -18441,8 +18699,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // instead of being inert in two of them.
             return (int) Math.max(avail - reach, avail * treeWidthShare());
         }
-        final int label = (int) Math.min(getLongestExtNodeInfo(), avail * (1.0 - treeWidthShare()));
+        final int label = (int) Math.min(getLongestExtNodeInfo(), circularLabelReach(avail));
         return (int) (avail - label);
+    }
+
+    /** How far the tip labels may reach in the circular layout, the rings' radius {@code avail} off: the share of it
+     *  the tree leaves -- except in a fixed-size export with rings (CIRCLE ON A PAGE), where the tree keeps its share
+     *  of the WHOLE radius: the labels reach what that share leaves beside the rings as narrowed. Where that is not
+     *  even {@link #LABEL_CAP_MIN_PX} (the clustergram's 18 rings at 2 px on an 85 mm page), the labels and the tree
+     *  split what the rings leave as in the window. Taking the share of what the rings left let long labels take a
+     *  share of the rings' width out of the tree's. */
+    private double circularLabelReach(final double avail) {
+        if (circularExportFit() && hasAnnotationColumns()) {
+            final double beside_rings = circularOuterBand() - circularAnnotationRingsReserve();
+            if (beside_rings >= LABEL_CAP_MIN_PX) {
+                return beside_rings;
+            }
+        }
+        return avail * (1.0 - treeWidthShare());
     }
 
     /** The radius (px from the ring centre) where the annotation-column rings START: just past the tips + labels. */
@@ -18576,9 +18850,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // own radius so the stack reads top-to-bottom by ring -- legible and within its band (unlike a tangential
             // label at the seam, whose chord crosses neighbouring thin rings)
             final String header = _annotation_columns.getColumn(i).getHeader();
-            if (header.length() > 0) {
+            if ((header.length() > 0) && !_ring_names_hidden) { // (CIRCLE ON A PAGE: rings too thin for a name)
                 g.setColor(fg);
-                drawTangentialText(g, header, cx, cy, (r0 + r1) / 2.0, -HALF_PI);
+                drawTangentialText(g, header, cx, cy, (r0 + r1) / 2.0, -HALF_PI, annotationHeaderFont());
             }
             r = r1 + annotationColumnGapAfter(i);
         }
@@ -18612,11 +18886,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  (reading along the ring, perpendicular to the spoke) and kept upright. Used for the circular ring headers. */
     private void drawTangentialText(final Graphics2D g, final String text, final int cx, final int cy, final double r,
                                     final double angle) {
+        drawTangentialText(g, text, cx, cy, r, angle, getTreeFontSet().getSmallFont());
+    }
+
+    /** As above, in {@code font}. */
+    private void drawTangentialText(final Graphics2D g, final String text, final int cx, final int cy, final double r,
+                                    final double angle, final Font font) {
         if (ForesterUtil.isEmpty(text)) {
             return;
         }
-        g.setFont(getTreeFontSet().getSmallFont());
-        final FontMetrics fm = getTreeFontSet().getFontMetricsSmall();
+        g.setFont(font);
+        final FontMetrics fm = getFontMetrics(font);
         double m = (angle + HALF_PI) % TWO_PI; // the tangent direction
         if (m < 0) {
             m += TWO_PI;
@@ -19616,15 +19896,116 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return getTreeFontSet().getLargeFont().getSize();
     }
 
+    /** Test hook: the label auto-fit's floor as configured by default (no panel needed). */
+    static float autofitMinFontSizeStaticForTest() {
+        return AptxConstants.LABEL_AUTOFIT_MIN_FONT_SIZE;
+    }
+
     /** Test hook: the floor the label auto-fit may not shrink past. */
     final int autofitMinFontSizeForTest() {
         return autofitMinFontSize();
     }
 
-    /** Grow the font back only while the labels are under this fraction of their cap -- the hysteresis band that
-     *  keeps the auto-fit from oscillating between two sizes on consecutive passes. 6/7, the ratio the old fixed
-     *  0.6 / 0.7 thresholds had. */
-    private final static double LABEL_CAP_GROW_BACK = 6.0 / 7.0;
+    /**
+     * THE LABEL FONT FIT: the tip-label font for the room {@link #labelWidthCap} leaves the labels in a layout of
+     * width {@code x}, judged at EVERY size it tries; returns that room at the size it settles on. In a fixed-size
+     * export the legend column is judged again at every size too ({@link #fitLegendFontToColumn}: the legend is drawn
+     * at the labels' size there).
+     * <ul>
+     * <li>Shrinks while the labels overflow the room measured at the size they are at, down to
+     * {@link #autofitMinFontSize}.</li>
+     * <li>Grows back, up to the size the user set, only where the next size fits the room measured at THAT size.</li>
+     * </ul>
+     * The room depends on the size: an annotation-column cell is as tall as the label font and the clade bands carry
+     * names in it. Judged at the start only (until 2026-12-14), the window flipped between two sizes on consecutive
+     * layouts -- the clustergram at 550 px: 8, 12, 8 pt -- because the room measured at 8 pt let the labels grow back
+     * to 12, where they overflowed it (97 of 25,756 window layouts surveyed, every demo tree and the trees in
+     * ~/Downloads in four layouts at 46 window sizes; each now settles at the size the old fit reached on a later
+     * pass, or between). An export started from the user's size and shrank against the room at that size: labels a
+     * size too small, or cut short, beside a legend reserved at 11 pt and drawn at 6 ({@link #layoutForExportSize}).
+     * <p>
+     * Growing is checked cheaply first: the next size's widest label is estimated from this one's (text scales with
+     * its font) against the room at the next size, which costs no label measurement; only if that fits are the labels
+     * measured there, and the font steps back if they do not fit after all. Measuring every label at the next size on
+     * every layout doubled a layout of a 250,000-tip tree whose labels were shrunk (111 to 206 ms); this keeps it as it
+     * was. The window keeps a little hysteresis (a size whose estimated widest label comes within 3% of its room is not
+     * grown to), but no flip: what one layout settles on, the next keeps. An export never grows: it starts at the
+     * user's size.
+     */
+    private int fitTipLabelFont(final int x) {
+        final TreeFontSet fonts = getMainPanel().getTreeFontSet();
+        final int min_font = autofitMinFontSize();
+        if ((_export_layout_height > 0) && (fonts.getLargeFont().getSize() > _export_label_ceiling)) {
+            // the size this export's rows allow (fitLabelsToRows) is where the fit starts
+            while ((fonts.getLargeFont().getSize() > _export_label_ceiling)
+                    && (fonts.getLargeFont().getSize() > min_font)) {
+                fonts.decreaseFontSize(min_font, true);
+            }
+            calculateLongestExtNodeInfo();
+        }
+        fitLegendFontToColumn();
+        int cap = labelWidthCap(x);
+        boolean shrunk = false;
+        while ((getLongestExtNodeInfo() > cap) && (fonts.getLargeFont().getSize() > min_font)) {
+            fonts.decreaseFontSize(min_font, true);
+            calculateLongestExtNodeInfo();
+            fitLegendFontToColumn();
+            cap = labelWidthCap(x);
+            shrunk = true;
+        }
+        if (shrunk || (_export_layout_height > 0)) {
+            return cap; // the size just above did not fit, judged at that size; an export starts where it may draw
+        }
+        while ((fonts.getLargeFont().getSize() + TreeFontSet.FONT_SIZE_CHANGE_STEP) <= fonts.getLargeFontMemory()
+                .getSize()) {
+            final int size = fonts.getLargeFont().getSize();
+            final double estimate = ((double) getLongestExtNodeInfo() * (size + TreeFontSet.FONT_SIZE_CHANGE_STEP))
+                    / size;
+            fonts.increaseFontSize();
+            fitLegendFontToColumn();
+            final int next = labelWidthCap(x);
+            if (!_grow_estimate_always_fits_for_test && (estimate > (next * LABEL_GROW_ESTIMATE_MARGIN))) {
+                fonts.decreaseFontSize(min_font, true); // not even by the estimate: the labels were not re-measured
+                fitLegendFontToColumn();
+                break;
+            }
+            calculateLongestExtNodeInfo();
+            if (getLongestExtNodeInfo() > next) {
+                fonts.decreaseFontSize(min_font, true); // the estimate fitted, the labels do not
+                calculateLongestExtNodeInfo();
+                fitLegendFontToColumn();
+                break;
+            }
+            cap = next;
+        }
+        return cap;
+    }
+
+    /** How many times the labels were measured (every tip, {@link #calculateLongestExtNodeInfo}): the cost of a fit. */
+    private long _label_measures = 0;
+
+    /** Test hook: {@link #_label_measures}. */
+    long labelMeasuresForTest() {
+        return _label_measures;
+    }
+
+    /** Test hook: the room {@link #labelWidthCap} leaves the labels in a layout of width {@code x}, as they are now. */
+    int labelRoomForTest(final int x) {
+        return labelWidthCap(x);
+    }
+
+    /** The label font grows a size only where the estimate of the widest label there is within this fraction of the
+     *  room: the estimate scales the text, and hinted advances do not scale exactly (a label measured over the room
+     *  after all only costs a measurement and a step back). */
+    private final static double LABEL_GROW_ESTIMATE_MARGIN = 0.97;
+
+    /** Test hook: when true, the grow estimate always says the next size fits -- so the measurement after it, and
+     *  the step back, are what keep the window from growing into a size that overflows. */
+    private static volatile boolean _grow_estimate_always_fits_for_test = false;
+
+    static void growEstimateAlwaysFitsForTest(final boolean b) {
+        _grow_estimate_always_fits_for_test = b;
+    }
 
     /** Never demand that the labels fit into less than this, however greedy the other tracks are. */
     private final static int    LABEL_CAP_MIN_PX    = 40;
@@ -19663,6 +20044,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * In a vertical or radial layout there is no such column to divide, so the historical 70% rule stands.
      */
     private int labelWidthCap(final int x) {
+        if (circularExportFit()) {
+            // CIRCLE ON A PAGE: the labels' reach out of the radius outside the tree's share, the rings at their least
+            return Math.max(LABEL_CAP_MIN_PX, (int) (circularOuterBand() - circularRingsLeast()));
+        }
         if (isRadialLayout()) {
             // No depth COLUMN to divide: the radial layouts trade the RADIUS instead, in circularRadius().
             return (int) Math.round(x * 0.7);
@@ -19963,7 +20348,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (h >= room) {
                     g.setColor(getTreeColorSet().getSequenceColor());
                     final float mid = (yr[0] + yr[1]) / 2.0f;
-                    drawCladeBandLabel(g, band.getTaxon(), right + CLADE_BAR_GAP, mid, fm, CLADE_LABEL_ANGLE.HORIZONTAL);
+                    drawCladeBandLabel(g, band.getTaxon(), right + CLADE_BAR_GAP, mid, fm, CLADE_LABEL_ANGLE.HORIZONTAL,
+                            false);
                     final int tw = fm.stringWidth(band.getTaxon());
                     final int th = fm.getHeight();
                     noteCladeBoxName(band.getTaxon(), isVerticalOrientation() // depth x along, tips y across
@@ -19993,7 +20379,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 continue;
             }
             final float bar_x = starts[li];
-            for (final CladeBand band : level.getBands()) {
+            for (final CladeBand band : bandsLargestFirst(level)) {
                 final float[] yr = cladeBandYRange(band.getRoot());
                 if (yr == null) {
                     continue;
@@ -20012,7 +20398,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final FontMetrics fm = g.getFontMetrics();
                 final float label_x = bar_x + CLADE_BAR_WIDTH + 3;
                 final float mid_y = (yr[0] + yr[1]) / 2.0f;
-                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle());
+                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true);
             }
         }
     }
@@ -20038,7 +20424,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 continue;
             }
             final float spine_x = starts[li];
-            for (final CladeBand band : level.getBands()) {
+            for (final CladeBand band : bandsLargestFirst(level)) {
                 final float[] yr = cladeBandYRange(band.getRoot());
                 if (yr == null) {
                     continue;
@@ -20058,7 +20444,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final FontMetrics fm = g.getFontMetrics();
                 final float label_x = spine_x + 4;
                 final float mid_y = (yr[0] + yr[1]) / 2.0f;
-                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle());
+                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true);
             }
         }
         g.setStroke(saved_stroke);
@@ -20082,8 +20468,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     private void drawCladeBandLabel(final Graphics2D g, final String taxon, final float label_x, final float mid_y,
-                                    final FontMetrics fm, final CLADE_LABEL_ANGLE angle) {
+                                    final FontMetrics fm, final CLADE_LABEL_ANGLE angle, final boolean claims) {
         final int tw = fm.stringWidth(taxon);
+        if (claims && !cladeBandNameClear(taxon, label_x, mid_y, fm, angle, tw)) {
+            ++_band_names_refused;
+            return;
+        }
+        if (claims && nameInkWithheld("b" + taxon)) {
+            return;
+        }
         final AffineTransform saved = g.getTransform();
         if (isVerticalOrientation()) {
             // root-top/bottom: always upright (the "horizontal" reading), re-anchored to the base frame.
@@ -20113,6 +20506,44 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         }
         g.setTransform(saved);
+    }
+
+    /** A bar or bracket column's bands, the larger clade first (ties in their own order): the order their names
+     *  claim space in (NAMES GIVE WAY). */
+    private static java.util.List<CladeBand> bandsLargestFirst(final CladeLevel level) {
+        final java.util.List<CladeBand> bands = new ArrayList<>(level.getBands());
+        bands.sort((a, b) -> Integer.compare(b.getRoot().getNumberOfExternalNodes(),
+                a.getRoot().getNumberOfExternalNodes()));
+        return bands;
+    }
+
+    /** Whether a bar or bracket name, drawn as {@link #drawCladeBandLabel} draws it, is clear of the names already
+     *  drawn in this pass (NAMES GIVE WAY): its box in the frame it is drawn in -- the base frame, upright, in a vertical
+     *  orientation; else turned about its anchor by the column's angle. */
+    private boolean cladeBandNameClear(final String taxon, final float label_x, final float mid_y,
+                                       final FontMetrics fm, final CLADE_LABEL_ANGLE angle, final int tw) {
+        final double hh = (fm.getAscent() + fm.getDescent()) / 2.0;
+        if (isVerticalOrientation()) {
+            final Point2D.Double lp = screenPoint(label_x, mid_y);
+            final boolean root_bottom = getTreeOrientation() == Options.TREE_ORIENTATION.ROOT_BOTTOM;
+            final double baseline = uprightCladeLabelBaseline(lp.y, fm.getAscent(), fm.getDescent(), root_bottom);
+            return nameClear(_band_name_occupancy, lp.x, baseline - ((fm.getAscent() - fm.getDescent()) / 2.0),
+                    tw / 2.0, hh, 0, false, "b" + taxon);
+        }
+        switch (angle) {
+            case HORIZONTAL:
+                return nameClear(_band_name_occupancy, label_x + (tw / 2.0), mid_y, tw / 2.0, hh, 0, false, "b" + taxon);
+            case DIAGONAL: { // drawn from label_x + 2 along the -45 degree line through (label_x, mid_y)
+                final double along = 2 + (tw / 2.0);
+                final double c = Math.cos(-Math.PI / 4.0);
+                final double s = Math.sin(-Math.PI / 4.0);
+                return nameClear(_band_name_occupancy, label_x + (along * c), mid_y + (along * s), tw / 2.0, hh,
+                        -Math.PI / 4.0, false, "b" + taxon);
+            }
+            default: // VERTICAL: reads bottom-to-top, centred on the clade, its glyphs just right of label_x
+                return nameClear(_band_name_occupancy, label_x + hh, mid_y, tw / 2.0, hh, -Math.PI / 2.0, false,
+                        "b" + taxon);
+        }
     }
 
     final void decreaseDomainStructureEvalueThresholdExp() {
@@ -21240,13 +21671,88 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // puts the distances back and repaints; the node coordinates only return with that paint, and until it
         // runs a queued mouse event would otherwise hit-test the export's layout.
         invalidateScreenLayout();
+        // EVERY EXPORT FROM THE USER'S FONT. The label fit below started from whatever size the window's own fit
+        // had left the labels at, and what it decides on the way depends on where it starts: it shrinks and grows
+        // at different thresholds, and the legend column and the labels' room were judged at that starting size
+        // (an annotation-column cell is as tall as the label font; in an export the legend is drawn at the labels'
+        // size). So the same page came out differently from a small window, a large one, or after another export:
+        // 32 of 1,644 exports surveyed on 2026-12-14 (every demo tree, the clustergram and the trees in
+        // ~/Downloads, four layouts at 85, 120 x 100 and 180 x 130 mm) -- the clustergram at 180 x 130 mm kept
+        // its legend column from the program's own window and gave it up from a large one; clade-boxes at
+        // 180 x 130 mm drew 12 pt labels from a 500 x 400 window and 6 pt from the others. Now every export starts
+        // where the window does after one (restoreLayoutAfterExport): at the user's size. And the fit judges the
+        // legend column and the labels' room again at every size it tries, so the labels get the largest size up
+        // to the user's at which they fit beside what is drawn at THAT size, and the page is the one a user who had
+        // chosen that size would get (ExportStartStateTest). Before, judged at the start only, the labels were
+        // fitted beside a legend reserved at 11 pt and then drawn at 6: cut short or a size too small. 47 exports
+        // of those 1,644 change, every one root-left with a legend; the window's own layout is unchanged.
+        final TreeFontSet fonts = getMainPanel().getTreeFontSet();
+        fonts.setUserFontSize(fonts.getUserFontSize());
         if (isRadialLayout()) {
             // the radial canvas is a SQUARE driven by _radial_diameter; fit it to the export frame BEFORE
             // calcParametersForPainting so setUpUrtFactor (invoked from there) reads the fitted diameter
             fitRadialTo(w, h);
         }
         calcParametersForPainting(w, h);
+        fitLabelsToRows(w, h);
         return prior;
+    }
+
+    /** The largest tip-label size this export may draw (ROWS, {@link #fitLabelsToRows}); none outside one. */
+    private int _export_label_ceiling = Integer.MAX_VALUE;
+
+    /**
+     * ROWS: in a fixed-size export of the rectangular family, where the tip labels would be thinned because the rows
+     * are too close for their font ({@link #calcDynamicHidingFactor}: Auto-hide draws every k-th), the labels are
+     * drawn smaller instead -- one size at a time, down to {@link #autofitMinFontSize}, until every tip has its label.
+     * The label fit answered the WIDTH only: on the animal tree of life at the default 180 x 130 mm, 13 of its 25 tip
+     * labels were hidden at 12 pt where 8 pt shows them all (2026-12-11; Christian, 2026-12-14, "fix the other
+     * issues"). Not where even the smallest size would not stop the thinning -- a tree of thousands of tips on a
+     * page: then the labels keep the size the width gave them, and Auto-hide thins them as before. The page caps the
+     * labels' size for this export only ({@link #_export_label_ceiling}, gone at {@link #restoreLayoutAfterExport});
+     * the user's font is untouched, and a user who chose the size the page settles on gets the same page
+     * (ExportRowsFitTest). Not in the radial layouts, whose labels claim space one by one, not by rows.
+     */
+    private void fitLabelsToRows(final int w, final int h) {
+        if (isRadialLayout() || (_phylogeny == null) || _phylogeny.isEmpty() || (calcDynamicHidingFactor() <= 1)) {
+            return;
+        }
+        final int min = autofitMinFontSize();
+        final int from = getTreeFontSet().getLargeFont().getSize();
+        if (from <= min) {
+            return;
+        }
+        // can a smaller size stop the thinning at all? TRIED at the smallest: the rows gain room as the fonts shrink
+        // (the legend strip and the bands under the tree are drawn at the labels' size), which an estimate from the
+        // rows as they are now missed -- the bat demo at 120 x 100 mm stayed thinned at 9 pt where 6 pt shows all
+        if (!rowsShowEveryLabelAt(min, w, h)) {
+            layOutForExportCappedAt(Integer.MAX_VALUE, w, h); // a tree of thousands: as the width left it
+            return;
+        }
+        for (int size = from - (int) TreeFontSet.FONT_SIZE_CHANGE_STEP; size > min; size -= (int) TreeFontSet.FONT_SIZE_CHANGE_STEP) {
+            if (rowsShowEveryLabelAt(size, w, h)) {
+                return; // the largest size that shows every label
+            }
+        }
+        rowsShowEveryLabelAt(min, w, h);
+    }
+
+    /** Lays the export out with its labels capped at {@code ceiling}; whether every tip label is then drawn. */
+    private boolean rowsShowEveryLabelAt(final int ceiling, final int w, final int h) {
+        layOutForExportCappedAt(ceiling, w, h);
+        return calcDynamicHidingFactor() <= 1;
+    }
+
+    private void layOutForExportCappedAt(final int ceiling, final int w, final int h) {
+        _export_label_ceiling = ceiling;
+        final TreeFontSet fonts = getMainPanel().getTreeFontSet();
+        fonts.setUserFontSize(fonts.getUserFontSize()); // every layout of an export starts at the user's size
+        calcParametersForPainting(w, h);
+    }
+
+    /** Test hook: the cap {@link #fitLabelsToRows} set on this export's labels (none: {@link Integer#MAX_VALUE}). */
+    int exportLabelCeilingForTest() {
+        return _export_label_ceiling;
     }
 
     /** Restores the on-screen layout captured by {@link #layoutForExportSize} and repaints: the radial zoom from the
@@ -21259,6 +21765,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         _export_layout_height = 0;
+        _export_label_ceiling = Integer.MAX_VALUE;
         if (isRadialLayout()) {
             _radial_diameter = prior[2];
         }
@@ -21548,6 +22055,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _symbol_occupancy.reset(cell);
         _branch_obstacles.reset(cell * 2f); // cells about the size of a number's box, so a query touches a few
         _label_occupancy.reset(cell * 2f);
+        _internal_name_occupancy.reset(cell * 2f);
+        _band_name_occupancy.reset(cell * 2f);
+        _internal_names_refused = 0;
+        _band_names_refused = 0;
+        if (_names_drawn_for_test != null) {
+            _names_drawn_for_test.clear();
+            _names_refused_for_test.clear();
+        }
         if (_label_boxes_for_test != null) {
             _label_boxes_for_test.clear();
         }
@@ -22736,6 +23251,105 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  its axis-aligned bounds would hide neighbours that do not touch). A later label that would lie across one is
      *  not drawn, and the branch numbers keep clear of them all. See OrientedOccupancy for the measurements. */
     private final OrientedOccupancy _label_occupancy = new OrientedOccupancy();
+
+    // NAMES GIVE WAY, in the rectangular layouts (Christian, 2026-12-14, "fix the other issues"): with Auto-hide on,
+    // an internal node's name, and a clade bar's or bracket's name, is drawn only where no name of its kind drawn
+    // before it in this pass is in the way -- the rule the branch numbers and the radial labels follow. Until then
+    // they printed over each other wherever two clades were close: on the bat demo at 120 x 100 mm "Vespertilionoidea"
+    // ran into "Vespertilionidae", at 180 x 130 mm "Vespertilionidae" into "Vespertilioninae". Internal names claim
+    // in the paint's own order, the root's side first, so a larger clade keeps its name over the clades inside it;
+    // the names in a bar or bracket column claim larger clade first. A found node's name is always drawn, and claims.
+    // Which names are drawn does not depend on the view: an internal node the window does not show still claims its
+    // name's space (nameClear). Clade-box names keep their own rule (only where the box is a line tall).
+    private final OrientedOccupancy _internal_name_occupancy = new OrientedOccupancy();
+    private final OrientedOccupancy _band_name_occupancy     = new OrientedOccupancy();
+    private int                     _internal_names_refused  = 0;
+    private int                     _band_names_refused      = 0;
+
+    /** Whether a name's box -- centre, half extents, the angle its text runs at -- is clear of the names of its kind
+     *  already drawn this pass, recording it if so. Always clear with Auto-hide off (nothing recorded); a found
+     *  node's name is clear whatever is under it, and recorded. */
+    private boolean nameClear(final OrientedOccupancy occupancy, final double cx, final double cy, final double hw,
+                              final double hh, final double theta, final boolean found, final String key) {
+        boolean clear = true;
+        if (autoHideCrowdedData()) {
+            if (!found && occupancy.overlaps(cx, cy, hw, hh, theta)) {
+                clear = false;
+            } else {
+                occupancy.place(cx, cy, hw, hh, theta);
+            }
+        }
+        if (_names_drawn_for_test != null) {
+            if (clear) {
+                final double ex = (Math.abs(Math.cos(theta)) * hw) + (Math.abs(Math.sin(theta)) * hh);
+                final double ey = (Math.abs(Math.sin(theta)) * hw) + (Math.abs(Math.cos(theta)) * hh);
+                _names_drawn_for_test.put(key, new Rectangle2D.Double(cx - ex, cy - ey, 2 * ex, 2 * ey));
+            } else {
+                _names_refused_for_test.add(key);
+            }
+        }
+        return clear;
+    }
+
+    /** Test hooks: the names the last paint drew (a key -- "i" and the node id for an internal node's name, "b" and
+     *  the taxon for a bar or bracket name -- to its box's bounds) and the keys of those it left out; and ONE name
+     *  whose ink is left out though it claims its space as drawn, so a test can find a name's ink as a difference. */
+    private java.util.Map<String, Rectangle2D> _names_drawn_for_test       = null;
+    private java.util.Set<String>              _names_refused_for_test     = null;
+    private String                             _name_ink_withheld_for_test = null;
+
+    /** Test hook: these nodes are what the view does not see -- by their band of rows ({@link #nodeBandOutOfView},
+     *  {@code band}) or by their own data ({@link #isNodeDataInvisible}); every other node is seen. Null: the view. */
+    private java.util.Set<Long> _unseen_for_test      = null;
+    private boolean             _unseen_band_for_test = false;
+
+    void unseenForTest(final java.util.Set<Long> ids, final boolean band) {
+        _unseen_for_test = ids;
+        _unseen_band_for_test = band;
+    }
+
+    void recordNamesForTest(final boolean record) {
+        _names_drawn_for_test = record ? new java.util.LinkedHashMap<>() : null;
+        _names_refused_for_test = record ? new java.util.LinkedHashSet<>() : null;
+    }
+
+    java.util.Map<String, Rectangle2D> namesDrawnForTest() {
+        return _names_drawn_for_test;
+    }
+
+    java.util.Set<String> namesRefusedForTest() {
+        return _names_refused_for_test;
+    }
+
+    void withholdNameInkForTest(final String key) {
+        _name_ink_withheld_for_test = key;
+    }
+
+    /** A name claimed off the view puts no ink down: not among the names drawn. */
+    private void unrecordName(final String key) {
+        if (_names_drawn_for_test != null) {
+            _names_drawn_for_test.remove(key);
+        }
+    }
+
+    private boolean nameInkWithheld(final String key) {
+        return (_name_ink_withheld_for_test != null) && _name_ink_withheld_for_test.equals(key);
+    }
+
+    /** Test hook: how many internal-node names the last paint did not draw because another was in the way. */
+    int internalNamesRefusedForTest() {
+        return _internal_names_refused;
+    }
+
+    /** Test hook: the annotated clade levels (every rank, whatever its style). */
+    java.util.List<CladeLevel> cladeLevelsForTest() {
+        return cladeLevels();
+    }
+
+    /** Test hook: how many clade bar / bracket names the last paint did not draw because another was in the way. */
+    int bandNamesRefusedForTest() {
+        return _band_names_refused;
+    }
     private int _labels_drawn;          // external-tip labels the radial paint drew
     private int _labels_hidden;         // ...and dropped for lying across a label already drawn
     private int _internal_labels_drawn; // the same for internal-node (clade) labels, painted after every tip

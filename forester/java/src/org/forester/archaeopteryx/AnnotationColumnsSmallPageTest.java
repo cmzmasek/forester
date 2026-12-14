@@ -48,14 +48,17 @@ import org.forester.phylogeny.PhylogenyNode;
  * the tree share at 50% and no legend column, the tree gets its share and the columns give up no more than that takes;
  * at 120 x 100 mm and 85 x 85 mm the columns at their floor, the tree drawn, the matrix on the page, the headers
  * apart, and at 85 mm its legend still in the strip; at widths from 140 to 230 mm the tracks take no more than the
- * budget granted; root-top at 120 x 100 mm too; not in the circular layout; not on screen; nothing left behind after
+ * budget granted; root-top at 120 x 100 mm too; the circular layout by its own rule (CircularExportFitTest); not on
+ * screen; nothing left behind after
  * the export;</li>
  * <li>the 40-column pangenome from 200 to 360 mm, across the width where its legend column is kept: the tracks take
  * no more than the budget granted;</li>
- * <li>a strip, a symbol, a bar and a text column at 85 mm: the strip and the symbol narrowed, the bar and the text at
+ * <li>a strip, a symbol, a bar and a text column at 85 x 130 mm (tall enough that the rows hold 12 pt labels, which a
+ * square page would draw smaller, {@code fitLabelsToRows}): the strip and the symbol narrowed, the bar and the text at
  * their own widths; the headers drawn smaller (12 pt labels: a 10 pt small font) -- measured in the render, root-left
  * and root-top -- and the band above the tree with them;</li>
- * <li>heat-map and matrix columns at 76 mm narrowed alike; at 180 x 130 mm, where the tree already has its share,
+ * <li>heat-map and matrix columns at 76 x 130 mm (as tall, for the same reason) narrowed alike; at 180 x 130 mm, where
+ * the tree already has its share,
  * untouched;</li>
  * <li>which column types narrow, every type named.</li>
  * </ul>
@@ -247,12 +250,13 @@ public final class AnnotationColumnsSmallPageTest {
                         + " font, got " + tp.annotationColumnWidthForTest( 0 ) + " of " + wanted( tp, 0 ) + ", "
                         + tp.annotationHeaderFontSizeForTest() + " pt of " + small );
             }
-            // NOT IN THE CIRCULAR LAYOUT: its rings are outside the labels, not in the width budget
+            // THE CIRCULAR LAYOUT narrows its rings by its own rule (outside the labels, out of the radius the tree's
+            // share leaves: CircularExportFitTest), not by the width budget
             mf.typeChanged( mf._circular_type_cbmi );
             try {
                 export( tp, 85, 85, () -> {
-                    if ( tp.annotationColumnsNarrowedForTest() ) {
-                        fail( ok, "circular at 85 mm: the rings are not narrowed" );
+                    if ( !tp.annotationColumnsNarrowedForTest() ) {
+                        fail( ok, "circular at 85 mm: the rings narrowed by the circle's own rule" );
                     }
                 } );
             }
@@ -342,8 +346,8 @@ public final class AnnotationColumnsSmallPageTest {
                 fail( ok, "fixture: four columns on annotation-columns.xml, got " + tp.annotationColumnCountForTest() );
                 return;
             }
-            final String at = "strip, symbol, bar and text at 85 mm";
-            export( tp, 85, 85, () -> {
+            final String at = "strip, symbol, bar and text at 85 x 130 mm";
+            export( tp, 85, 130, () -> {
                 final int[] w = widths( tp );
                 if ( !tp.annotationColumnsNarrowedForTest() || ( w[ 0 ] >= wanted( tp, 0 ) ) || ( w[ 1 ] >= wanted( tp, 1 ) )
                         || ( w[ 0 ] != w[ 1 ] ) ) {
@@ -364,7 +368,7 @@ public final class AnnotationColumnsSmallPageTest {
                             + " pt small font to fit the narrowed columns, not below 6 pt, got " + header );
                 }
                 headersApart( ok, at, tp );
-                drawnHeaderLength( ok, at, tp, 85, false );
+                drawnHeaderLength( ok, at, tp, 85, 130, false );
                 // the band kept above the tree for the headers shrinks with them
                 final FontRenderContext frc = new FontRenderContext( null, true, true );
                 double longest = 0;
@@ -381,14 +385,14 @@ public final class AnnotationColumnsSmallPageTest {
             // ROOT-TOP: the same columns as bands below the tips, the headers upright beside them
             tp.setTreeOrientation( Options.TREE_ORIENTATION.ROOT_TOP );
             try {
-                export( tp, 85, 85, () -> {
+                export( tp, 130, 85, () -> { // root-top: the depth runs down the page, the rows across it
                     if ( !tp.annotationColumnsNarrowedForTest()
                             || !( tp.annotationHeaderFontSizeForTest() < tp.getMainPanel().getTreeFontSet().getSmallFont()
                                     .getSize2D() ) ) {
                         fail( ok, "root-top " + at + ": precondition: the strip and symbol narrowed, the headers smaller" );
                         return;
                     }
-                    drawnHeaderLength( ok, "root-top " + at, tp, 85, true );
+                    drawnHeaderLength( ok, "root-top " + at, tp, 130, 85, true );
                 } );
             }
             finally {
@@ -413,21 +417,21 @@ public final class AnnotationColumnsSmallPageTest {
                 fail( ok, "fixture: six columns on heatmap-matrix.xml, got " + tp.annotationColumnCountForTest() );
                 return;
             }
-            export( tp, 76.2, 76.2, () -> {
+            export( tp, 76.2, 130, () -> {
                 final int[] w = widths( tp );
                 if ( !tp.annotationColumnsNarrowedForTest() || !allEqual( w ) || ( w[ 0 ] >= wanted( tp, 0 ) ) ) {
-                    fail( ok, "heat maps at 76 mm: the three heat-map and three matrix columns narrowed alike, got "
+                    fail( ok, "heat maps at 76 x 130 mm: the three heat-map and three matrix columns narrowed alike, got "
                             + java.util.Arrays.toString( w ) + " of " + wanted( tp, 0 ) );
                 }
                 // the headers no smaller than they must be: apart at their size, and a point larger they would not be
                 final float size = tp.annotationHeaderFontSizeForTest();
                 final float small = tp.getMainPanel().getTreeFontSet().getSmallFont().getSize2D();
                 if ( !( size < small ) ) {
-                    fail( ok, "heat maps at 76 mm: fixture: the headers drawn smaller than the " + small + " pt small font,"
+                    fail( ok, "heat maps at 76 x 130 mm: fixture: the headers drawn smaller than the " + small + " pt small font,"
                             + " got " + size );
                 }
                 else if ( ( minHeaderGap( tp, size ) < 0.99 ) || ( minHeaderGap( tp, size + 1f ) >= 0.99 ) ) {
-                    fail( ok, "heat maps at 76 mm: the headers at the largest size that keeps them a point apart -- "
+                    fail( ok, "heat maps at 76 x 130 mm: the headers at the largest size that keeps them a point apart -- "
                             + size + " pt keeps " + minHeaderGap( tp, size ) + ", " + ( size + 1f ) + " pt "
                             + minHeaderGap( tp, size + 1f ) );
                 }
@@ -457,10 +461,10 @@ public final class AnnotationColumnsSmallPageTest {
      * and the other moves with the font, so the run of ink through the header's centre measures the font it was drawn
      * in.
      */
-    private static void drawnHeaderLength( final boolean[] ok, final String at, final TreePanel tp, final double mm,
-                                           final boolean upright ) {
+    private static void drawnHeaderLength( final boolean[] ok, final String at, final TreePanel tp, final double w_mm,
+                                           final double h_mm, final boolean upright ) {
         final double scale = 4.0;
-        final ExportSizeSpec s = spec( mm, mm );
+        final ExportSizeSpec s = spec( w_mm, h_mm );
         tp.paintLegendsForTest( false );
         final java.awt.image.BufferedImage img;
         try {

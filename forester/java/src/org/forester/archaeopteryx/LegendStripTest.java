@@ -50,11 +50,14 @@ import org.forester.phylogeny.data.Taxonomy;
  * <ul>
  * <li>filoviridae at 85 x 85 mm (6 pt labels; its column misses the limit by a point): the legend in the strip at its
  * ordinary size, the tree and the tree name above it, nothing covered;</li>
- * <li>color-by-rank-priority at 85 mm (12 pt labels): the strip at the largest size that fits a third of the page --
- * 9 pt -- its three genera in two columns;</li>
+ * <li>color-by-rank-priority 85 mm wide, 85 to 115 mm tall: wherever its strip fits a third of the page only drawn
+ * smaller, the legend at the LARGEST such size (a point larger does not fit) and no larger than the labels, its
+ * swatches shrunk with it, its three genera in
+ * columns (the labels' size follows the page's height since the rows rule, so the pages are swept);</li>
  * <li>nextstrain-ncov at 85 mm: its time axis and name stand above the strip;</li>
- * <li>node-data-links-none at 85 mm: names longer than the page cut to fit it; at 85 x 40 mm not even 6 pt fits a
- * third of the page -- no strip, the legend as it was;</li>
+ * <li>node-data-links-none at 85 mm: names longer than the page cut to fit it; at 76 mm not even 6 pt fits a third
+ * of the page -- the strip at 6 pt, up to half of it, the legend over nothing; at 85 x 40 mm not even half -- no
+ * strip, the legend as it was;</li>
  * <li>node-data-links, labels at 6 pt, at page widths from 80 to 95 mm: somewhere a 6 pt legend whose swatches
  * shrink with it keeps its COLUMN (the fit tries the legend's own size first) -- no strip;</li>
  * <li>crowded-tracks with the domain legend at 120 x 100 mm: two legends in the strip, side by side; and every other
@@ -110,22 +113,51 @@ public final class LegendStripTest {
                 }
             } );
             withTree( "forester/demo/color-by-rank-priority.xml", ok, ( mf, tp ) -> {
-                final Page p = export( tp, 85, 85 );
-                inStrip( ok, "color-by-rank-priority at 85 mm", p, 1 );
-                if ( ( p.tip_pt != 12f ) || ( p.cap != 9f ) || ( p.legend_pt != 9f ) ) {
-                    fail( ok, "color-by-rank-priority at 85 mm: beside 12 pt labels the strip fits a third of the page at"
-                            + " 9 pt, its largest such size (labels " + p.tip_pt + ", cap " + p.cap + ", legend "
-                            + p.legend_pt + ")" );
+                // DRAWN SMALLER to fit a third of the page. Where on this tree's pages that happens depends on the
+                // labels' size, which since the rows rule (fitLabelsToRows) follows the page's height too -- at
+                // 85 x 85 mm the labels are 7 pt and the legend fits at their size -- so the pages are swept, 85 mm
+                // wide and 85 to 115 tall, and the rule checked on every page that drew the legend smaller
+                int capped = 0;
+                for( int h_mm = 85; h_mm <= 115; h_mm += 5 ) {
+                    final String at = "color-by-rank-priority at 85 x " + h_mm + " mm";
+                    final Page p = export( tp, 85, h_mm );
+                    inStrip( ok, at, p, 1 );
+                    if ( p.cap <= 0f ) {
+                        continue;
+                    }
+                    ++capped;
+                    if ( ( p.legend_pt != p.cap ) || ( p.legend_pt > p.tip_pt ) ) {
+                        fail( ok, at + ": the legend at its cap, no larger than the labels (labels " + p.tip_pt
+                                + ", cap " + p.cap + ", legend " + p.legend_pt + ")" );
+                    }
+                    if ( !( p.geometry < 1.0 ) ) {
+                        fail( ok, at + ": drawn smaller, the swatches shrink with the font, got " + p.geometry );
+                    }
+                    if ( p.strip > ( p.h / 3.0 ) ) {
+                        fail( ok, at + ": the strip fits a third of the page, got " + p.strip + " of " + p.h );
+                    }
+                    // the largest size that fits: a point larger does not -- or, capped at the legends' own size
+                    // (only the swatches shrink), the legends as they are, swatches their own, do not
+                    if ( ( p.cap + 1f ) <= p.ordinary_pt ) {
+                        if ( p.strip_one_size_up != -1 ) {
+                            fail( ok, at + ": the largest size that fits -- a point larger, " + ( p.cap + 1f )
+                                    + " pt, should not fit a third of the page, got a strip of " + p.strip_one_size_up );
+                        }
+                    }
+                    else if ( p.strip_uncapped != -1 ) {
+                        fail( ok, at + ": capped at the legends' own " + p.ordinary_pt + " pt, the legends as they are"
+                                + " should not fit a third of the page, got a strip of " + p.strip_uncapped );
+                    }
+                    final Rectangle box = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
+                    if ( ( box == null ) || ( p.one_column == null ) || ( box.height >= p.one_column.height )
+                            || ( box.width <= p.one_column.width ) ) {
+                        fail( ok, at + ": the three genera spread over columns -- a box wider and shorter than the"
+                                + " one-column legend (" + box + " vs " + p.one_column + ")" );
+                    }
                 }
-                if ( !( p.geometry < 1.0 ) ) {
-                    fail( ok, "color-by-rank-priority at 85 mm: drawn smaller, the swatches shrink with the font, got "
-                            + p.geometry );
-                }
-                final Rectangle box = ( p.plan == null ) ? null : p.plan.get( "SHARED" );
-                if ( ( box == null ) || ( p.one_column == null ) || ( box.height >= p.one_column.height )
-                        || ( box.width <= p.one_column.width ) ) {
-                    fail( ok, "color-by-rank-priority at 85 mm: the three genera spread over columns -- a box wider and"
-                            + " shorter than the one-column legend (" + box + " vs " + p.one_column + ")" );
+                if ( capped == 0 ) {
+                    fail( ok, "color-by-rank-priority: NOT EXERCISED -- no page from 85 x 85 to 85 x 115 mm drew its"
+                            + " strip legend smaller" );
                 }
                 // NOT ON SCREEN: a window too narrow for the column keeps its legend where it was
                 tp.calcParametersForPainting( 240, 600 );
@@ -148,14 +180,35 @@ public final class LegendStripTest {
                 if ( ( box == null ) || ( box.width > ( p.w - 20 ) ) ) {
                     fail( ok, "node-data-links-none at 85 mm: its long names cut to the page's width, got " + box );
                 }
-                // TOO SHORT A PAGE: not even at 6 pt does the strip fit a third of it
+                // NOT EVEN 6 PT FITS A THIRD, at 76 mm: the strip may take up to half the page, at 6 pt, rather than
+                // the legend lie over the tree (Christian, 2026-12-14, "strip up to half")
+                final Page narrow = export( tp, 76.2, 76.2 );
+                if ( narrow.strip <= ( narrow.h / 3.0 ) ) {
+                    fail( ok, "node-data-links-none at 76 mm: fixture: its strip needs more than a third of the page, got "
+                            + narrow.strip + " of " + narrow.h );
+                }
+                else {
+                    if ( narrow.strip > ( narrow.h / 2.0 ) ) {
+                        fail( ok, "node-data-links-none at 76 mm: the strip at most half the page, got " + narrow.strip
+                                + " of " + narrow.h );
+                    }
+                    if ( narrow.legend_pt != TreePanel.autofitMinFontSizeStaticForTest() ) {
+                        fail( ok, "node-data-links-none at 76 mm: past a third, the legend at the smallest size, got "
+                                + narrow.legend_pt );
+                    }
+                    if ( narrow.legend_over_tree > 0 ) {
+                        fail( ok, "node-data-links-none at 76 mm: the legend in the strip lies over nothing, got "
+                                + narrow.legend_over_tree + " px" );
+                    }
+                }
+                // TOO SHORT A PAGE: not even at 6 pt does the strip fit half of it
                 final Page short_page = export( tp, 85, 40 );
                 if ( short_page.column != 0 ) {
                     fail( ok, "node-data-links-none at 85 x 40 mm: precondition: no column, got " + short_page.column );
                 }
                 if ( short_page.strip != 0 ) {
-                    fail( ok, "node-data-links-none at 85 x 40 mm: no strip -- not even at the floor does it fit a"
-                            + " third of the page -- got " + short_page.strip );
+                    fail( ok, "node-data-links-none at 85 x 40 mm: no strip -- not even at the floor does it fit"
+                            + " half of the page -- got " + short_page.strip );
                 }
                 if ( ( short_page.cap != 0f ) || ( short_page.legend_pt < TreePanel.PROPERTY_LEGEND_MIN_FONT_SIZE ) ) {
                     fail( ok, "node-data-links-none at 85 x 40 mm: no strip -- the legend as it was, at its ordinary"
@@ -532,6 +585,9 @@ public final class LegendStripTest {
         float                  legend_pt;
         float                  tip_pt;
         double                 geometry;
+        int                    strip_one_size_up = -2; // the strip with the legends a point over the cap (-1: none fits)
+        int                    strip_uncapped    = -2; // the strip at the legends' ordinary size, swatches their own
+        float                  ordinary_pt;
         Rectangle              legend_ink;
         int                    figure_ink_bottom = -1;
         int                    legend_over_tree;
@@ -553,6 +609,11 @@ public final class LegendStripTest {
             p.legend_pt = tp.legendFontSizeForTest();
             p.tip_pt = tp.getMainPanel().getTreeFontSet().getLargeFont().getSize2D();
             p.geometry = tp.legendGeometryScaleForTest();
+            if ( p.cap > 0f ) {
+                p.strip_one_size_up = tp.legendStripHeightAtForTest( p.cap + 1f );
+                p.strip_uncapped = tp.legendStripHeightAtForTest( 0f );
+                p.ordinary_pt = tp.legendOrdinaryFontSizeForTest();
+            }
             final BufferedImage with = AptxUtil.renderPhylogenyToImage( p.w, p.h, tp, tp.getOptions(), false, SCALE,
                                                                         false );
             tp.paintLegendsForTest( false );

@@ -91,7 +91,9 @@ public final class LegendColumnTest {
     /**
      * TWO legends in the room: with long column names the header rows, and the strip beside them, are tall enough for
      * the Color-by legend and, under it, the clade boxes' legend -- stacked, the gap kept, neither on the other, both
-     * in the strip. (At the demo's own names the strip holds one.)
+     * in the strip. (At the demo's own names the strip holds one.) The names are long enough to leave room at the
+     * size the window's label fit SETTLES on (9 pt here): until 2026-12-14 that fit flipped between 8 and 12 pt on
+     * this tree, and a shorter suffix passed only on the 12 pt layouts.
      */
     private static void stackedInTheRoom( final boolean[] ok ) {
         final MainFrame[] mf = new MainFrame[ 1 ];
@@ -102,7 +104,7 @@ public final class LegendColumnTest {
                     .split( "\r?\n", -1 );
             final String[] header = lines[ 0 ].split( "\t" );
             for( int i = 1; i < header.length; ++i ) {
-                header[ i ] = header[ i ] + "_accessory_locus_region";
+                header[ i ] = header[ i ] + "_accessory_locus_region_of_the_pangenome";
             }
             lines[ 0 ] = String.join( "\t", header );
             final NodeDataImporter.Table table = NodeDataImporter.parseTable( String.join( "\n", lines ) );

@@ -40,7 +40,8 @@ import org.forester.phylogeny.Phylogeny;
  * a sink (same placement, no ink); tree ink the legends changed is ink they cover.
  * <ul>
  * <li>the colour-by-host demo at 85 x 85 mm: the column is kept, at a smaller legend font than the default page
- * gives it, and the legend covers nothing -- where a floating legend (the column off) covers the tree;</li>
+ * gives it (the labels' size, at which the column holds), and the legend covers nothing -- where a floating legend
+ * (the column off) covers the tree;</li>
  * <li>the gene-duplication demo at 85 x 85 mm: a legend that fits only with its swatch and padding shrunk with its
  * font; at the default size its 10 pt legend (the labels' size, nobody shrank it) keeps its look;</li>
  * <li>a legend too wide even at the floor (the node-data-links demo's long names at 85 x 85 mm): the column is given
@@ -71,9 +72,12 @@ public final class LegendSmallPageTest {
                     fail( ok, "color-by-property at the default size: the legend fits its column as it is, no cap, got "
                             + def.cap );
                 }
-                if ( ( small.cap <= 0f ) || ( small.legend_pt >= def.legend_pt ) ) {
-                    fail( ok, "color-by-property at 85 mm: the legend should be made smaller to keep its column (cap "
-                            + small.cap + ", legend " + small.legend_pt + " pt, " + def.legend_pt + " pt at the default)" );
+                // smaller than at the default size, whichever way it gets there: since the export judges the column at
+                // every size the label fit tries (ExportStartStateTest), the legend here is drawn at the labels' 6 pt
+                // and keeps its column at that size uncapped; the capped legend is gene-duplication's, below
+                if ( small.legend_pt >= def.legend_pt ) {
+                    fail( ok, "color-by-property at 85 mm: the legend should be drawn smaller to keep its column (legend "
+                            + small.legend_pt + " pt, " + def.legend_pt + " pt at the default; cap " + small.cap + ")" );
                 }
                 if ( small.column <= 0 ) {
                     fail( ok, "color-by-property at 85 mm: the legend should keep its column" );
