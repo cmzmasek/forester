@@ -1367,8 +1367,11 @@ final class ControlPanel extends JPanel implements ActionListener {
                                 + "already drawn -- tip names first, then clade names, larger clades first; a search "
                                 + "hit's label is always drawn), support/branch-length numbers that would lie across "
                                 + "another number or a label (or, in the circular and unrooted layouts, across "
-                                + "another branch), and support symbols once the rows are closer than the symbol "
-                                + "itself. Nothing is hidden unless something already drawn is really in its way. "
+                                + "another branch), in the rectangular layouts an internal node's name or a clade "
+                                + "bar's or bracket's name that would lie across another of its kind (the one nearer "
+                                + "the root, or the larger clade, is kept), and support symbols once the rows are "
+                                + "closer than the symbol itself. Nothing is hidden unless something already drawn is "
+                                + "really in its way. "
                                 + "Zoom in and they come back; switch this off to draw everything");
                 addJCheckBox(getDynamicallyHideData(), ch_panel);
                 add(ch_panel);
