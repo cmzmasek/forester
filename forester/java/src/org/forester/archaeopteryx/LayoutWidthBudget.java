@@ -57,7 +57,9 @@ final class LayoutWidthBudget {
         LABELS,
         /** The sequence-alignment window. Already scrolls, so a smaller grant simply shows fewer columns. */
         MSA,
-        /** The stack of tip-aligned annotation columns. */
+        /** The stack of tip-aligned annotation columns. Elastic only in a fixed-size export, where its colour-strip,
+         *  heat-map, matrix and symbol columns can be drawn narrower ({@code TreePanel.fitAnnotationColumnsToGrant});
+         *  elsewhere its minimum is its width. */
         ANNOTATIONS,
         /** The reserved column that keeps a right-edge legend off the other tracks. */
         LEGEND,

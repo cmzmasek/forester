@@ -2089,6 +2089,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Annotation columns narrowed on a small page: ");
+        if (org.forester.archaeopteryx.AnnotationColumnsSmallPageTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Clustergram layout (render): ");
         if (org.forester.archaeopteryx.ClustergramRenderTest.test()) {
             System.out.println("OK.");

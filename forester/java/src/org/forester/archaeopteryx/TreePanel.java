@@ -9147,6 +9147,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int y = isVerticalOrientation() ? x_in : y_in;
         _layout_width = x_in; // what legendColumnReserve() judges "too wide a legend" against
         _legend_strip = null; // planned below, once the fonts have settled (fixed-size exports only)
+        clearAnnotationColumnFit(); // decided below with the width budget (fixed-size exports only)
         // updateStyle(); not needed?
         invalidateAlignmentLength(); // a fresh pass: everything below may ask for it many times
         if ((_phylogeny != null) && !_phylogeny.isEmpty()) {
@@ -9725,6 +9726,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private int[]                     _annotation_col_widths = null;                        // cached per-column pixel widths
     private Font                      _annotation_col_widths_font = null;                   // font they were computed for
     private int                       _annotation_header_top_reserve = 0;                   // cached rotated-header top reserve
+    // a fixed-size export that narrowed the columns (fitAnnotationColumnsToGrant): each column's drawn width, the
+    // headers' font and their top reserve in it; null when every column is drawn at its own width
+    private int[]                     _annotation_col_fitted = null;
+    private Font                      _annotation_header_fitted_font = null;
+    private int                       _annotation_header_fitted_reserve = 0;
     private int                       _focused_annotation_column = -1;                      // header-clicked -> its legend
     private org.forester.archaeopteryx.tools.NodeDataImporter.ImportProfile _last_import_profile = null; // for one-click Re-import Annotations
     private final TreeHistory         _history = new TreeHistory();                         // snapshot-based undo/redo
@@ -10523,8 +10529,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /**
      * Whether a legend column of {@code reserve} would leave the TREE without room: whether, beside it and the
-     * tracks that cannot shrink (clade bands, the annotation columns, the alignment at its minimum), the tree at the
-     * smallest share the slider allows and the tip labels at their smallest could not both be had.
+     * tracks that cannot shrink (clade bands, the annotation columns at their own widths, the alignment at its
+     * minimum), the tree at the smallest share the slider allows and the tip labels at their smallest could not both
+     * be had.
      * <p>
      * The column is then given up, as it is when it is wider than {@link #LEGEND_COLUMN_MAX_SHARE} of the width: the
      * legend floats over the figure, where it can be dragged. The budget honours every minimum and gives the tree
@@ -10536,7 +10543,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private boolean legendColumnLeavesNoTree(final int reserve) {
         final int usable = Math.max(0, _layout_width - DEPTH_AXIS_FIXED_MARGIN);
         final int smallest_tree = (int) Math.round(usable * AptxConstants.TREE_WIDTH_SHARE_MIN);
-        final int fixed_tracks = cladeBandsReserve() + msaTrackWidthMin() + annotationColumnsWidth();
+        // (the annotation columns at their own widths, whether or not this pass narrows them: asked before and after
+        // the width budget, this must give the same answer)
+        final int fixed_tracks = cladeBandsReserve() + msaTrackWidthMin() + annotationColumnsWidthWanted();
         return (usable - smallest_tree - fixed_tracks - reserve) < LABEL_CAP_MIN_PX;
     }
 
@@ -14251,7 +14260,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return -1;
         }
         final float pad = getYdistance();
-        final FontMetrics fm = getFontMetrics(getTreeFontSet().getSmallFont());
+        final FontMetrics fm = getFontMetrics(annotationHeaderFont());
         float cx = annotationColumnsStartX();
         if (isVerticalOrientation()) {
             if (_orientation_R == null) {
@@ -15243,7 +15252,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     if (min_tip_y == Float.MAX_VALUE) {
                         return null; // no visible tips (all collapsed) -> no header to hit, like the production hit-test
                     }
-                    final int tw = getFontMetrics(getTreeFontSet().getSmallFont())
+                    final int tw = getFontMetrics(annotationHeaderFont())
                             .stringWidth(_annotation_columns.getColumn(i).getHeader());
                     final Point2D.Double hp = verticalHeaderAnchor(cx + (w / 2.0), min_tip_y, tw);
                     return new java.awt.Point((int) Math.round(hp.x), (int) Math.round(hp.y));
@@ -15354,24 +15363,239 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         drawCategoricalLegend(g, bounds, draggable, title, values, null, 0, 0, false);
     }
 
-    /** Total horizontal space the annotation columns occupy (0 when none), including the gaps around them.
-     * Zero for circular/unrooted layouts, where the columns are not drawn, so no width is reserved. */
     /**
-     * Total horizontal space the annotation columns occupy (0 when none), including the gaps around them; zero in
-     * the circular/unrooted layouts, which do not draw them.
+     * Total horizontal space the annotation columns occupy as DRAWN (0 when none), including the gaps around them;
+     * zero in the circular/unrooted layouts, which do not draw them.
      * <p>
-     * NON-ELASTIC, so the width budget is told this as a request it cannot shrink and there is no separate
-     * "wanted" or "minimum": the matrix dendrogram and the clustergram derive their geometry from each column's
-     * own {@code annotationColumnWidth(i)}, so a stack total smaller than the sum of those parts puts the marks
-     * over the wrong columns (measured: 5 of 17 columns lost their dendrogram leaf). Squeezing the stack properly
-     * means scaling each column -- a change to the clustergram geometry, not to this reservation.
+     * The sum of the columns' own {@link #annotationColumnWidth}: the matrix dendrogram and the clustergram derive
+     * their geometry from each column's width, so a stack total that is not that sum puts the marks over the wrong
+     * columns (measured: 5 of 17 columns lost their dendrogram leaf). The stack is narrowed only by narrowing the
+     * columns ({@link #fitAnnotationColumnsToGrant}).
      */
     private int annotationColumnsWidth() {
-        if (!hasAnnotationColumns() || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR)
-                || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED)) {
+        if (!annotationColumnsTakeWidth()) {
             return 0;
         }
         return sumAnnotationColumnWidths();
+    }
+
+    /** Whether the annotation columns take depth-axis width: shown, in the rectangular family (circular draws them as
+     *  rings outside the labels, unrooted not at all). */
+    private boolean annotationColumnsTakeWidth() {
+        return hasAnnotationColumns() && (getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.CIRCULAR)
+                && (getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.UNROOTED);
+    }
+
+    /** The width the annotation columns take at their OWN widths, whether or not this pass narrows them: what the
+     *  width budget is asked for, what the label fit and the legend column judge against (as before the narrowing). */
+    private int annotationColumnsWidthWanted() {
+        if (!annotationColumnsTakeWidth()) {
+            return 0;
+        }
+        ensureAnnotationColumnWidths();
+        return annotationStackWidth(_annotation_col_widths);
+    }
+
+    /** The stack's total for per-column widths {@code widths}: the leading gap plus each width and its trailing gap. */
+    private int annotationStackWidth(final int[] widths) {
+        int w = ANN_COL_GAP;
+        for (int i = 0; i < widths.length; ++i) {
+            w += widths[i] + annotationColumnGapAfter(i);
+        }
+        return w;
+    }
+
+    // NARROWED COLUMNS. In a fixed-size export the columns would take their full width however small the page: an
+    // 18-column clustergram is 226 pt wide at 12 pt a cell, and on an 85 mm page (241 pt) the tree was left NOTHING,
+    // every tip in one column of dots, the matrix running off the page. There, where the columns at their own widths
+    // would leave the tree less than its share, the width budget may narrow the columns whose width says nothing --
+    // colour strip, heat map, matrix and symbol (a colour or a mark per cell), cells of one width -- all to one width,
+    // so a matrix stays a grid of equal cells, just enough for the tree's share, but never below the width that keeps
+    // their headers apart at the labels' floor size (autofitMinFontSize, 6 pt, or the small font where it is already
+    // smaller). The headers are drawn smaller to fit the narrowed columns, down to that size. A bar's or a
+    // stacked bar's width is the scale its values are read on, a pie's its size, a text column's its text: those keep
+    // their widths (a 48 pt bar column narrowed to 7 pt read as a row of stubs), and so do the gaps. Not on screen,
+    // where the window can be widened, and not in the circular layout, whose rings are outside the labels and not part
+    // of this budget.
+    /** The clearance (px) between the ink of two neighbouring columns' headers. */
+    private final static double ANN_HEADER_CLEARANCE = 1.0;
+
+    /** Whether this layout pass may narrow the annotation columns: a fixed-size export of the rectangular family. */
+    private boolean annotationColumnsMayNarrow() {
+        return (_export_layout_height > 0) && annotationColumnsTakeWidth();
+    }
+
+    /** Whether column {@code i} may be narrowed (see {@link #annotationColumnTypeNarrowable}). */
+    private boolean annotationColumnNarrowable(final int i) {
+        return annotationColumnTypeNarrowable(_annotation_columns.getColumn(i).getType());
+    }
+
+    /** Whether a column of {@code type} may be narrowed: a colour strip, heat map, matrix or symbol column, whose
+     *  width carries nothing (a bar's is its scale, a pie's its size, a text column's its text). */
+    static boolean annotationColumnTypeNarrowable(final AnnotationColumns.Type type) {
+        switch (type) {
+            case COLOR_STRIP:
+            case HEATMAP:
+            case MATRIX:
+            case SYMBOL:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * How far across its line the INK of the headers reaches in {@code font} (px): from the highest glyph top to the
+     * lowest glyph bottom over every header. Each header sits at the same offset from its column's centre, so two
+     * neighbouring headers' ink does not meet while the columns are at least this wide.
+     */
+    private double annotationHeaderInkBand(final Font font) {
+        final java.awt.font.FontRenderContext frc = getFontMetrics(font).getFontRenderContext();
+        double top = 0;
+        double bottom = 0;
+        for (int i = 0; i < _annotation_columns.size(); ++i) {
+            final String header = _annotation_columns.getColumn(i).getHeader();
+            if ((header != null) && (header.length() > 0)) {
+                final Rectangle2D ink = font.createGlyphVector(frc, header).getVisualBounds();
+                top = Math.min(top, ink.getMinY());
+                bottom = Math.max(bottom, ink.getMaxY());
+            }
+        }
+        return bottom - top;
+    }
+
+    /** The narrowest column (px) whose header in {@code font} keeps its clearance from its neighbours'. */
+    private int annotationHeaderColumnWidth(final Font font) {
+        return (int) Math.ceil(annotationHeaderInkBand(font) + ANN_HEADER_CLEARANCE);
+    }
+
+    /** The smallest size the headers are drawn at when the columns are narrowed: the labels' floor, or the small font
+     *  where that is already smaller (the headers are never drawn LARGER for being narrowed). */
+    private float annotationHeaderFloorSize() {
+        return Math.min(autofitMinFontSize(), getTreeFontSet().getSmallFont().getSize2D());
+    }
+
+    /** Each column's width at its narrowest: a narrowable column the width its header needs at the floor size, any
+     *  other its own width. (A cell is max(12, the label line) at its own size, wider than a header in the smaller
+     *  small font needs.) */
+    private int[] annotationColumnFloors() {
+        ensureAnnotationColumnWidths();
+        final int header_w = annotationHeaderColumnWidth(getTreeFontSet().getSmallFont()
+                .deriveFont(annotationHeaderFloorSize()));
+        final int[] floors = _annotation_col_widths.clone();
+        for (int i = 0; i < floors.length; ++i) {
+            if (annotationColumnNarrowable(i)) {
+                floors[i] = header_w;
+            }
+        }
+        return floors;
+    }
+
+    /** The least the annotation columns can take in this pass: at their floors where they may be narrowed, else their
+     *  own widths. */
+    private int annotationColumnsWidthLeast() {
+        if (!annotationColumnsMayNarrow()) {
+            return annotationColumnsWidthWanted();
+        }
+        return annotationStackWidth(annotationColumnFloors());
+    }
+
+    /**
+     * Narrows the annotation columns to the width the budget granted them, when it granted less than they want (see
+     * NARROWED COLUMNS above): every narrowable column is a cell of one width at its own size
+     * ({@link #computeAnnotationColumnWidth}), so they narrow to one width too -- what the grant leaves after the other
+     * columns and the gaps, shared among them. The budget never grants less than their floors (its minimum,
+     * {@link #annotationColumnsWidthLeast}), so that is never under a floor. Then the headers' font, the largest whole
+     * size down to {@link #annotationHeaderFloorSize} whose ink fits the narrowest column, and their top reserve in it.
+     * Leaves every column at its own width otherwise.
+     */
+    private void fitAnnotationColumnsToGrant(final int grant) {
+        clearAnnotationColumnFit();
+        if (!annotationColumnsMayNarrow() || (grant >= annotationColumnsWidthWanted())) {
+            return;
+        }
+        ensureAnnotationColumnWidths();
+        final int[] fitted = _annotation_col_widths.clone();
+        int narrowable = 0;
+        int fixed = ANN_COL_GAP;
+        for (int i = 0; i < fitted.length; ++i) {
+            fixed += annotationColumnGapAfter(i);
+            if (annotationColumnNarrowable(i)) {
+                ++narrowable;
+            } else {
+                fixed += fitted[i];
+            }
+        }
+        // (a stack with no narrowable column has its own width as its minimum: the budget granted it in full)
+        final int unit = (grant - fixed) / narrowable;
+        for (int i = 0; i < fitted.length; ++i) {
+            if (annotationColumnNarrowable(i)) {
+                fitted[i] = unit;
+            }
+        }
+        int narrowest = Integer.MAX_VALUE;
+        for (int i = 0; i < fitted.length; ++i) {
+            final String header = _annotation_columns.getColumn(i).getHeader();
+            if ((header != null) && (header.length() > 0)) {
+                narrowest = Math.min(narrowest, fitted[i]);
+            }
+        }
+        final Font small = getTreeFontSet().getSmallFont();
+        final float floor_size = annotationHeaderFloorSize();
+        Font header_font = small.deriveFont(floor_size);
+        for (float size = small.getSize2D(); size > floor_size; size -= 1f) {
+            final Font f = small.deriveFont(size);
+            if (annotationHeaderColumnWidth(f) <= narrowest) {
+                header_font = f;
+                break;
+            }
+        }
+        final FontMetrics hfm = getFontMetrics(header_font);
+        int max_header = 0;
+        for (int i = 0; i < _annotation_columns.size(); ++i) {
+            final String header = _annotation_columns.getColumn(i).getHeader();
+            if ((header != null) && (header.length() > 0)) {
+                max_header = Math.max(max_header, hfm.stringWidth(header));
+            }
+        }
+        _annotation_col_fitted = fitted;
+        _annotation_header_fitted_font = header_font;
+        _annotation_header_fitted_reserve = (max_header > 0) ? (max_header + 6) : 0; // as ensureAnnotationColumnWidths
+    }
+
+    /** Every column back at its own width, the headers in the small font. */
+    private void clearAnnotationColumnFit() {
+        _annotation_col_fitted = null;
+        _annotation_header_fitted_font = null;
+        _annotation_header_fitted_reserve = 0;
+    }
+
+    /** The font the column headers are drawn (and measured) in: the small tree font, or the smaller one a fixed-size
+     *  export's narrowed columns need. */
+    private Font annotationHeaderFont() {
+        return (_annotation_header_fitted_font != null) ? _annotation_header_fitted_font
+                : getTreeFontSet().getSmallFont();
+    }
+
+    /** Test hook: whether the last layout pass narrowed the annotation columns. */
+    boolean annotationColumnsNarrowedForTest() {
+        return _annotation_col_fitted != null;
+    }
+
+    /** Test hook: the size of the font the column headers are drawn in. */
+    float annotationHeaderFontSizeForTest() {
+        return annotationHeaderFont().getSize2D();
+    }
+
+    /** Test hook: column {@code col}'s own width in this pass (what it is drawn at unless narrowed). */
+    int annotationColumnWidthWantedForTest(final int col) {
+        ensureAnnotationColumnWidths();
+        return _annotation_col_widths[col];
+    }
+
+    /** Test hook: the narrowest a narrowable column may be drawn (its header's width at the floor size). */
+    int annotationColumnFloorForTest() {
+        return annotationHeaderColumnWidth(getTreeFontSet().getSmallFont().deriveFont(annotationHeaderFloorSize()));
     }
 
     /** The total depth (px) of the annotation-column stack: a leading gap plus each column's width and trailing gap.
@@ -15397,11 +15621,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return 0;
         }
         ensureAnnotationColumnWidths(); // also (re)computes the cached header reserve
+        if (_annotation_header_fitted_font != null) {
+            return _annotation_header_fitted_reserve; // the headers in the font a narrowed column needs
+        }
         return _annotation_header_top_reserve;
     }
 
+    /** Column {@code i}'s width as drawn: its own, or the narrowed one a fixed-size export decided this pass. */
     private int annotationColumnWidth(final int i) {
         ensureAnnotationColumnWidths();
+        if ((_annotation_col_fitted != null) && (_annotation_col_fitted.length == _annotation_col_widths.length)) {
+            return _annotation_col_fitted[i];
+        }
         return _annotation_col_widths[i];
     }
 
@@ -15610,7 +15841,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // the reserved band there (see annotationHeaderTopReserve) instead of overlapping the top cells.
             final String header = _annotation_columns.getColumn(i).getHeader();
             if ((header.length() > 0) && (min_tip_y < Float.MAX_VALUE)) {
-                g.setFont(text_font);
+                g.setFont(annotationHeaderFont());
                 g.setColor(fg);
                 final FontMetrics hfm = g.getFontMetrics();
                 final int tw = hfm.stringWidth(header);
@@ -15754,7 +15985,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // return early at the top of the method).
             final String header = _annotation_columns.getColumn(i).getHeader();
             if (header.length() > 0) {
-                g.setFont(text_font);
+                g.setFont(annotationHeaderFont());
                 final FontMetrics hfm = g.getFontMetrics();
                 final int hw = hfm.stringWidth(header);
                 final Point2D.Double hp = verticalHeaderAnchor(col_center, min_tip_y, hw);
@@ -19442,7 +19673,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // left out of it is space the labels will take -- and the legend was: computeWidthBudget then found less
         // than a legend's width of slack, dropped the column, and the legend went back to covering the tracks it
         // exists to clear (LegendColumnTest catches exactly that).
-        final int others = cladeBandsReserve() + msaTrackWidthMin() + annotationColumnsWidth()
+        // (the annotation columns at their own widths: the labels are fitted first, and only then may a fixed-size
+        // export narrow the columns for the tree -- see NARROWED COLUMNS)
+        final int others = cladeBandsReserve() + msaTrackWidthMin() + annotationColumnsWidthWanted()
                 + legendColumnReserveWanted();
         return Math.max(LABEL_CAP_MIN_PX, usable - tree_floor - others);
     }
@@ -19551,20 +19784,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int labels = depthLabelReserve();
         final int clade = cladeBandsReserve();
         final int msa_min = msaTrackWidthMin();
-        final int ann_min = annotationColumnsWidth();
+        // the annotation columns: their own widths, which only a fixed-size export may narrow (annotationColumnsWidthLeast
+        // is then their floors; elsewhere it is the same number, so the budget cannot reduce them)
+        final int ann_want = annotationColumnsWidthWanted();
+        final int ann_min = annotationColumnsWidthLeast();
         // Non-negotiable, like the labels and the clade bands: told to the budget so the tree's share and the
         // label cap account for it, never shaved (half a legend's width still lets the legend cover the tracks).
         final int legend_grant = legendColumnReserveWanted();
         _width_budget = new LayoutWidthBudget.Builder()
                 // labels and clade bands cannot be scaled (text and structural marks), so they ask for exactly
-                // what they need; the alignment and the annotation columns are the elastic ones.
+                // what they need; the alignment is elastic, and the annotation columns are in a fixed-size export
                 .request(LayoutWidthBudget.Part.LABELS, labels, labels)
                 .request(LayoutWidthBudget.Part.CLADE_BANDS, clade, clade)
                 .request(LayoutWidthBudget.Part.LEGEND, legend_grant, legend_grant)
                 .request(LayoutWidthBudget.Part.MSA, msaTrackWidthWanted(), msa_min)
-                // non-elastic, like the labels: told to the budget so it is accounted for, but never reduced
-                .request(LayoutWidthBudget.Part.ANNOTATIONS, ann_min, ann_min)
+                .request(LayoutWidthBudget.Part.ANNOTATIONS, ann_want, ann_min)
                 .allocate(x, DEPTH_AXIS_FIXED_MARGIN, treeWidthShare());
+        // the columns take what was granted them, narrowed where it is less than they want
+        fitAnnotationColumnsToGrant(_width_budget.granted(LayoutWidthBudget.Part.ANNOTATIONS));
     }
 
     /** The depth-axis (horizontal, in the root-left layout) footprint of a clade bar/bracket taxon label, given its
