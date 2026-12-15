@@ -1129,13 +1129,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 for (int i = 0; i < (-notches); ++i) {
                     getControlPanel().zoomInScreenX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
                             AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                    getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                    getControlPanel().displayedViewChanged();
                 }
             } else {
                 for (int i = 0; i < notches; ++i) {
                     getControlPanel().zoomOutScreenX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                             AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                    getControlPanel().displayedViewChanged();
                 }
             }
         } else if (e.isShiftDown()) {
@@ -1156,13 +1156,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     for (int i = 0; i < (-notches); ++i) {
                         getControlPanel().zoomInScreenY(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
                                 AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR);
-                        getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                        getControlPanel().displayedViewChanged();
                     }
                 } else {
                     for (int i = 0; i < notches; ++i) {
                         getControlPanel().zoomOutScreenY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                                 AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                        getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                        getControlPanel().displayedViewChanged();
                     }
                 }
             }
@@ -1178,7 +1178,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     if (!radial) {
                         getControlPanel().zoomInY(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
                     }
-                    getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                    getControlPanel().displayedViewChanged();
                 }
             } else {
                 for (int i = 0; i < notches; ++i) {
@@ -1187,7 +1187,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     }
                     getControlPanel().zoomOutX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                             AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                    getControlPanel().displayedViewChanged();
                 }
             }
         }
@@ -1610,7 +1610,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  makes corr large while the uncapped height stays huge -> a hugely oversized scroll extent -> clipping). */
     private double displayedTreeHeight() {
         double h = breakLongBranchesActive() ? breakCappedHeight()
-                : getPhylogeny().calculateHeight(false);
+                : treeHeight(getPhylogeny());
         // a subtree's root branch is drawn as a fixed stub (see displayedRootBranchLength), so its length is NOT part
         // of the depth -- exclude it (BOTH calculateHeight AND breakCappedHeight fold in the (capped) root branch) or
         // the extent over-reserves depth by a stub-sized empty margin
@@ -1618,6 +1618,56 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             h -= cappedRootBranchLength();
         }
         return h;
+    }
+
+    /**
+     * {@link Phylogeny#calculateHeight(boolean) calculateHeight(false)} in one pass: the longest path of positive
+     * branch lengths from a tip up to the root, the root's own branch included. That method walks from every tip to
+     * the node it was asked about, n x depth steps -- 15 to 45 ms at 250,000 tips, asked eight times by one wheel notch
+     * (the preferred size and the overview, 2026-12-15). This takes the maximum at each node on the way up instead,
+     * and gives the same number to the last bit: a sum is still taken from the tip upward, addition is commutative,
+     * and rounded addition is monotonic, so the larger of two sums plus a length is the larger of the two sums each
+     * plus it. A length that is not positive (none, negative, NaN) counts 0, as there. No recursion: a caterpillar of
+     * any depth.
+     */
+    static double treeHeight(final Phylogeny phy) {
+        if ((phy == null) || phy.isEmpty()) {
+            return 0.0;
+        }
+        // post-order with an explicit stack; best[k] = the largest height below nodes[k] so far (heights are >= 0)
+        PhylogenyNode[] nodes = new PhylogenyNode[64];
+        int[] next = new int[64];
+        double[] best = new double[64];
+        int top = 0;
+        nodes[0] = phy.getRoot();
+        double height = 0.0;
+        while (top >= 0) {
+            final PhylogenyNode n = nodes[top];
+            final int k = next[top];
+            if (k < n.getNumberOfDescendants()) {
+                next[top] = k + 1;
+                if (++top == nodes.length) {
+                    nodes = java.util.Arrays.copyOf(nodes, 2 * top);
+                    next = java.util.Arrays.copyOf(next, 2 * top);
+                    best = java.util.Arrays.copyOf(best, 2 * top);
+                }
+                nodes[top] = n.getChildNode(k);
+                next[top] = 0;
+                best[top] = 0.0;
+            } else {
+                final double d = n.getDistanceToParent();
+                final double h = best[top] + (d > 0 ? d : 0);
+                nodes[top] = null;
+                if (--top >= 0) {
+                    if (h > best[top]) {
+                        best[top] = h;
+                    }
+                } else {
+                    height = h;
+                }
+            }
+        }
+        return height;
     }
 
     /** The root's OWN branch length as DRAWN to scale (the "root edge" offset) in the current phylogram layout, else 0.
@@ -1979,7 +2029,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             setOvMaxWidth(getOvMaxWidth() - 5);
             setOvMaxHeight(getOvMaxHeight() - 5);
             updateOvSettings();
-            getControlPanel().displayedPhylogenyMightHaveChanged(false);
+            getControlPanel().displayedViewChanged();
         }
     }
 
@@ -2272,6 +2322,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return _ov_max_width;
     }
 
+    /** Test hook: the overview's largest width (its I/U keys change it). */
+    final float ovMaxWidthForTest() {
+        return _ov_max_width;
+    }
+
     final private float getOvXcorrectionFactor() {
         return _ov_x_correction_factor;
     }
@@ -2396,7 +2451,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             setOvMaxWidth(getOvMaxWidth() + 5);
             setOvMaxHeight(getOvMaxHeight() + 5);
             updateOvSettings();
-            getControlPanel().displayedPhylogenyMightHaveChanged(false);
+            getControlPanel().displayedViewChanged();
         }
     }
 
@@ -2761,22 +2816,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             } else if (e.getKeyCode() == KeyEvent.VK_UP) {
                 getMainPanel().getControlPanel().zoomInScreenY(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
                         AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_DOWN) {
                 getMainPanel().getControlPanel().zoomOutScreenY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                         AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_LEFT) {
                 getMainPanel().getControlPanel().zoomOutScreenX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                         AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_RIGHT) {
                 getMainPanel().getControlPanel().zoomInScreenX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
                         AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             } else if ((e.getKeyCode() == KeyEvent.VK_SUBTRACT) || (e.getKeyCode() == KeyEvent.VK_MINUS)) {
                 // a radial layout has ONE uniform zoom, so scale it ONCE (zoomOutX) -- calling zoomOutY too would
@@ -2786,7 +2841,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
                 getMainPanel().getControlPanel().zoomOutX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
                         AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             } else if (plusPressed(e.getKeyCode())) {
                 getMainPanel().getControlPanel().zoomInX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
@@ -2794,7 +2849,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (!isRadialLayout()) {
                     getMainPanel().getControlPanel().zoomInY(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
                 }
-                getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged(false);
+                getMainPanel().getControlPanel().displayedViewChanged();
                 handled = true;
             }
         } else {
@@ -9362,8 +9417,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             setXdistance(xdist);
             setYdistance(ydist);
             setOvXDistance(ov_xdist);
-            double height = _phylogeny.calculateHeight(false);
-            //final double height = PhylogenyMethods.calculateMaxDepth( _phylogeny );
+            double height = treeHeight(_phylogeny);
             // "Break Long Branches": derive the depth scale from the CAPPED height so the informative part reclaims the
             // width a broken outlier branch would otherwise consume (the branch itself is drawn capped, both here for
             // the scale and in calculateBranchLengthToParent for its x). With no branch over the cap this equals the
@@ -11806,7 +11860,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 setStartingAngle(TWO_PI + getStartingAngle());
             }
         }
-        getControlPanel().displayedPhylogenyMightHaveChanged(false);
+        getControlPanel().displayedViewChanged();
     }
 
     /** Test hook: the assigned color for a pie state, or null when pies are off / the state is unknown. */
@@ -24427,7 +24481,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 ydist = 0.0f;
             }
             setOvXDistance(ov_xdist);
-            double height = _phylogeny.calculateHeight(false);
+            double height = treeHeight(_phylogeny);
             // keep the overview x-scale consistent with the capped main view (see calcParametersForPainting)
             if (breakLongBranchesActive() && (breakCappedHeight() > 0)) {
                 height = breakCappedHeight();

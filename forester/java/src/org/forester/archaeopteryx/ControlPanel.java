@@ -404,11 +404,11 @@ final class ControlPanel extends JPanel implements ActionListener {
                     } else {
                         zoomInScreenX(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
                                 AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
-                        displayedPhylogenyMightHaveChanged(false);
+                        displayedViewChanged();
                     }
                 } else if (e.getSource() == _zoom_in_y) {
                     zoomInScreenY(AptxConstants.BUTTON_ZOOM_IN_FACTOR, AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
-                    displayedPhylogenyMightHaveChanged(false);
+                    displayedViewChanged();
                 } else if (e.getSource() == _zoom_out_x) {
                     // In a radial layout X- becomes "rotate counter-clockwise" (see _zoom_in_x above).
                     if (isRadialLayout()) {
@@ -416,12 +416,12 @@ final class ControlPanel extends JPanel implements ActionListener {
                     } else {
                         zoomOutScreenX(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
                                 AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
-                        displayedPhylogenyMightHaveChanged(false);
+                        displayedViewChanged();
                     }
                 } else if (e.getSource() == _zoom_out_y) {
                     zoomOutScreenY(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
                             AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    displayedPhylogenyMightHaveChanged(false);
+                    displayedViewChanged();
                 } else if (e.getSource() == _show_whole) {
                     displayedPhylogenyMightHaveChanged(true);
                     showWhole();
@@ -1548,6 +1548,23 @@ final class ControlPanel extends JPanel implements ActionListener {
     }
 
     void displayedPhylogenyMightHaveChanged(final boolean recalc_longest_ext_node_info) {
+        refreshDisplayed(recalc_longest_ext_node_info, true);
+    }
+
+    /**
+     * The VIEW moved -- a zoom, a radial rotation, the overview made larger or smaller -- and nothing else: the tree,
+     * its data and what is collapsed are as they were. Refreshes what follows the view (the scroll extent, the
+     * overview, the scale bar, the sliders, the repaint) and leaves alone what the tree alone yields: the Color-by
+     * scheme (and with it the tip colours a paint remembers), the size scale and the pies, the annotation columns, the
+     * longest distance to the root, the depth, whether anything is collapsed. Each of those is a pass over the whole
+     * tree, and one wheel notch on 250,000 tips spent 1.1 s re-deriving them (2026-12-15). Every zoom path calls this:
+     * the wheel, the zoom keys and buttons, the radial rotation, the overview's size keys (ViewRefreshTest).
+     */
+    void displayedViewChanged() {
+        refreshDisplayed(false, false);
+    }
+
+    private void refreshDisplayed(final boolean recalc_longest_ext_node_info, final boolean tree_may_have_changed) {
         if ((_mainpanel != null)
                 && ((_mainpanel.getCurrentPhylogeny() != null) && !_mainpanel.getCurrentPhylogeny().isEmpty())) {
             // FIRST, before anything measures the tree: copy the Display checkboxes onto the tab, because the tab's
@@ -1573,15 +1590,20 @@ final class ControlPanel extends JPanel implements ActionListener {
             if (getOptions().isShowOverview()) {
                 _mainpanel.getCurrentTreePanel().updateOvSizes();
             }
-            _mainpanel.getCurrentTreePanel().recalculateMaxDistanceToRoot();
-            _mainpanel.getCurrentTreePanel().rebuildPropertyDisplays();
-            _mainpanel.getCurrentTreePanel().rebuildAnnotationColumns();
+            if (tree_may_have_changed) {
+                _mainpanel.getCurrentTreePanel().recalculateMaxDistanceToRoot();
+                _mainpanel.getCurrentTreePanel().rebuildPropertyDisplays();
+                _mainpanel.getCurrentTreePanel().rebuildAnnotationColumns();
+            }
             setVisibilityOfDomainStrucureControls();
             updateDomainStructureEvaluethresholdDisplay();
-            getMainPanel().getControlPanel();
-            _mainpanel.getCurrentTreePanel().updateButtonToUncollapseAll();
+            if (tree_may_have_changed) {
+                _mainpanel.getCurrentTreePanel().updateButtonToUncollapseAll();
+            }
             _mainpanel.getCurrentTreePanel().calculateScaleDistance();
-            _mainpanel.getCurrentTreePanel().calcMaxDepth();
+            if (tree_may_have_changed) {
+                _mainpanel.getCurrentTreePanel().calcMaxDepth();
+            }
             _mainpanel.adjustJScrollPane();
             _mainpanel.getCurrentTreePanel().repaint();
             // _mainpanel.getCurrentTreePanel().setUpUrtFactor();
@@ -4089,6 +4111,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     JButton getZoomOutYButtonForTest() { return _zoom_out_y; }
     JButton getExpandButtonForTest()   { return _expand_y; }
     JButton getFitWidthButtonForTest() { return _fit_width; }
+    JButton uncollapseAllButtonForTest() { return _uncollapse_all; }
 
     /** Keeps the zoom-cluster buttons in sync with the current LAYOUT. Three cases:
      *  <ul>

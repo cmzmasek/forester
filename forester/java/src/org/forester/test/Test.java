@@ -832,6 +832,22 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A zoom or a rotation re-derives nothing the tree alone yields: ");
+        if (org.forester.archaeopteryx.ViewRefreshTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Tree height in one pass, bit for bit: ");
+        if (org.forester.archaeopteryx.TreeHeightTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Cladogram with single-child nodes fitted into its panel: ");
         if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
             System.out.println("OK.");
