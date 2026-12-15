@@ -539,19 +539,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                       final boolean disallow_shortcutting) {
         final PhylogenyNode[] nodes = _nodes_in_preorder;
         final int n = nodes.length;
-        if (_lod_size_for != nodes) {
-            _lod_size = new int[n];
+        lodSubtreeSizes();
+        if ((_lod_max_x == null) || (_lod_max_x.length != n)) {
             _lod_max_x = new float[n];
             _lod_keep = new boolean[n];
-            for (int i = n - 1; i >= 0; --i) {
-                int size = 1;
-                for (int k = 0, c = i + 1; k < nodes[i].getNumberOfDescendants(); ++k) {
-                    size += _lod_size[c];
-                    c += _lod_size[c];
-                }
-                _lod_size[i] = size;
-            }
-            _lod_size_for = nodes;
         }
         layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
         final boolean styles = shows(DisplayOption.USE_STYLE);
@@ -569,6 +560,26 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _lod_max_x[i] = max_x;
             _lod_keep[i] = keep;
         }
+    }
+
+    /** The number of nodes in each node's subtree, itself included, by preorder index: node i's subtree is
+     *  {@code _nodes_in_preorder[i, i + size[i])}. Counted again when the preorder array is replaced. */
+    private int[] lodSubtreeSizes() {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        if (_lod_size_for != nodes) {
+            final int n = nodes.length;
+            _lod_size = new int[n];
+            for (int i = n - 1; i >= 0; --i) {
+                int size = 1;
+                for (int k = 0, c = i + 1; k < nodes[i].getNumberOfDescendants(); ++k) {
+                    size += _lod_size[c];
+                    c += _lod_size[c];
+                }
+                _lod_size[i] = size;
+            }
+            _lod_size_for = nodes;
+        }
+        return _lod_size;
     }
 
     /** Lays every node out where the node loop will put it, and draws nothing. */
@@ -3501,6 +3512,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                        final float y1,
                                        final float y2,
                                        final PhylogenyNode node) {
+        ++_ov_branches_drawn;
         g.setColor(getTreeColorSet().getOvColor());
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.TRIANGULAR) {
             drawLine(x1, y1, x2, y2, g);
@@ -5484,13 +5496,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (node.isCollapse()) {
             return;
         }
-        if (isInFoundNodes(node)) {
-            g.setColor(getColorForFoundNode(node));
-            drawRectFilled(node.getXSecondary() - OVERVIEW_FOUND_NODE_BOX_SIZE_HALF,
-                    node.getYSecondary() - OVERVIEW_FOUND_NODE_BOX_SIZE_HALF,
-                    OVERVIEW_FOUND_NODE_BOX_SIZE,
-                    OVERVIEW_FOUND_NODE_BOX_SIZE,
-                    g);
+        if (!_ov_lod_layout && !_ov_marks_last && isInFoundNodes(node)) {
+            paintOverviewFoundMark(g, node);
         }
         float new_x = 0;
         if (!node.isExternal() && !node.isCollapse()) {
@@ -5514,7 +5521,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 new_x = x2 + node.getXSecondary();
                 final float diff_y = node.getYSecondary() - y2;
                 final float diff_x = node.getXSecondary() - new_x;
-                if ((diff_y > 2) || (diff_y < -2) || (diff_x > 2) || (diff_x < -2)) {
+                if (!_ov_lod_layout && ((diff_y > 2) || (diff_y < -2) || (diff_x > 2) || (diff_x < -2))) {
                     paintBranchLite(g, node.getXSecondary(), new_x, node.getYSecondary(), y2, child_node);
                 }
                 child_node.setXSecondary(new_x);
@@ -5930,17 +5937,202 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    /** The overview's miniature tree, drawn node by node -- a walk of the WHOLE tree. */
+    /** The overview's miniature tree, drawn node by node -- a walk of the WHOLE tree; where the tips are packed
+     *  tighter than the level of detail's spacing, a subtree thinner than a pixel is one bar (see below). */
     private void paintOverviewTree(final Graphics2D g) {
         _phylogeny.getRoot().setXSecondary((float) (getVisibleRect().x + getOvXPosition()
                 + (MOVE / (getVisibleRect().width / getOvRectangle().getWidth()))));
         _phylogeny.getRoot().setYSecondary((getVisibleRect().y + getOvYStart()));
         final Stroke s = g.getStroke();
         g.setStroke(STROKE_05);
-        for (final PhylogenyNode element : _nodes_in_preorder) {
-            paintNodeLite(g, element);
+        startOverviewLevelOfDetail();
+        if (!_no_ov_lod_for_test && ((2.0 * getOvYDistance()) < LOD_MAX_ROW_SPACING)) {
+            paintOverviewTreeWithLevelOfDetail(g);
+        } else {
+            for (final PhylogenyNode element : _nodes_in_preorder) {
+                paintNodeLite(g, element);
+            }
         }
         g.setStroke(s);
+    }
+
+    // ---- level of detail in the overview (Christian, 2026-12-15, "start on the overview miniature") ---------------
+    // The miniature of 250,000 tips is 80 px tall: some 6,000 tips to a pixel row, and it drew 370,000 branches into
+    // them -- 92-103 ms each time it was drawn again, which every horizontal zoom does (the room it leaves for the
+    // labels follows the zoom); in root top / bottom, where it is drawn straight onto the canvas, in EVERY paint
+    // (166 of a 254 ms paint). As in the main view, where the tips are closer than LOD_MAX_ROW_SPACING a subtree
+    // thinner than a pixel is drawn as ONE bar from its root to the deepest x in it, as tall as its rows; a found node
+    // in it keeps its mark, drawn last. Trees shown less densely are drawn branch by branch, pixel for pixel as
+    // before. (The test hooks call the bars "lines".)
+    private boolean                 _ov_lod_layout          = false; // paintNodeLite lays out and draws nothing
+    private boolean                 _ov_marks_last          = false; // paintNodeLite leaves the found marks
+    private boolean                 _no_ov_lod_for_test     = false;
+    private int                     _ov_subtrees_as_lines   = 0;
+    private int                     _ov_branches_drawn      = 0;
+    private float[]                 _ov_lod_max_x           = null;
+    private java.util.List<float[]> _ov_lod_lines_for_test  = null;
+    private static final double     OV_LOD_MIN_HALF_HEIGHT  = 0.25; // half the miniature's line (STROKE_05)
+
+    /** Test hook: true draws the overview branch by branch, at any density (the reference). */
+    final void setNoOverviewLevelOfDetailForTest(final boolean off) {
+        _no_ov_lod_for_test = off;
+    }
+
+    /** Test hook: how many subtrees the last overview drawing took as one line each. */
+    final int overviewSubtreesAsLinesForTest() {
+        return _ov_subtrees_as_lines;
+    }
+
+    /** Test hook: true records the subtrees the overview draws as lines, as {preorder index, x from, y, x to, drawn
+     *  (1) or under 2 px and left out (0)} -- in the miniature's own coordinates (root left), in the tree's logical
+     *  ones (root top / bottom). */
+    final void setRecordOverviewLinesForTest(final boolean on) {
+        _ov_lod_lines_for_test = on ? new ArrayList<float[]>() : null;
+    }
+
+    /** Test hook: the lines recorded by the last overview drawing (see {@link #setRecordOverviewLinesForTest}). */
+    final java.util.List<float[]> overviewLinesForTest() {
+        return _ov_lod_lines_for_test;
+    }
+
+    /** Test hook: how many branches the last overview drawing drew one by one (the cost the level of detail cuts). */
+    final int overviewBranchesDrawnForTest() {
+        return _ov_branches_drawn;
+    }
+
+    private void startOverviewLevelOfDetail() {
+        _ov_subtrees_as_lines = 0;
+        _ov_branches_drawn = 0;
+        if (_ov_lod_lines_for_test != null) {
+            _ov_lod_lines_for_test.clear();
+        }
+    }
+
+    private void overviewSubtreeAsLine(final int i, final float x1, final float y, final float x2, final boolean drawn) {
+        ++_ov_subtrees_as_lines;
+        if (_ov_lod_lines_for_test != null) {
+            _ov_lod_lines_for_test.add(new float[] { i, x1, y, x2, drawn ? 1 : 0 });
+        }
+    }
+
+    /** The deepest x in each node's subtree, by preorder index: the miniature's x ({@code overview}) or the tree's
+     *  own. A collapsed node stands for its subtree: what is under it is not laid out. */
+    private float[] subtreeMaxX(final boolean overview) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        final int n = nodes.length;
+        final int[] sizes = lodSubtreeSizes();
+        if ((_ov_lod_max_x == null) || (_ov_lod_max_x.length != n)) {
+            _ov_lod_max_x = new float[n];
+        }
+        final float[] max = _ov_lod_max_x;
+        for (int i = n - 1; i >= 0; --i) {
+            final PhylogenyNode node = nodes[i];
+            float m = overview ? node.getXSecondary() : node.getXcoord();
+            if (!node.isCollapse()) {
+                for (int k = 0, c = i + 1; k < node.getNumberOfDescendants(); ++k) {
+                    m = Math.max(m, max[c]);
+                    c += sizes[c];
+                }
+            }
+            max[i] = m;
+        }
+        return max;
+    }
+
+    /** The miniature with the level of detail: laid out whole (the deepest x of each subtree needs every position),
+     *  then drawn, a subtree thinner than a pixel as one bar from its root to its deepest x, as tall as its rows
+     *  (never thinner than the miniature's line), so that neighbouring subtrees fill the column as their branches did
+     *  -- a half-pixel line each left the dense part striped and pale. Each bar is grown by half a device pixel across
+     *  the tips (overview colours are opaque): bars meeting mid-pixel would each antialias against the background, a
+     *  pale seam between every two (fillGridCell). Left out, as paintNodeLite leaves out a branch, where it is 2 px or
+     *  shorter. The found marks go on top, after every bar. */
+    private void paintOverviewTreeWithLevelOfDetail(final Graphics2D g) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        _ov_lod_layout = true;
+        try {
+            for (final PhylogenyNode node : nodes) {
+                paintNodeLite(g, node);
+            }
+        } finally {
+            _ov_lod_layout = false;
+        }
+        final int[] sizes = lodSubtreeSizes();
+        final float[] max_x = subtreeMaxX(true);
+        final double row = 2.0 * getOvYDistance();
+        _ov_marks_last = true;
+        try {
+            paintOverviewBranchesWithLevelOfDetail(g, nodes, sizes, max_x, row);
+        } finally {
+            _ov_marks_last = false;
+        }
+        // the found marks on top, as in root top / bottom: a mark drawn in preorder sat under the next subtree's bar
+        if ((getFoundNodes0() != null) || (getFoundNodes1() != null)) {
+            for (final PhylogenyNode node : nodes) {
+                if (!node.isCollapse() && isInFoundNodes(node)) {
+                    paintOverviewFoundMark(g, node);
+                }
+            }
+        }
+    }
+
+    private void paintOverviewBranchesWithLevelOfDetail(final Graphics2D g, final PhylogenyNode[] nodes,
+                                                        final int[] sizes, final float[] max_x, final double row) {
+        final AffineTransform gt = g.getTransform();
+        final double seal = 0.5 / Math.max(1e-9, Math.hypot(gt.getShearX(), gt.getScaleY())); // half a device pixel
+        int inside_until = 0;
+        for (int i = 0; i < nodes.length; ++i) {
+            final PhylogenyNode node = nodes[i];
+            if (i < inside_until) {
+                continue;
+            }
+            if (!node.isExternal() && !node.isCollapse() && ((row * rowWeight(node)) < 1.0)) {
+                final float x = node.getXSecondary();
+                final float y = node.getYSecondary();
+                final boolean drawn = (max_x[i] - x) > 2;
+                if (drawn) {
+                    final double half = Math.max(OV_LOD_MIN_HALF_HEIGHT, getOvYDistance() * rowWeight(node)) + seal;
+                    g.setColor(getTreeColorSet().getOvColor());
+                    drawRectFilled(x, y - half, max_x[i] - x, 2 * half, g);
+                }
+                overviewSubtreeAsLine(i, x, y, max_x[i], drawn);
+                inside_until = i + sizes[i];
+                continue;
+            }
+            paintNodeLite(g, node);
+        }
+    }
+
+    /** Test hook: the miniature as last drawn into its image (root left), or null. */
+    final BufferedImage overviewImageForTest() {
+        return _ov_image;
+    }
+
+    /** Test hook: where the miniature's image is drawn, in panel coordinates (its top left corner). */
+    final java.awt.Point overviewImageOriginForTest() {
+        return new java.awt.Point((getVisibleRect().x + getOvXPosition()) - OV_IMAGE_PAD,
+                (getVisibleRect().y + getOvYPosition()) - OV_IMAGE_PAD);
+    }
+
+    /** Test hook: the overview's box in panel coordinates, widened by the margin its image may draw into. */
+    final Rectangle overviewAreaForTest() {
+        return new Rectangle((getVisibleRect().x + getOvXPosition()) - OV_IMAGE_PAD,
+                (getVisibleRect().y + getOvYPosition()) - OV_IMAGE_PAD,
+                (int) Math.ceil(getOvMaxWidth()) + (2 * OV_IMAGE_PAD), (int) Math.ceil(getOvMaxHeight()) + (2 * OV_IMAGE_PAD));
+    }
+
+    /** Test hook: the nodes in the order the last paint laid them out (the overview's line records index this). */
+    final PhylogenyNode[] nodesInPreorderForTest() {
+        return _nodes_in_preorder;
+    }
+
+    /** A found node's mark in the miniature, at its miniature position. */
+    private void paintOverviewFoundMark(final Graphics2D g, final PhylogenyNode node) {
+        g.setColor(getColorForFoundNode(node));
+        drawRectFilled(node.getXSecondary() - OVERVIEW_FOUND_NODE_BOX_SIZE_HALF,
+                node.getYSecondary() - OVERVIEW_FOUND_NODE_BOX_SIZE_HALF,
+                OVERVIEW_FOUND_NODE_BOX_SIZE,
+                OVERVIEW_FOUND_NODE_BOX_SIZE,
+                g);
     }
 
     // The miniature tree as last drawn, and everything it was drawn from. The overview shows while the view is
@@ -6005,7 +6197,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 isNonLinedUpCladogram() ? 1 : 0, breakLongBranchesActive() ? breakLongBranchCap() : -1,
                 getOptions().isReverseTipOrder() ? 1 : 0, (f0 == null) ? -1 : f0.size(), (f1 == null) ? -1 : f1.size(),
                 getTreeColorSet().getOvColor().getRGB(), getTreeColorSet().getFoundColor0().getRGB(),
-                getTreeColorSet().getFoundColor1().getRGB(), getTreeColorSet().getFoundColor0and1().getRGB(), collapsed };
+                getTreeColorSet().getFoundColor1().getRGB(), getTreeColorSet().getFoundColor0and1().getRGB(), collapsed,
+                _no_ov_lod_for_test ? 1 : 0 };
         boolean fresh = (_ov_image != null) && (_ov_image.getWidth() == pw) && (_ov_image.getHeight() == ph)
                 && java.util.Arrays.equals(nums, _ov_image_nums) && (refs.length == _ov_image_refs.length);
         for (int i = 0; fresh && (i < refs.length); ++i) {
@@ -6062,10 +6255,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final Point2D.Float pa = new Point2D.Float();
         final Point2D.Float pb = new Point2D.Float();
         final Point2D.Float pc = new Point2D.Float();
-        for (final PhylogenyNode node : _nodes_in_preorder) {
+        // the level of detail, as in the horizontal miniature: the tips' spacing in overview px, across the tips
+        final Point2D across = t.deltaTransform(new Point2D.Double(0, 1), null);
+        final double px_across = Math.hypot(across.getX(), across.getY());
+        final double row = 2.0 * _y_distance * px_across;
+        final AffineTransform gt = g.getTransform();
+        final double seal = 0.5 / Math.max(1e-9, px_across * Math.sqrt(Math.abs(gt.getDeterminant()))); // logical
+        final boolean lod = !_no_ov_lod_for_test && (row < LOD_MAX_ROW_SPACING);
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        final int[] sizes = lod ? lodSubtreeSizes() : null;
+        final float[] max_x = lod ? subtreeMaxX(false) : null;
+        startOverviewLevelOfDetail();
+        int inside_until = 0;
+        for (int i = 0; i < nodes.length; ++i) {
+            final PhylogenyNode node = nodes[i];
             // a COLLAPSED node still draws its OWN incoming branch (the elbow to the triangle apex) -- only its hidden
             // descendants (isHiddenUnderCollapse) and the root (no parent) are skipped, matching the horizontal overview
-            if (node.isRoot() || isHiddenUnderCollapse(node)) {
+            if ((i < inside_until) || node.isRoot() || isHiddenUnderCollapse(node)) {
                 continue;
             }
             final PhylogenyNode parent = node.getParent();
@@ -6078,6 +6284,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             t.transform(pc, pc);
             drawLine(pa.x, pa.y, pb.x, pb.y, g);
             drawLine(pb.x, pb.y, pc.x, pc.y, g);
+            ++_ov_branches_drawn;
+            if (lod && !node.isExternal() && !node.isCollapse() && ((row * rowWeight(node)) < 1.0)) {
+                // the subtree thinner than a pixel: one bar to its deepest x, as tall as its rows (see
+                // paintOverviewTreeWithLevelOfDetail); its found nodes are marked below
+                final double half = Math.max(OV_LOD_MIN_HALF_HEIGHT / px_across, _y_distance * rowWeight(node)) + seal;
+                g.fill(t.createTransformedShape(new Rectangle2D.Double(node.getXcoord(), node.getYcoord() - half,
+                        max_x[i] - node.getXcoord(), 2 * half)));
+                overviewSubtreeAsLine(i, node.getXcoord(), node.getYcoord(), max_x[i], true);
+                inside_until = i + sizes[i];
+            }
         }
         // mark found/selected nodes, like paintNodeLite
         if ((getFoundNodes0() != null) || (getFoundNodes1() != null)) {

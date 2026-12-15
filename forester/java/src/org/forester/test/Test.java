@@ -848,6 +848,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Overview level of detail (root left and top): ");
+        if (org.forester.archaeopteryx.OverviewLevelOfDetailTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Cladogram with single-child nodes fitted into its panel: ");
         if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
             System.out.println("OK.");
