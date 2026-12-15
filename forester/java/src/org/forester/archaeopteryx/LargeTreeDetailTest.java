@@ -39,7 +39,8 @@ import org.forester.phylogeny.data.Property.AppliesTo;
  * <ul>
  * <li>TIP DOTS (Color by): the colour of a tip is asked of the scheme once and remembered, and the disc is drawn
  * once per colour and copied -- the SAME pixels as asking and drawing every time, at 1x and 2x, following an edit
- * and another field; an export and a fractional scale draw every disc as a shape.</li>
+ * and another field; root top and bottom too (the copy drawn upright where the quarter turn puts the disc), at 1x,
+ * 2x and 3x, whole tree and zoomed in; an export and a fractional scale draw every disc as a shape.</li>
  * <li>LEVEL OF DETAIL: with twenty or more tips to a pixel row a subtree thinner than a row is one line -- only
  * then, only on screen, never through a branch with a colour of its own, never with branch widths or support
  * colours shown; the picture keeps its extent and its ink stays where the full picture has ink.</li>
@@ -133,6 +134,43 @@ public final class LargeTreeDetailTest {
                     mf[ 0 ]._window.validate();
                     ok[ 0 ] &= dotsMatch( tp, 1, "zoomed in" );
                     ok[ 0 ] &= dotsMatch( tp, 2, "zoomed in, 2x" );
+                    // ---------------- tip dots, root top and bottom: copied upright where the turn puts them --------
+                    for( final LayoutIcon.Kind kind : new LayoutIcon.Kind[] { LayoutIcon.Kind.ROOT_TOP,
+                            LayoutIcon.Kind.ROOT_BOTTOM } ) {
+                        final String name = ( kind == LayoutIcon.Kind.ROOT_TOP ) ? "root top" : "root bottom";
+                        cp.getLayoutButton( kind ).doClick();
+                        mf[ 0 ].showWhole();
+                        mf[ 0 ]._window.validate();
+                        ok[ 0 ] &= check( tp.isVerticalOrientation(), name + ": precondition: the orientation took" );
+                        paint( tp, 1 );
+                        tp.dotWorkForTest();
+                        paint( tp, 1 );
+                        work = tp.dotWorkForTest();
+                        ok[ 0 ] &= check( work[ 0 ] == tips, name + ": the whole tree copies a dot for each of the " + tips
+                                + " tips: " + work[ 0 ] );
+                        ok[ 0 ] &= dotsMatch( tp, 1, name + ", whole tree" );
+                        ok[ 0 ] &= dotsMatch( tp, 2, name + ", whole tree, 2x" );
+                        ok[ 0 ] &= dotsMatch( tp, 3, name + ", whole tree, 3x" );
+                        tp.dotWorkForTest();
+                        paint( tp, 1.5 );
+                        ok[ 0 ] &= check( tp.dotWorkForTest()[ 0 ] == 0, name + ": at 1.5x every dot is drawn as a shape" );
+                        for( int i = 0; ( i < 40 ) && ( tp.getYdistance() < 6 ); ++i ) {
+                            cp.zoomInY( 1.5f );
+                        }
+                        mf[ 0 ]._window.validate();
+                        ok[ 0 ] &= check( tp.getYdistance() >= 6, name + ": precondition: zoomed in, tips "
+                                + tp.getYdistance() + " px apart" );
+                        ok[ 0 ] &= dotsMatch( tp, 1, name + ", zoomed in" );
+                        ok[ 0 ] &= dotsMatch( tp, 2, name + ", zoomed in, 2x" );
+                    }
+                    cp.getLayoutButton( LayoutIcon.Kind.ROOT_LEFT ).doClick();
+                    mf[ 0 ].showWhole();
+                    mf[ 0 ]._window.validate();
+                    ok[ 0 ] &= check( !tp.isVerticalOrientation(), "precondition: back at root left" );
+                    for( int i = 0; ( i < 40 ) && ( tp.getYdistance() < 6 ); ++i ) { // zoomed in again, as before
+                        cp.zoomInY( 1.5f );
+                    }
+                    mf[ 0 ]._window.validate();
                     // ---------------- level of detail ----------------
                     tp.setColorByPropertyRef( "" );
                     tp.setNoLevelOfDetailForTest( false );

@@ -2694,8 +2694,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // work entirely in LOGICAL space (node coords are logical): map the viewport back through R once, then cull the
         // node's incoming-branch elbow bounding box, grown by the label reach so a node whose (possibly tilted) label
         // pokes into the viewport is never culled. Correct in EVERY orientation (vertical included -- see the disabled
-        // per-orientation special-case this replaced).
-        final Rectangle2D vis = logicalVisibleRect();
+        // per-orientation special-case this replaced). Inside the screen node loop the viewport is the one the loop
+        // took at its start (_paint_visible: the same rectangle, R is not rebuilt within a paint), not built again
+        // for each node -- 10-25 ms of a whole-view paint at 250,000 tips.
+        final Rectangle2D vis = (_paint_visible != null) ? _paint_visible : logicalVisibleRect();
         if (vis == null) {
             return false; // no meaningful viewport -> draw everything (correct, just not thrifty)
         }
@@ -12132,14 +12134,65 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setColor((color != null) ? color : getTreeColorSet().getSequenceColor()); // neutral ink when size-only
         final int dot_x = (int) node.getXcoord() - (d / 2);
         final int dot_y = (int) node.getYcoord() - (d / 2);
-        final BufferedImage image = _dots_from_images ? dotImage(g, g.getColor(), d) : null;
+        final BufferedImage image = _dots_from_images ? dotImage(g, g.getTransform(), g.getColor(), d) : null;
         if (image != null) {
             g.drawImage(image, dot_x, dot_y, d, d, null);
             ++_dot_images_drawn;
-        } else {
+        } else if (!(_dots_from_images && drawTurnedDotCopy(g, dot_x, dot_y, d))) {
             g.fillOval(dot_x, dot_y, d, d);
         }
         g.setColor(saved);
+    }
+
+    /** Root top / bottom: copies the disc upright, where the quarter turn puts its box; false where it cannot (then
+     *  the disc is drawn as a shape). Kept apart from drawPropertyColorDot: grown in place, the root-left path ran
+     *  ~15 ms slower at 250,000 dots (measured). */
+    private boolean drawTurnedDotCopy(final Graphics2D g, final int dot_x, final int dot_y, final int d) {
+        final AffineTransform t = g.getTransform();
+        final AffineTransform upright = uprightFrameOf(t);
+        if (upright == null) {
+            return false;
+        }
+        _dot_corner_a.setLocation(dot_x, dot_y);
+        _dot_corner_b.setLocation(dot_x + d, dot_y + d);
+        _orientation_R.transform(_dot_corner_a, _dot_corner_a);
+        _orientation_R.transform(_dot_corner_b, _dot_corner_b);
+        final double ux = Math.min(_dot_corner_a.x, _dot_corner_b.x);
+        final double uy = Math.min(_dot_corner_a.y, _dot_corner_b.y);
+        if ((ux != Math.rint(ux)) || (uy != Math.rint(uy))) {
+            return false;
+        }
+        final BufferedImage image = dotImage(g, upright, g.getColor(), d);
+        if (image == null) {
+            return false;
+        }
+        g.setTransform(upright);
+        g.drawImage(image, (int) ux, (int) uy, d, d, null);
+        g.setTransform(t);
+        ++_dot_images_drawn;
+        return true;
+    }
+
+    /**
+     * Root top / bottom: the upright frame below {@code t} when {@code t} is that frame turned by the orientation's
+     * quarter turn (the node loop's transform), else null. A disc filled through the turn is the same pixels as the
+     * disc filled upright at the box the turn maps it to -- the turn is exact (its entries are 0 and +-1, its shift
+     * whole) and so is the rasterized disc (12,288 discs compared, every diameter 1-64, scales 1-4, both
+     * orientations, 2026-12-15) -- so the copy of an upright disc may stand for it.
+     */
+    private AffineTransform uprightFrameOf(final AffineTransform t) {
+        final AffineTransform base = _orientation_base_transform;
+        final AffineTransform r = _orientation_R;
+        if (!isVerticalOrientation() || (base == null) || (r == null)) {
+            return null;
+        }
+        if ((_dot_turn_base != base) || (_dot_turn_r != r)) {
+            _dot_turned = new AffineTransform(base);
+            _dot_turned.concatenate(r);
+            _dot_turn_base = base;
+            _dot_turn_r = r;
+        }
+        return t.equals(_dot_turned) ? base : null;
     }
 
     // ---- tip dots on a large tree: the colour looked up once, the disc drawn once ------------------------------
@@ -12161,6 +12214,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private Color[]                 _dot_color              = null;
     private boolean[]               _dot_color_known        = null;
     private static final int        DOT_IMAGES_MAX          = 2048;  // a gradient deals a colour per value
+    private Object                  _dot_turn_base          = null;  // root top / bottom: the frames the turned
+    private Object                  _dot_turn_r             = null;  // transform below was made from
+    private AffineTransform         _dot_turned             = null;
+    private final Point2D.Double    _dot_corner_a           = new Point2D.Double();
+    private final Point2D.Double    _dot_corner_b           = new Point2D.Double();
 
     /** Test hook: the rendering hints paintComponent gives its graphics. */
     final RenderingHints screenRenderingHintsForTest() {
@@ -12208,12 +12266,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     /**
-     * The disc of diameter {@code d} in {@code color} as an image at g's scale, or null where copying an image
-     * would not give the pixels of drawing the disc: a transform that turns, shears, scales unevenly or by a
-     * fraction, or leaves the disc's corner between pixels; no antialiasing; a composite other than plain "over".
+     * The disc of diameter {@code d} in {@code color} as an image at the scale of {@code at} (g's transform, or the
+     * upright frame below it), or null where copying an image would not give the pixels of drawing the disc: a
+     * transform that turns, shears, scales unevenly or by a fraction, or leaves the disc's corner between pixels; no
+     * antialiasing; a composite other than plain "over".
      */
-    private BufferedImage dotImage(final Graphics2D g, final Color color, final int d) {
-        final AffineTransform at = g.getTransform();
+    private BufferedImage dotImage(final Graphics2D g, final AffineTransform at, final Color color, final int d) {
         final double sx = at.getScaleX();
         final int scale = (int) Math.round(sx);
         if ((at.getShearX() != 0) || (at.getShearY() != 0) || (sx != at.getScaleY()) || (scale < 1) || (scale > 4)
