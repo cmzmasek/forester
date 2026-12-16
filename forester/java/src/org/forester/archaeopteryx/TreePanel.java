@@ -9861,6 +9861,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // color across nodes. See TreePanelUtil.ancestralStateTraits / stateDistribution / collectAncestralStates.
     private String              _ancestral_pie_trait = null;
     private Map<String, Color>  _ancestral_pie_colors = null;
+    // the trait's state -> colour identities, dealt over the WHOLE tree's states: a subtree view or a deletion never
+    // recolours a state. Forgotten when the trait changes or is turned off.
+    private final Map<String, Color> _ancestral_pie_color_memory = new java.util.LinkedHashMap<>();
     // Per-node distribution cache (node identity -> its {state,prob} list), rebuilt with the color map on every
     // navigation/prune, so the per-frame paint + the dot-suppression guard do a map lookup instead of re-parsing
     // the BEAST brace strings on every repaint.
@@ -10081,6 +10084,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // the specs DRAWN now (columnSpecsForView): the selection itself on the whole tree; in a subtree view the columns
     // the view's tips carry, the matrix in the view's order. What the column model and the dendrogram are built from.
     private java.util.List<AnnotationColumns.ColumnSpec> _annotation_view_specs = null;
+    // each column field's value -> colour identities, as Color by keeps its own (_property_color_memory): a value keeps
+    // its colour through subtree views, collapses and deletions; forgotten by Reset to Defaults
+    private final AnnotationColumns.ColorMemory _annotation_color_memory = new AnnotationColumns.ColorMemory();
     private MatrixColumnOrder.Mode _matrix_column_order = MatrixColumnOrder.DEFAULT; // View > Order Matrix Columns
     // which node properties the tip label shows, in order; null = every user-visible property that is not already
     // drawn as a column (see _annotation_column_refs) -- the default
@@ -12072,6 +12078,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** Show ancestral-state pie charts for the given discrete/geographic trait, or turn them off when
      *  {@code trait} is empty. Rebuilds the stable state->color map over the displayed tree. */
     void setAncestralPieTrait(final String trait) {
+        if (!java.util.Objects.equals(_ancestral_pie_trait, ForesterUtil.isEmpty(trait) ? null : trait)) {
+            _ancestral_pie_color_memory.clear();
+        }
         _ancestral_pie_trait = ForesterUtil.isEmpty(trait) ? null : trait;
         if (_ancestral_pie_trait == null) {
             // turning pies OFF: forget the legend's dragged position + stale bounds so re-enabling shows it fresh
@@ -12095,8 +12104,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _ancestral_pie_dist = null;
             return;
         }
-        _ancestral_pie_colors = AptxUtil
-                .assignDistinctColors(TreePanelUtil.collectAncestralStates(_phylogeny, _ancestral_pie_trait));
+        final java.util.Collection<String> shown = TreePanelUtil.collectAncestralStates(_phylogeny, _ancestral_pie_trait);
+        final Phylogeny whole = wholeTree(); // (walked down from its root: safe while a subtree view is shown)
+        if (whole != _phylogeny) {
+            rememberPieStates(TreePanelUtil.collectAncestralStates(whole, _ancestral_pie_trait));
+        }
+        rememberPieStates(shown); // after an Undo inside a view it can hold a state the whole tree does not
+        final Map<String, Color> colors = new java.util.LinkedHashMap<>();
+        for (final String state : shown) {
+            colors.put(state, _ancestral_pie_color_memory.get(state));
+        }
+        _ancestral_pie_colors = colors;
         // cache each node's distribution once, so the hot paint path does not re-parse the brace strings per frame
         final Map<PhylogenyNode, List<TreePanelUtil.StateProbability>> dist = new java.util.IdentityHashMap<>();
         for (final PhylogenyNodeIterator it = _phylogeny.iteratorPreorder(); it.hasNext();) {
@@ -12107,6 +12125,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         }
         _ancestral_pie_dist = dist;
+    }
+
+    /** Deals each of {@code states} without a colour yet the next one of the palette, in their (name) order. */
+    private void rememberPieStates(final java.util.Collection<String> states) {
+        for (final String state : states) {
+            if (!_ancestral_pie_color_memory.containsKey(state)) {
+                _ancestral_pie_color_memory.put(state,
+                        AptxUtil.qualitativeColor(AptxUtil.TABLEAU_10, _ancestral_pie_color_memory.size()));
+            }
+        }
     }
 
     /** Whether ancestral-state pie charts are currently shown (a trait is selected and it yields >=1 state). */
@@ -14502,6 +14530,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _annotation_view_specs = null;
         _annotation_columns = null;
         _annotation_col_widths = null;
+        _annotation_color_memory.clear();
         _focused_annotation_column = -1;
         // the same chooser assigns the label fields, so a reset drops those too (back to "all properties")
         _label_property_refs = null;
@@ -14532,7 +14561,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         _annotation_view_specs = columnSpecsForView();
-        _annotation_columns = new AnnotationColumns(_phylogeny, _annotation_view_specs);
+        _annotation_columns = new AnnotationColumns(_phylogeny, _annotation_view_specs, _annotation_color_memory);
         if ((focused != null) && (_annotation_view_specs != drawn_before)) { // the same list: the same columns
             _focused_annotation_column = -1;
             for (int i = 0; i < _annotation_columns.size(); ++i) {
@@ -18563,9 +18592,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** The angular extent {@code {a0, a1}} (radians, a0<=a1 in tree order = increasing angle) of a clade's DISPLAYED
      *  tips in the circular layout, or null if none. Walks the DISPLAYED tips -- a visible external, OR a collapsed
-     *  clade-root (one angular slot; the walk stops there) -- exactly like assignCircularDisplayedTipAngles, so a band
-     *  containing a collapsed sub-clade still covers that sub-clade's slot. */
+     *  clade-root (one slot, {@link #rowWeight} tips wide; the walk stops there) -- exactly like
+     *  assignCircularDisplayedTipAngles, so a band containing a collapsed sub-clade still covers that sub-clade's slot.
+     *  Null too for a clade hidden inside a collapsed one. */
     private double[] circularCladeAngleRange(final PhylogenyNode clade_root) {
+        if (isHiddenUnderCollapse(clade_root)) {
+            return null; // as cladeBandYRange: its larger folded clade's wedge is not its own
+        }
         final Double[] first_last = new Double[2];
         collectCircularDisplayedTipAngles(clade_root, first_last);
         return (first_last[0] == null) ? null : new double[] { first_last[0], first_last[1] };
@@ -18577,10 +18610,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (node.isExternal() || node.isCollapse()) {
             final Double a = _urt_nodeid_angle_map.get(node.getId());
             if (a != null) {
+                // a collapsed clade's slot is rowWeight tips wide
+                final double extra = node.isCollapse() ? ((Math.PI / circularRowUnits()) * (rowWeight(node) - 1)) : 0;
                 if (first_last[0] == null) {
-                    first_last[0] = a;
+                    first_last[0] = a - extra;
                 }
-                first_last[1] = a;
+                first_last[1] = a + extra;
             }
             return;
         }
@@ -20792,7 +20827,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return false;
     }
 
-    /** {@code {yTop, yBottom}} of a clade's tips in current paint coordinates, or null if none.
+    /** {@code {yTop, yBottom}} of the rows a clade has ON SCREEN, in current paint coordinates: the centres of its
+     *  outermost tips' rows, where a collapsed clade in it (or the clade itself, collapsed) counts as the
+     *  {@link #rowWeight} rows its wedge takes. Null if none, also for a clade hidden inside a collapsed one: such a
+     *  wedge holds more than this clade, so no mark may claim it.
      *  <p>
      *  Returns null for a band root that is no longer part of the tree. That should not happen -- every structural
      *  change goes through {@link #afterTreeStructureChanged()}, which rebuilds the bands -- but walking a detached
@@ -20802,22 +20840,43 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!isInCurrentTree(root)) {
             return null;
         }
+        if (isHiddenUnderCollapse(root)) {
+            return null; // a part of a larger folded clade: its wedge stands for more than this clade
+        }
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
-        if (root.isExternal()) {
-            min = max = root.getYcoord();
-        } else {
-            for (final PhylogenyNode t : root.getAllExternalDescendants()) {
-                final float y = t.getYcoord();
-                if (y < min) {
-                    min = y;
-                }
-                if (y > max) {
-                    max = y;
-                }
+        final java.util.ArrayDeque<PhylogenyNode> stack = new java.util.ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            final PhylogenyNode n = stack.pop();
+            if (n.isExternal() || n.isCollapse()) {
+                // a folded clade's row is rowWeight tips tall, and its hidden tips keep the rows they had before
+                final float y = n.getYcoord();
+                final float extra = n.isCollapse() ? (float) (_y_distance * (rowWeight(n) - 1)) : 0;
+                min = Math.min(min, y - extra);
+                max = Math.max(max, y + extra);
+                continue;
+            }
+            for (int i = 0; i < n.getNumberOfDescendants(); ++i) {
+                stack.push(n.getChildNode(i));
             }
         }
         return (min > max) ? null : new float[] { min, max };
+    }
+
+    /** Test hook: the rows a clade's mark covers, to the outer edges of its outer rows: y in the rectangular layouts,
+     *  the angle in the radial ones; null when the clade has no mark of its own. */
+    final double[] cladeMarkRowsForTest(final PhylogenyNode root) {
+        if (_graphics_type == PHYLOGENY_GRAPHICS_TYPE.UNROOTED) {
+            return _unrooted_wedges.get(root.getId());
+        }
+        if (_graphics_type == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) {
+            final double half = Math.PI / circularRowUnits();
+            final double[] ar = circularCladeAngleRange(root);
+            return (ar == null) ? null : new double[] { ar[0] - half, ar[1] + half };
+        }
+        final float[] yr = cladeBandYRange(root);
+        return (yr == null) ? null : new double[] { yr[0] - getYdistance(), yr[1] + getYdistance() };
     }
 
     private void drawCladeBoxes(final Graphics2D g, final CladeLevel level) {

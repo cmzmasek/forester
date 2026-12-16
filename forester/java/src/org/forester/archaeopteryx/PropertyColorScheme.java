@@ -159,7 +159,7 @@ final class PropertyColorScheme {
      *                     first-view behavior). Gradient (numeric) mode deliberately ignores it: a ramp's color
      *                     is position in the VIEW's range. Overrides win over the memory but are never stored in
      *                     it, so clearing an override returns the remembered automatic color. Null = no memory
-     *                     (legacy per-view re-spread; annotation-column schemes still use this).
+     *                     (a per-view re-spread); the annotation columns keep one per tab ({@link AnnotationColumns.ColorMemory}).
      * @param memory_next  the memory's next-free-palette-slot counter ({@code int[1]}, MUTATED); required when
      *                     {@code memory} is non-null.
      */

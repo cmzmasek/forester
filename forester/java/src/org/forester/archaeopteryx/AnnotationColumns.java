@@ -23,9 +23,11 @@ package org.forester.archaeopteryx;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import org.forester.phylogeny.Phylogeny;
@@ -303,7 +305,31 @@ final class AnnotationColumns {
         return out;
     }
 
+    /** The colour each value of each categorical field was dealt, kept by the tab across rebuilds of its columns. */
+    static final class ColorMemory {
+
+        private final Map<String, Map<String, Color>> _colors = new HashMap<String, Map<String, Color>>();
+        private final Map<String, int[]>              _next   = new HashMap<String, int[]>();
+
+        private PropertyColorScheme scheme( final Phylogeny phylogeny, final String ref ) {
+            return new PropertyColorScheme( phylogeny, ref, null, PropertyColorScheme.DEFAULT_PALETTE_NAME,
+                                            _colors.computeIfAbsent( ref, k -> new HashMap<String, Color>() ),
+                                            _next.computeIfAbsent( ref, k -> new int[ 1 ] ) );
+        }
+
+        void clear() {
+            _colors.clear();
+            _next.clear();
+        }
+    }
+
     AnnotationColumns( final Phylogeny phylogeny, final List<ColumnSpec> specs ) {
+        this( phylogeny, specs, new ColorMemory() );
+    }
+
+    /** The columns of {@code specs} over {@code phylogeny}, a value met before in its {@code memory} colour (and one
+     *  met first remembered there). */
+    AnnotationColumns( final Phylogeny phylogeny, final List<ColumnSpec> specs, final ColorMemory memory ) {
         _columns = new ArrayList<Column>();
         // every STACKED_BAR field MERGES into one segmented-bar column, and every PIE field into one pie column (each
         // shares its series set; a stacked bar also shares one normalize flag). Collect each group's refs first so the
@@ -344,7 +370,7 @@ final class AnnotationColumns {
                 continue;
             }
             final PropertyColorScheme scheme = ( spec._type == Type.TEXT ) ? null
-                    : new PropertyColorScheme( phylogeny, spec._ref );
+                    : memory.scheme( phylogeny, spec._ref );
             _columns.add( new Column( spec._ref, spec._type, spec._shape, scheme ) );
         }
         // heat-map MATRIX: one shared color scale across ALL matrix columns, so a cell's color is comparable across

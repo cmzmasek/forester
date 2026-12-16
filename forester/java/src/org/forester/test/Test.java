@@ -864,6 +864,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Collapsed clades: marks at their rows, values keep their colours: ");
+        if (org.forester.archaeopteryx.CollapsedMarksAndColorsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Cladogram with single-child nodes fitted into its panel: ");
         if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
             System.out.println("OK.");
