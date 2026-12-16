@@ -648,7 +648,7 @@ public final class SubtreeViewLegendsTest {
         }
     }
 
-    /** One level back, through the node menu on the view's root ("Return to Supertree"): the parent's view, or the
+    /** One level back, through the node menu on the view's root ("Move Up One Level"): the parent's view, or the
      *  whole tree (root "root"). */
     private static void back( final boolean[] ok, final TreePanel tp ) {
         final String from = tp.getPhylogeny().getRoot().getName();

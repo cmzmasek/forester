@@ -429,9 +429,10 @@ public final class NodeMenuTest {
         // ---- (4) a subtree view: its root climbs back out, nothing re-roots ------------------------------
         tp.subTree( ab );
         final JPopupMenu on_sub_root = tp.buildNodeMenu( tp.getPhylogeny().getRoot() );
-        ok &= ck( ( item( on_sub_root, "Return to Supertree" ) != null ) && enabled( on_sub_root, "Return to Supertree" )
-                  && ( item( on_sub_root, "Switch to Subtree" ) == null ),
-                  "on a subtree view's root the subtree entry reads 'Return to Supertree': " + words( on_sub_root ) );
+        ok &= ck( words( on_sub_root ).subList( 2, 6 ).equals( Arrays.asList( "|", "Return to Whole Tree", "Collapse/Uncollapse",
+                                                                              "Uncollapse Subtree" ) )
+                  && enabled( on_sub_root, "Return to Whole Tree" ),
+                  "a view's root right under the tree's root has the one way back: " + words( on_sub_root ) );
         ok &= ck( !enabled( on_sub_root, "Root/Reroot" )
                   && "not in a subtree view: return to the whole tree first".equals( item( on_sub_root, "Root/Reroot" ).getToolTipText() ),
                   "in a subtree view Root/Reroot is greyed and says why" );
@@ -592,6 +593,7 @@ public final class NodeMenuTest {
                     tp.getOptions().setShowOverview( false );
                     tp.setPhylogenyGraphicsType( PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
                     render( tp );
+                    ok[ 0 ] &= waysBackOk( tp );
                     for ( int i = 1; i <= 100; ++i ) {
                         tp.subTree( tp.getPhylogeny().getNode( "n" + i ) );
                     }
@@ -599,7 +601,7 @@ public final class NodeMenuTest {
                                    "precondition: 100 subtree views deep, on " + tp.getPhylogeny().getRoot().getName() );
                     final JPopupMenu at_cap = tp.buildNodeMenu( tp.getPhylogeny().getNode( "n101" ) );
                     ok[ 0 ] &= ck( !enabled( at_cap, "Switch to Subtree" )
-                                   && "no deeper subtree view: return to a supertree first".equals( item( at_cap, "Switch to Subtree" ).getToolTipText() ),
+                                   && "no deeper subtree view: move up one level first".equals( item( at_cap, "Switch to Subtree" ).getToolTipText() ),
                                    "at the cap the subtree entry is greyed and says so" );
                     tp.superTree();
                     ok[ 0 ] &= ck( enabled( tp.buildNodeMenu( tp.getPhylogeny().getNode( "n100" ) ), "Switch to Subtree" ),
@@ -615,6 +617,52 @@ public final class NodeMenuTest {
             SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
         }
         return ok[ 0 ];
+    }
+
+    /** A subtree view's root lists two ways back, "Return to Whole Tree" and "Move Up One Level" (Christian,
+     *  2026-12-16; the wording of Archaeopteryx.js), the second only where it leads to another view. On the chain n1,
+     *  n2, ... */
+    private static boolean waysBackOk( final TreePanel tp ) {
+        boolean ok = true;
+        final PhylogenyNode whole = tp.getPhylogeny().getRoot();
+        ok &= ck( shape( tp ).equals( "[Switch to Subtree]" ), "the whole tree's root has no way back: " + shape( tp ) );
+        tp.subTree( tp.getPhylogeny().getNode( "n3" ) );
+        ok &= ck( shape( tp ).equals( "[Return to Whole Tree, Move Up One Level]" ), "the view of n3: " + shape( tp ) );
+        ok &= ck( item( tp.buildNodeMenu( tp.getPhylogeny().getNode( "n4" ) ), "Return to Whole Tree" ) == null,
+                  "no other node of the view lists a way back" );
+        pick( tp, "Move Up One Level" );
+        ok &= ck( "n2".equals( tp.getPhylogeny().getRoot().getName() ), "up from n3 is n2, got " + tp.getPhylogeny().getRoot().getName() );
+        pick( tp, "Move Up One Level" );
+        ok &= ck( "n1".equals( tp.getPhylogeny().getRoot().getName() ), "up from n2 is n1, got " + tp.getPhylogeny().getRoot().getName() );
+        ok &= ck( shape( tp ).equals( "[Return to Whole Tree]" ), "one level up from n1 is the whole tree: " + shape( tp ) );
+        pick( tp, "Return to Whole Tree" );
+        ok &= ck( ( tp.getPhylogeny().getRoot() == whole ) && !tp.isCurrentTreeIsSubtree(), "back on the whole tree" );
+        // a view opened inside a view, right under its root: one level up is that view, not the whole tree
+        tp.subTree( tp.getPhylogeny().getNode( "n1" ) );
+        tp.subTree( tp.getPhylogeny().getNode( "n2" ) );
+        ok &= ck( shape( tp ).equals( "[Return to Whole Tree, Move Up One Level]" ), "n2 opened inside n1: " + shape( tp ) );
+        tp.subTree( tp.getPhylogeny().getNode( "n5" ) );
+        pick( tp, "Return to Whole Tree" );
+        ok &= ck( ( tp.getPhylogeny().getRoot() == whole ) && !tp.isCurrentTreeIsSubtree(), "from three views deep too" );
+        // the unrooted layout opens no subtree view, so it cannot move up by one; the whole tree it can show
+        tp.subTree( tp.getPhylogeny().getNode( "n3" ) );
+        tp.setPhylogenyGraphicsType( PHYLOGENY_GRAPHICS_TYPE.UNROOTED );
+        final JPopupMenu unrooted = tp.buildNodeMenu( tp.getPhylogeny().getRoot() );
+        ok &= ck( enabled( unrooted, "Return to Whole Tree" ) && !enabled( unrooted, "Move Up One Level" )
+                  && ( item( unrooted, "Move Up One Level" ).getToolTipText() != null ), "unrooted: one is greyed, with its reason" );
+        tp.setPhylogenyGraphicsType( PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+        pick( tp, "Return to Whole Tree" );
+        return ok;
+    }
+
+    /** The entries on the displayed root between "Display Node Data" and "Collapse/Uncollapse". */
+    private static String shape( final TreePanel tp ) {
+        final List<String> w = words( tp.buildNodeMenu( tp.getPhylogeny().getRoot() ) );
+        return w.subList( 3, w.indexOf( "Collapse/Uncollapse" ) ).toString();
+    }
+
+    private static void pick( final TreePanel tp, final String entry ) {
+        item( tp.buildNodeMenu( tp.getPhylogeny().getRoot() ), entry ).doClick();
     }
 
     // ---- helpers --------------------------------------------------------------------------------------------

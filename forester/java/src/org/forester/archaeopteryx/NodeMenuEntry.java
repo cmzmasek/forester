@@ -31,14 +31,18 @@ package org.forester.archaeopteryx;
  * below one separator, delete last (Christian, 2026-10-27: "Edit Node Data" and "Edit Node Style" sit "above
  * 'Cut Subtree' and below 'Open Taxonomy DB'", the first two entries of the editing group). An entry that does
  * not apply to the clicked node is GREYED, never hidden -- with the reason as its tooltip where there is one (Root/Reroot). The
- * exception is {@link #editableOnly()}: the editing entries exist only when the tree is editable
- * ({@code Options.isEditable()}), as they always did. The {@link #title()} is the entry's wording; a few entries
- * read differently by node ("Return to Supertree" on a subtree view's root, "Delete Node…" on a tip), see
+ * exceptions are {@link #editableOnly()}: the editing entries exist only when the tree is editable
+ * ({@code Options.isEditable()}), as they always did; and the ways back out of a subtree view, which only the view's
+ * root lists ({@code TreePanel.isNodeMenuEntryListed}). The {@link #title()} is the entry's wording; a few entries
+ * read differently by node ("Move Up One Level" on a subtree view's root, "Delete Node…" on a tip), see
  * {@code TreePanel.nodeMenuLabel}.
  */
 public enum NodeMenuEntry {
 
     DISPLAY_NODE_DATA( "Display Node Data", Group.DATA, false ),
+    /** On a subtree view's root only, beside the subtree entry, which reads "Move Up One Level" there: the two ways
+     *  back, worded as in Archaeopteryx.js and doing what the control panel's two buttons do. */
+    RETURN_TO_WHOLE_TREE( "Return to Whole Tree", Group.SHAPE, false ),
     SUBTREE( "Switch to Subtree", Group.SHAPE, false ),
     COLLAPSE_UNCOLLAPSE( "Collapse/Uncollapse", Group.SHAPE, false ),
     UNCOLLAPSE_ALL( "Uncollapse Subtree", Group.SHAPE, false ),

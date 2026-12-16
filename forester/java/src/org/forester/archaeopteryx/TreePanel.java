@@ -2394,6 +2394,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             case NODE_STYLE:
                 editNodeStyle(node);
                 break;
+            case RETURN_TO_WHOLE_TREE:
+                getControlPanel().returnedToWholeTreePressed();
+                break;
             case SUBTREE:
                 subTree(node);
                 break;
@@ -2947,7 +2950,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * Builds the node menu for {@code node} (see {@link #showNodeMenu}): a title naming the node, then the
      * {@link NodeMenuEntry} entries in their order with a separator between groups. An entry that does not apply
      * to this node, this tree or this layout is GREYED, never hidden, with the reason as its tooltip where there
-     * is one ({@link #nodeMenuReason}); the editing entries exist only on an editable tree. "Open Sequence DB" is
+     * is one ({@link #nodeMenuReason}); the editing entries exist only on an editable tree, and a subtree view's root
+     * has its own ways back ({@link #isNodeMenuEntryListed}). "Open Sequence DB" is
      * one entry per sequence with an accession, named by it; "Open PDB" with several entries is a submenu of them
      * ({@link #addPdbSubmenu}). The delete entry comes last, in the warning colour.
      */
@@ -2960,7 +2964,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final String refusal = rerootRefusal(); // one tree walk per menu, not one per entry and per reason
         NodeMenuEntry.Group last = null;
         for (final NodeMenuEntry entry : NodeMenuEntry.values()) {
-            if (entry.editableOnly() && !getOptions().isEditable()) {
+            if ((entry.editableOnly() && !getOptions().isEditable()) || !isNodeMenuEntryListed(entry, node)) {
                 continue;
             }
             if (entry.group() != last) {
@@ -3052,16 +3056,28 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
+    /** Whether the menu of {@code node} lists {@code entry} at all: "Return to Whole Tree" is for a subtree view's root
+     *  alone, and there "Move Up One Level" is left out where one level up IS the whole tree. */
+    private boolean isNodeMenuEntryListed(final NodeMenuEntry entry, final PhylogenyNode node) {
+        final boolean view_root = node.isRoot() && isCurrentTreeIsSubtree();
+        if (entry == NodeMenuEntry.RETURN_TO_WHOLE_TREE) {
+            return view_root;
+        }
+        // (a view opened inside another hangs on that view's root, which is no whole tree)
+        return (entry != NodeMenuEntry.SUBTREE) || !view_root || (_subtree_index > 1)
+                || !_sub_phylogenies_temp_roots[0].getParent().isRoot();
+    }
+
     /**
      * The wording of {@code entry} for {@code node}: most entries read as their title; a few say what they will do
-     * HERE -- the subtree entry on a subtree view's root climbs back out, the delete entry on a tip deletes a node
+     * HERE -- the subtree entry on a subtree view's root climbs one level, the delete entry on a tip deletes a node
      * (an internal node is asked "node only or its subtree?", hence the ellipsis on both), and the sequence link
      * names the accession it opens.
      */
     final String nodeMenuLabel(final NodeMenuEntry entry, final PhylogenyNode node) {
         switch (entry) {
             case SUBTREE:
-                return (node.isRoot() && isCurrentTreeIsSubtree()) ? "Return to Supertree" : entry.title();
+                return (node.isRoot() && isCurrentTreeIsSubtree()) ? "Move Up One Level" : entry.title();
             case OPEN_SEQ_WEB: {
                 final String id = isCanOpenSeqWeb(node);
                 return ForesterUtil.isEmpty(id) ? entry.title() : entry.title() + " [" + id + "]";
@@ -3085,6 +3101,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     final boolean nodeMenuEntryApplies(final NodeMenuEntry entry, final PhylogenyNode node, final String refusal) {
         switch (entry) {
+            case RETURN_TO_WHOLE_TREE:
+                return isCurrentTreeIsSubtree();
             case SUBTREE:
                 return isCanSubtree(node);
             case COLLAPSE_UNCOLLAPSE:
@@ -3175,7 +3193,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private static final String NOT_IN_UNROOTED = "not in the unrooted layout";
     static final String NO_TAXONOMY_PAGE = "no identifier, scientific name or code that names a page";
     static final String NO_PDB_ENTRY = "no PDB identifier: no accession, cross-reference or metadata field names one";
-    private static final String NO_DEEPER_SUBTREE = "no deeper subtree view: return to a supertree first";
+    private static final String NO_DEEPER_SUBTREE = "no deeper subtree view: move up one level first";
 
     /** The warning colour for the delete entry: the look and feel's, else a plain red. */
     private static Color dangerColor() {
