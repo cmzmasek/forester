@@ -856,6 +856,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Subtree views: legends and columns of the subtree only: ");
+        if (org.forester.archaeopteryx.SubtreeViewLegendsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Cladogram with single-child nodes fitted into its panel: ");
         if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
             System.out.println("OK.");

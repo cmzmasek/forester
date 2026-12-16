@@ -244,6 +244,11 @@ final class AnnotationColumns {
         PropertyColorScheme getScheme() {
             return _scheme;
         }
+
+        /** The field this column draws (a merged column's FIRST series). */
+        String getRef() {
+            return _ref;
+        }
     }
 
     private final List<Column> _columns;

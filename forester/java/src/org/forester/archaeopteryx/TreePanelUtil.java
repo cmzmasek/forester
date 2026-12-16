@@ -1228,6 +1228,23 @@ public class TreePanelUtil {
         return taxa.size();
     }
 
+    /**
+     * Each taxon's tip count at {@code rank} over {@code tree}: the counts {@link #colorPhylogenyAccordingToRanks}
+     * gives (the same placement, the same count), and nothing coloured. The rank legend of a SUBTREE VIEW counts the
+     * view's tips with it ({@code TreePanel.colorizeLegendForView}), {@code above_root} the view root's ancestors
+     * on the whole tree (see {@link #placeNodes(Phylogeny, String, TaxonomicLineageService, TaxonSource, List)}).
+     * Network-pure, as the colorizer.
+     */
+    static Map<String, Integer> rankTipCounts( final Phylogeny tree,
+                                               final String rank,
+                                               final TaxonomicLineageService service,
+                                               final TaxonSource source,
+                                               final List<PhylogenyNode> above_root ) {
+        final Map<String, Integer> counts = new HashMap<String, Integer>();
+        countTipsPerTaxon( assignNodesToRankTaxon( tree, rank, service, source, above_root ), counts );
+        return counts;
+    }
+
     /** Fills {@code counts_out} (when non-null) with the number of TIPS assigned to each taxon name (internal-node
      *  assignments feed the grouping, not the tip count, so the legend "(N)" is unchanged). */
     private static void countTipsPerTaxon( final Map<PhylogenyNode, RankTaxon> assignment,
@@ -1445,8 +1462,18 @@ public class TreePanelUtil {
                                                                        final String rank,
                                                                        final TaxonomicLineageService service,
                                                                        final TaxonSource source ) {
+        return assignNodesToRankTaxon( tree, rank, service, source, null );
+    }
+
+    /** {@link #assignNodesToRankTaxon(Phylogeny, String, TaxonomicLineageService, TaxonSource)} for a tree whose root
+     *  has ancestors it cannot reach: see {@link #placeNodes(Phylogeny, String, TaxonomicLineageService, TaxonSource, List)}. */
+    final static Map<PhylogenyNode, RankTaxon> assignNodesToRankTaxon( final Phylogeny tree,
+                                                                       final String rank,
+                                                                       final TaxonomicLineageService service,
+                                                                       final TaxonSource source,
+                                                                       final List<PhylogenyNode> above_root ) {
         final Map<PhylogenyNode, RankTaxon> assignment = new IdentityHashMap<PhylogenyNode, RankTaxon>();
-        for( final Entry<PhylogenyNode, TaxonPlacement> e : placeNodes( tree, rank, service, source ).entrySet() ) {
+        for( final Entry<PhylogenyNode, TaxonPlacement> e : placeNodes( tree, rank, service, source, above_root ).entrySet() ) {
             if ( e.getValue().isPlaced() ) {
                 assignment.put( e.getKey(), e.getValue().getTaxon() );
             }
@@ -1483,6 +1510,21 @@ public class TreePanelUtil {
                                                                 final String rank,
                                                                 final TaxonomicLineageService service,
                                                                 final TaxonSource source ) {
+        return placeNodes( tree, rank, service, source, null );
+    }
+
+    /**
+     * {@link #placeNodes(Phylogeny, String, TaxonomicLineageService, TaxonSource)} for a tree whose root has
+     * ancestors it cannot reach -- a SUBTREE VIEW, rooted at a parentless copy of the clicked node
+     * ({@link #subTree}): {@code above_root} lists them, nearest first, and a tip's search for the nearest ancestor
+     * naming a taxon goes on through them once its own path ends, so each tip is placed as on the whole tree.
+     * Null or empty: none.
+     */
+    final static Map<PhylogenyNode, TaxonPlacement> placeNodes( final Phylogeny tree,
+                                                                final String rank,
+                                                                final TaxonomicLineageService service,
+                                                                final TaxonSource source,
+                                                                final List<PhylogenyNode> above_root ) {
         final Map<PhylogenyNode, TaxonPlacement> out = new IdentityHashMap<PhylogenyNode, TaxonPlacement>();
         if ( ( tree == null ) || tree.isEmpty() || ForesterUtil.isEmpty( rank ) ) {
             return out;
@@ -1491,7 +1533,7 @@ public class TreePanelUtil {
         final TaxonomicLineageService svc = ( src == TaxonSource.TREE ) ? null : service;
         for( final PhylogenyNodeIterator it = tree.iteratorPreorder(); it.hasNext(); ) {
             final PhylogenyNode node = it.next();
-            final TaxonPlacement p = node.isExternal() ? placeTip( node, rank, svc, src )
+            final TaxonPlacement p = node.isExternal() ? placeTip( node, rank, svc, src, above_root )
                                                        : placeInternal( node, rank, svc );
             if ( p != null ) {
                 out.put( node, p );
@@ -1544,7 +1586,8 @@ public class TreePanelUtil {
     /** A TIP's placement; see {@link #placeNodes} for the order of the sources. {@code service} is null under the
      *  {@link TaxonSource#TREE} source. */
     private static TaxonPlacement placeTip( final PhylogenyNode tip, final String rank,
-                                            final TaxonomicLineageService service, final TaxonSource source ) {
+                                            final TaxonomicLineageService service, final TaxonSource source,
+                                            final List<PhylogenyNode> above_root ) {
         final RankTaxon self = selfRankTaxonRT( tip, rank );
         if ( self != null ) {
             return new TaxonPlacement( self, TaxonPlacement.Source.OWN_ANNOTATION, null, null );
@@ -1560,6 +1603,12 @@ public class TreePanelUtil {
         for( PhylogenyNode n = tip.getParent(); ( n != null ) && ( ancestor == null ); n = n.getParent() ) {
             final TaxonPlacement own = placeInternal( n, rank, service );
             ancestor = ( own == null ) ? null : own.getTaxon();
+        }
+        if ( above_root != null ) { // a subtree view: the path goes on above the view's root
+            for( int i = 0; ( i < above_root.size() ) && ( ancestor == null ); ++i ) {
+                final TaxonPlacement own = placeInternal( above_root.get( i ), rank, service );
+                ancestor = ( own == null ) ? null : own.getTaxon();
+            }
         }
         final String anc_detail = ( ancestor == null ) ? null : ( "from the ancestor naming \"" + ancestor.getName() + "\"" );
         if ( source == TaxonSource.TREE ) {

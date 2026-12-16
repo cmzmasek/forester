@@ -10018,6 +10018,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private Map<String, Integer> _colorize_legend_counts  = null;
     private int                  _colorize_legend_missing = 0;
     private boolean              _colorize_owns_rank_slot = false; // applied after the bands
+    // ...and that legend for the DISPLAYED tree (colorizeLegendForView): the one above on the whole tree, a subtree
+    // view's own rows in one
+    private Map<String, Color>   _colorize_view_legend    = null;
+    private Map<String, Integer> _colorize_view_counts    = null;
+    private int                  _colorize_view_missing   = 0;
     // Clade annotation bands: shaded boxes (behind/over the clade) or right-edge bars by taxonomic rank.
     // See CladeBand / TreePanelUtil.cladeBands; geometry is computed at paint time from the clade's tips.
     enum CLADE_VIS {
@@ -10073,6 +10078,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private final static float        CLADE_BRACKET_STROKE = 1.5f;
     // Tip-aligned annotation columns (color strip / heat map / bar / text), drawn right of the labels.
     private java.util.List<AnnotationColumns.ColumnSpec> _annotation_column_specs = null; // the user's selection
+    // the specs DRAWN now (columnSpecsForView): the selection itself on the whole tree; in a subtree view the columns
+    // the view's tips carry, the matrix in the view's order. What the column model and the dendrogram are built from.
+    private java.util.List<AnnotationColumns.ColumnSpec> _annotation_view_specs = null;
     private MatrixColumnOrder.Mode _matrix_column_order = MatrixColumnOrder.DEFAULT; // View > Order Matrix Columns
     // which node properties the tip label shows, in order; null = every user-visible property that is not already
     // drawn as a column (see _annotation_column_refs) -- the default
@@ -11676,21 +11684,75 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    /** Whether the rank slot shows the branch colorization's legend: there is one, and it was applied after the
-     *  bands, or the bands draw no key of their own. */
+    /** Whether the rank slot shows the branch colorization's legend: there is one with a row in the displayed tree
+     *  ({@link #colorizeLegendForView}), and it was applied after the bands, or the bands draw no key of their own. */
     private boolean rankSlotShowsColorize() {
-        return (_branch_rank_colorize_rank != null) && (_colorize_legend != null)
-                && (_colorize_owns_rank_slot || !cladeBandsHaveLegend());
+        return (_branch_rank_colorize_rank != null) && (_colorize_view_legend != null)
+                && !_colorize_view_legend.isEmpty() && (_colorize_owns_rank_slot || !cladeBandsHaveLegend());
     }
 
-    /** Puts the rank slot's owner's legend in it ({@link #rankSlotShowsColorize}): the colorization's as it was dealt,
-     *  else the clade bands', else none. */
+    /**
+     * The branch colorization's legend for the DISPLAYED tree, into {@code _colorize_view_*}: on the whole tree as it
+     * was dealt; in a subtree view only the taxa the view's tips are placed at, each counted over the view
+     * ({@link TreePanelUtil#rankTipCounts}, the colorizer's own placement) in the colour it was dealt, and the view's
+     * other tips as its "no value" row. A subtree view's legends show that subtree's clades only (Christian,
+     * 2026-12-15: "when we are in a subtree, only annotations and clades for that subtree should be shown"; the
+     * clade bands were already rebuilt for the view, this legend was dealt once over the whole tree and kept every
+     * row). A view none of whose tips is placed keeps no row: the bands' key, if they draw one, takes the slot, else
+     * there is no rank legend. Collapsed clades are NOT a view: what a legend shows with clades collapsed is not
+     * decided, and the whole tree's legend stays as it was dealt.
+     */
+    private void colorizeLegendForView() {
+        _colorize_view_legend = _colorize_legend;
+        _colorize_view_counts = _colorize_legend_counts;
+        _colorize_view_missing = _colorize_legend_missing;
+        if ((_colorize_legend == null) || (_branch_rank_colorize_rank == null) || !isCurrentTreeIsSubtree()
+                || (_phylogeny == null) || _phylogeny.isEmpty()) {
+            return;
+        }
+        final Map<String, Integer> placed = TreePanelUtil.rankTipCounts(_phylogeny, _branch_rank_colorize_rank,
+                TreePanelUtil.getDefaultLineageService(), _branch_rank_colorize_source, viewRootAncestors());
+        final Map<String, Color> legend = new java.util.TreeMap<>(); // sorted by taxon name, as dealt
+        final Map<String, Integer> counts = new HashMap<>();
+        for (final Map.Entry<String, Color> e : _colorize_legend.entrySet()) {
+            final Integer n = placed.get(e.getKey());
+            if ((n != null) && (n > 0)) {
+                legend.put(e.getKey(), e.getValue());
+                counts.put(e.getKey(), n);
+            }
+        }
+        _colorize_view_legend = legend;
+        _colorize_view_counts = counts;
+        _colorize_view_missing = unplacedForLegend(counts);
+    }
+
+    /**
+     * The nodes above the displayed subtree view's root on the whole tree, nearest first (empty on the whole tree). A
+     * view's root is a parentless COPY of the node it was entered at ({@link TreePanelUtil#subTree}), so a walk up
+     * from a view's tip stops there: a tip the whole tree places by an ancestor ABOVE the view would be unplaced in
+     * it, although the branch colours were dealt with that ancestor. Each frame's clicked node keeps its own parent;
+     * in a nested view the walk reaches the frame below's root, the copy of that frame's clicked node, and goes on
+     * from that node's parent.
+     */
+    private java.util.List<PhylogenyNode> viewRootAncestors() {
+        final java.util.List<PhylogenyNode> out = new ArrayList<>();
+        for (int k = _subtree_index - 1; k >= 0; --k) {
+            for (PhylogenyNode a = _sub_phylogenies_temp_roots[k].getParent(); a != null; a = a.getParent()) {
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    /** Puts the rank slot's owner's legend in it ({@link #rankSlotShowsColorize}): the colorization's as it was dealt
+     *  (a subtree view's own rows, {@link #colorizeLegendForView}), else the clade bands', else none. */
     private void refreshRankSlot() {
         clearRankLegendRows();
+        colorizeLegendForView();
         if (rankSlotShowsColorize()) {
-            _rank_legend = _colorize_legend;
-            _rank_legend_counts = _colorize_legend_counts;
-            _rank_legend_missing = _colorize_legend_missing;
+            _rank_legend = _colorize_view_legend;
+            _rank_legend_counts = _colorize_view_counts;
+            _rank_legend_missing = _colorize_view_missing;
             _rank_legend_title = "Taxonomy: " + _branch_rank_colorize_rank;
         }
         else if (cladeBandsHaveLegend()) {
@@ -14437,6 +14499,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     void clearAnnotationColumns() {
         _annotation_column_specs = null;
+        _annotation_view_specs = null;
         _annotation_columns = null;
         _annotation_col_widths = null;
         _focused_annotation_column = -1;
@@ -14451,17 +14514,123 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return _annotation_columns;
     }
 
-    /** Rebuilds the column model from the stored specs against the currently displayed tree (visible tips). */
+    /** Rebuilds the column model from the stored specs against the currently displayed tree (visible tips): the
+     *  columns {@link #columnSpecsForView} draws there. A column shown with its legend keeps it wherever the rebuild
+     *  puts it, and loses it where the view does not draw it. */
     final void rebuildAnnotationColumns() {
         _annotation_col_widths = null; // invalidate the cached widths -- the model (and its text) may have changed
         _matrix_dendrogram_refs = null; // ...and the column dendrogram: same refs, same mode, DIFFERENT values
+        final java.util.List<AnnotationColumns.ColumnSpec> drawn_before = _annotation_view_specs;
+        final AnnotationColumns.Column focused = ((_annotation_columns != null) && (_focused_annotation_column >= 0)
+                && (_focused_annotation_column < _annotation_columns.size()))
+                        ? _annotation_columns.getColumn(_focused_annotation_column) : null;
         if ((_annotation_column_specs == null) || _annotation_column_specs.isEmpty() || (_phylogeny == null)
                 || _phylogeny.isEmpty()) {
+            _annotation_view_specs = null;
             _annotation_columns = null;
             _focused_annotation_column = -1;
             return;
         }
-        _annotation_columns = new AnnotationColumns(_phylogeny, _annotation_column_specs);
+        _annotation_view_specs = columnSpecsForView();
+        _annotation_columns = new AnnotationColumns(_phylogeny, _annotation_view_specs);
+        if ((focused != null) && (_annotation_view_specs != drawn_before)) { // the same list: the same columns
+            _focused_annotation_column = -1;
+            for (int i = 0; i < _annotation_columns.size(); ++i) {
+                final AnnotationColumns.Column c = _annotation_columns.getColumn(i);
+                if ((c.getType() == focused.getType()) && c.getRef().equals(focused.getRef())) {
+                    _focused_annotation_column = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * The column specs to DRAW on the displayed tree. On the whole tree the user's selection as it stands (the same
+     * list). In a SUBTREE VIEW only the columns the view's tips carry -- a column none of them has a value for is not
+     * drawn; a merged stacked-bar or pie column stays whole while any of its series has a value there (its series and
+     * their colours are one key) -- with the matrix ordered by the tab's mode over the view's tips, so its clustering
+     * and its dendrogram are the view's (Christian, 2026-12-15: "when we are in a subtree, only annotations and clades
+     * for that subtree should be shown"). Every tip of the view counts, a collapsed one too: what is shown with clades
+     * collapsed is not decided. A view never changes the selection: the whole tree, the Annotation Columns dialog and
+     * a saved figure keep every column.
+     */
+    private java.util.List<AnnotationColumns.ColumnSpec> columnSpecsForView() {
+        if (!isCurrentTreeIsSubtree()) {
+            return _annotation_column_specs;
+        }
+        final java.util.List<PhylogenyNode> tips = _phylogeny.getExternalNodes();
+        final Set<AnnotationColumns.Type> merged_carried = java.util.EnumSet.noneOf(AnnotationColumns.Type.class);
+        for (final AnnotationColumns.ColumnSpec spec : _annotation_column_specs) {
+            if (AnnotationColumns.isMergedType(spec._type) && anyTipCarries(tips, spec._ref)) {
+                merged_carried.add(spec._type);
+            }
+        }
+        final java.util.List<AnnotationColumns.ColumnSpec> drawn = new ArrayList<>();
+        for (final AnnotationColumns.ColumnSpec spec : _annotation_column_specs) {
+            if ((spec._type == AnnotationColumns.Type.LABEL) // part of the node's label, not a column
+                    || (AnnotationColumns.isMergedType(spec._type) ? merged_carried.contains(spec._type)
+                            : anyTipCarries(tips, spec._ref))) {
+                drawn.add(spec);
+            }
+        }
+        return MatrixColumnOrder.apply(drawn, _matrix_column_order, _phylogeny, matrixSourceOrder());
+    }
+
+    /**
+     * The source order the matrix is ordered from ("Same as Table", and the start of every data-driven mode): the
+     * WHOLE tree's, in a subtree view too -- the view's own would move a field that first appears further down in it
+     * (code review, 2026-12-15). Null on the whole tree: {@link MatrixColumnOrder} walks the displayed tree, as ever.
+     * The whole tree may be walked from its root while a view is shown: each node keeps its children, only the
+     * clicked node's children point UP to the view's root ({@link TreePanelUtil#subTree}).
+     */
+    private java.util.List<String> matrixSourceOrder() {
+        return isCurrentTreeIsSubtree() ? TreePanelUtil.propertyRefsInSourceOrder(wholeTree()) : null;
+    }
+
+    /** Whether any of {@code tips} has a value for {@code ref} (a cell to draw: a falsy symbol value draws an outline). */
+    private static boolean anyTipCarries(final java.util.List<PhylogenyNode> tips, final String ref) {
+        for (final PhylogenyNode tip : tips) {
+            if (!ForesterUtil.isEmpty(PropertyColorScheme.valueFor(tip, ref))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A subtree view's columns, re-arranged by a drag ({@code view_moved}, the view's specs in their new order),
+     * written back into the user's selection: the view's columns take the new order in the places they hold in the
+     * selection, and the columns the view does not draw keep theirs. Where the drag left the matrix's own order alone
+     * ({@code mode} is still a derived one), the selection's matrix keeps ITS order at its places -- the view's matrix
+     * order is the view's clustering, not the whole tree's; a drag that changed it (Manual) writes it as moved.
+     */
+    private java.util.List<AnnotationColumns.ColumnSpec> viewMoveIntoSelection(
+            final java.util.List<AnnotationColumns.ColumnSpec> view_moved, final MatrixColumnOrder.Mode mode) {
+        final java.util.List<AnnotationColumns.ColumnSpec> out = new ArrayList<>(_annotation_column_specs);
+        final Set<AnnotationColumns.ColumnSpec> in_view = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        in_view.addAll(view_moved);
+        int k = 0;
+        for (int i = 0; i < out.size(); ++i) {
+            if (in_view.contains(out.get(i))) {
+                out.set(i, view_moved.get(k++));
+            }
+        }
+        if (mode != MatrixColumnOrder.Mode.MANUAL) {
+            final java.util.List<AnnotationColumns.ColumnSpec> own = new ArrayList<>();
+            for (final AnnotationColumns.ColumnSpec spec : _annotation_column_specs) {
+                if (spec._type == AnnotationColumns.Type.MATRIX) {
+                    own.add(spec);
+                }
+            }
+            int m = 0;
+            for (int i = 0; i < out.size(); ++i) {
+                if (out.get(i)._type == AnnotationColumns.Type.MATRIX) {
+                    out.set(i, own.get(m++));
+                }
+            }
+        }
+        return out;
     }
 
     // --- undo/redo (snapshot-based; see TreeHistory) --------------------------------------------------------
@@ -14766,7 +14935,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  merged type, so one spec is one drawn column and the spec order IS the drawn order (matrixColumnCentersX
      *  walks the drawn columns and must agree with this; the painter checks the two lengths before it draws). */
     private java.util.List<String> drawnMatrixRefs() {
-        return MatrixColumnOrder.matrixRefs(_annotation_column_specs);
+        return MatrixColumnOrder.matrixRefs(_annotation_view_specs);
     }
 
     /**
@@ -14787,7 +14956,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!refs.equals(_matrix_dendrogram_refs) || (_matrix_column_order != _matrix_dendrogram_mode)) {
             _matrix_dendrogram_refs = refs;
             _matrix_dendrogram_mode = _matrix_column_order;
-            _matrix_dendrogram = MatrixColumnOrder.dendrogramFor(refs, _matrix_column_order, getPhylogeny());
+            _matrix_dendrogram = MatrixColumnOrder.dendrogramFor(refs, _matrix_column_order, getPhylogeny(),
+                    matrixSourceOrder()); // the source order the drawn order came from (columnSpecsForView)
         }
         return _matrix_dendrogram;
     }
@@ -15433,10 +15603,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * @return whether anything moved (a column dropped where it already was does not)
      */
     boolean moveAnnotationColumn(final int from, final int slot) {
-        if (_annotation_column_specs == null) {
+        if (_annotation_view_specs == null) {
             return false;
         }
-        final java.util.List<AnnotationColumns.ColumnSpec> specs = _annotation_column_specs;
+        final java.util.List<AnnotationColumns.ColumnSpec> specs = _annotation_view_specs; // the columns DRAWN
         final java.util.List<java.util.List<Integer>> groups = AnnotationColumns.specIndicesByColumn(specs);
         final int n = groups.size();
         if ((from < 0) || (from >= n) || (slot < 0) || (slot > n) || (slot == from) || (slot == (from + 1))) {
@@ -15462,9 +15632,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         final int focused = (_focused_annotation_column >= 0) ? order.indexOf(_focused_annotation_column) : -1;
         final MatrixColumnOrder.Resolved resolved = MatrixColumnOrder.resolveEdited(moved, true, _matrix_column_order,
-                getPhylogeny());
-        setAnnotationColumns(resolved.specs()); // (this clears the shown legend ...)
-        _matrix_column_order = resolved.mode();
+                getPhylogeny(), matrixSourceOrder()); // judged as columnSpecsForView orders the view
+        _matrix_column_order = resolved.mode(); // (first: a subtree view's columns are ordered by it as they rebuild)
+        // the whole tree draws the selection itself; a subtree view's move goes back into the selection
+        setAnnotationColumns((specs == _annotation_column_specs) ? resolved.specs()
+                : viewMoveIntoSelection(resolved.specs(), resolved.mode())); // (this clears the shown legend ...)
         if (focused >= 0) {
             _focused_annotation_column = focused; // (... so it is put back on its column, wherever that went)
         }

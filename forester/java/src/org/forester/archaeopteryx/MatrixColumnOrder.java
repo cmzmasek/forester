@@ -107,6 +107,16 @@ final class MatrixColumnOrder {
      */
     static List<AnnotationColumns.ColumnSpec> apply( final List<AnnotationColumns.ColumnSpec> specs, final Mode mode,
                                                      final Phylogeny phy ) {
+        return apply( specs, mode, phy, null );
+    }
+
+    /**
+     * {@link #apply(List, Mode, Phylogeny)} with the source order ("Same as Table", and the order every data-driven
+     * mode starts from) given: a SUBTREE VIEW orders its columns by the WHOLE tree's source order, as the whole tree
+     * does, and its data by the view ({@code TreePanel.matrixSourceOrder}). Null: {@code phy}'s own.
+     */
+    static List<AnnotationColumns.ColumnSpec> apply( final List<AnnotationColumns.ColumnSpec> specs, final Mode mode,
+                                                     final Phylogeny phy, final List<String> source_order ) {
         if ( ( specs == null ) || ( mode == null ) || ( mode == Mode.MANUAL ) ) {
             return specs;
         }
@@ -123,7 +133,7 @@ final class MatrixColumnOrder {
         if ( matrix.size() < 2 ) {
             return specs;
         }
-        final List<String> ordered = order( refs, mode, phy );
+        final List<String> ordered = order( refs, mode, phy, source_order );
         final List<AnnotationColumns.ColumnSpec> out = new ArrayList<AnnotationColumns.ColumnSpec>( specs );
         final boolean[] used = new boolean[ matrix.size() ];
         for( int k = 0; k < ordered.size(); ++k ) {
@@ -150,7 +160,14 @@ final class MatrixColumnOrder {
      */
     static Resolved resolveEdited( final List<AnnotationColumns.ColumnSpec> specs, final boolean moved, final Mode mode,
                                    final Phylogeny phy ) {
-        final List<AnnotationColumns.ColumnSpec> by_mode = apply( specs, mode, phy );
+        return resolveEdited( specs, moved, mode, phy, null );
+    }
+
+    /** {@link #resolveEdited(List, boolean, Mode, Phylogeny)} with the source order given (see
+     *  {@link #apply(List, Mode, Phylogeny, List)}). */
+    static Resolved resolveEdited( final List<AnnotationColumns.ColumnSpec> specs, final boolean moved, final Mode mode,
+                                   final Phylogeny phy, final List<String> source_order ) {
+        final List<AnnotationColumns.ColumnSpec> by_mode = apply( specs, mode, phy, source_order );
         if ( moved && !matrixRefs( specs ).equals( matrixRefs( by_mode ) ) ) {
             return new Resolved( specs, Mode.MANUAL );
         }
@@ -172,10 +189,17 @@ final class MatrixColumnOrder {
 
     /** {@code refs} in {@code mode} order. {@link Mode#MANUAL} returns them as given. */
     static List<String> order( final List<String> refs, final Mode mode, final Phylogeny phy ) {
+        return order( refs, mode, phy, null );
+    }
+
+    /** {@link #order(List, Mode, Phylogeny)} with the source order given; null: {@code phy}'s own. */
+    static List<String> order( final List<String> refs, final Mode mode, final Phylogeny phy,
+                               final List<String> source_order ) {
         if ( ( mode == null ) || ( mode == Mode.MANUAL ) ) {
             return new ArrayList<String>( refs );
         }
-        final List<String> table = inSourceOrder( refs, TreePanelUtil.propertyRefsInSourceOrder( phy ) );
+        final List<String> table = inSourceOrder( refs, ( source_order != null ) ? source_order
+                : TreePanelUtil.propertyRefsInSourceOrder( phy ) );
         switch ( mode ) {
             case TABLE:
                 return table;
@@ -427,13 +451,21 @@ final class MatrixColumnOrder {
      * dendrogram outliving an edit to the data. Checking the answer beats trying to enumerate the causes.
      */
     static Dendrogram dendrogramFor( final List<String> refs_in_drawn_order, final Mode mode, final Phylogeny phy ) {
+        return dendrogramFor( refs_in_drawn_order, mode, phy, null );
+    }
+
+    /** {@link #dendrogramFor(List, Mode, Phylogeny)} with the source order given -- the one the drawn order came
+     *  from ({@link #apply(List, Mode, Phylogeny, List)}); null: {@code phy}'s own. */
+    static Dendrogram dendrogramFor( final List<String> refs_in_drawn_order, final Mode mode, final Phylogeny phy,
+                                     final List<String> source_order ) {
         if ( ( mode != Mode.CLUSTERED ) && ( mode != Mode.CLUSTERED_PRESENCE ) ) {
             return null; // the other modes did not come from a clustering, so there is no tree behind them
         }
         if ( ( refs_in_drawn_order == null ) || ( refs_in_drawn_order.size() < 3 ) ) {
             return null; // fewer than three columns: clustered() returns them as they are, without clustering
         }
-        final List<String> table = inSourceOrder( refs_in_drawn_order, TreePanelUtil.propertyRefsInSourceOrder( phy ) );
+        final List<String> table = inSourceOrder( refs_in_drawn_order, ( source_order != null ) ? source_order
+                : TreePanelUtil.propertyRefsInSourceOrder( phy ) );
         final Double[][] v = values( table, phy );
         final Dendrogram d = completeLinkage( ( mode == Mode.CLUSTERED ) ? distances( v ) : brayCurtisDistances( v ) );
         final List<String> leaves = new ArrayList<String>();
