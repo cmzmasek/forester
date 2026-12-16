@@ -283,11 +283,18 @@ final class MsaConservation {
 
     /**
      * How the track names itself in the figure: the measure, and how many sequences it was scored over. The count
-     * is the load-bearing half -- the profile covers the tips CURRENTLY DISPLAYED, so without it a reader cannot
-     * tell whether a bar describes the whole alignment or the six tips left after a clade was collapsed.
+     * is the load-bearing half -- the profile covers the tips of the tree or subtree shown, so without it a reader cannot
+     * tell whether a bar describes the whole alignment or the six tips of a subtree.
      */
     static String label( final Measure measure, final int rows ) {
-        return measure + " (n = " + rows + ")";
+        return label( measure, rows, 0 );
+    }
+
+    /** As above, naming how many of the {@code rows} sequences are inside collapsed clades: they are scored, and no
+     *  row of the alignment on screen shows them. */
+    static String label( final Measure measure, final int rows, final int in_collapsed ) {
+        return measure + " (n = " + rows + ( ( in_collapsed > 0 ) ? ( ", " + in_collapsed + " in collapsed clades" ) : "" )
+                + ")";
     }
 
     /** Number of columns scored. */
@@ -295,7 +302,7 @@ final class MsaConservation {
         return _identity.length;
     }
 
-    /** Number of rows the scores were computed over -- the tips that were on screen. */
+    /** Number of rows the scores were computed over: the aligned sequences of the displayed (sub)tree. */
     int rows() {
         return _rows;
     }

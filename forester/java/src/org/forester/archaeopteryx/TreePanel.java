@@ -3839,8 +3839,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
             }
             if (coloured) {
-                final Color on_screen = hit ? getColorForFoundNode(t) : _property_color_scheme.colorFor(t);
-                votes.add((on_screen != null) ? on_screen : rememberedPropertyColor(t));
+                votes.add(hit ? getColorForFoundNode(t) : _property_color_scheme.colorFor(t));
             }
         }
         look.full = CollapsedClade.fullyMarked(look.found, look.tips);
@@ -9917,6 +9916,47 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
+    /** What hovering a greyed legend row says. */
+    static final String         ONLY_IN_COLLAPSED = "only in collapsed clades";
+    // how far a greyed row's swatch and text go towards the legend's background: an OPAQUE blend, never a translucent
+    // ink (vector viewers draw translucent groups differently)
+    private static final double LEGEND_GREYED_BLEND = 0.65;
+    // the greyed rows of the last screen paint's legends, for the hover; the list the running screen paint fills
+    // (null in an export or a measurement: nothing is recorded)
+    private java.util.List<Rectangle> _greyed_legend_rows = new java.util.ArrayList<>();
+    private java.util.List<Rectangle> _greyed_legend_rows_recording = null;
+    // the rank legend's taxa that only tips inside collapsed clades are placed at ("" = its "no value" row), or null:
+    // to be computed (rankTaxaOnlyInCollapsed)
+    private Map<String, java.util.Set<String>> _rank_hidden_taxa = null; // per rank
+    private int                       _msa_conservation_hidden = 0; // of its sequences, those inside collapsed clades
+
+    /** {@code c}, or where a legend row is {@code greyed} the same colour far towards the legend's background. */
+    private Color legendInk(final Color c, final boolean greyed) {
+        return greyed ? TreePanelUtil.blend(c, getBackground(), LEGEND_GREYED_BLEND) : c;
+    }
+
+    /** Notes where a greyed legend row stands, for the hover text -- a screen paint only. */
+    private void noteGreyedLegendRow(final int x, final int baseline, final int width, final FontMetrics fm) {
+        if (_greyed_legend_rows_recording != null) {
+            _greyed_legend_rows_recording.add(new Rectangle(x, baseline - fm.getAscent(), width, fm.getHeight()));
+        }
+    }
+
+    /** Whether ({@code x}, {@code y}) is on a greyed legend row of the last screen paint. */
+    private boolean isOnGreyedLegendRow(final int x, final int y) {
+        for (final Rectangle r : _greyed_legend_rows) {
+            if (r.contains(x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Test hook: where the last screen paint drew greyed legend rows. */
+    final java.util.List<Rectangle> greyedLegendRowsForTest() {
+        return _greyed_legend_rows;
+    }
+
     private final LegendSlot    _shared_slot = new LegendSlot();
     private final LegendSlot    _rank_slot   = new LegendSlot();
     private LegendSlot          _slot        = _shared_slot;
@@ -10344,7 +10384,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     java.util.List<String> domainLegendRowsForTest() {
         final LinkedHashMap<String, Color> values = new LinkedHashMap<String, Color>();
         final Map<String, Integer> counts = new HashMap<String, Integer>();
-        collectDisplayedDomains(values, counts);
+        collectDomains(values, counts, new java.util.HashSet<>());
         final java.util.List<String> rows = new java.util.ArrayList<String>();
         for (final String name : values.keySet()) {
             rows.add(name + " (" + counts.get(name) + ")");
@@ -10648,34 +10688,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    /** Color by's colour for each value the tree wears: the values its legend shows, most frequent first, then those
-     *  only tips hidden in collapsed clades carry, in the colour their collapsed clade wears -- collapsing a clade
-     *  changes the view, not a name's colour. Empty while Color by is off, and for a gradient (no values). Kept from
+    /** Color by's colour for each value the tree wears, most frequent first, as its legend shows them (the values only
+     *  tips inside collapsed clades carry too). Empty while Color by is off, and for a gradient (no values). Kept from
      *  the last {@link #rebuildPropertyColorScheme}; never null. */
     private Map<String, Color> colorByNameColors() {
         return _color_by_name_colors;
-    }
-
-    private Map<String, Color> computeColorByNameColors(final java.util.List<PhylogenyNode> view_tips,
-                                                        final java.util.List<PhylogenyNode> all_tips) {
-        if ((_property_color_scheme == null) || _property_color_scheme.isGradient()) {
-            return java.util.Collections.emptyMap();
-        }
-        final Map<String, Color> m = new java.util.LinkedHashMap<>(_property_color_scheme.getValueColors());
-        if (all_tips.size() > view_tips.size()) {
-            final java.util.Set<String> keys = new java.util.HashSet<>(_property_color_scheme.getValueKeys().values());
-            for (final PhylogenyNode tip : all_tips) {
-                final String key = _property_color_scheme.colorKeyOf(tip);
-                if ((key != null) && keys.add(key)) { // a value no tip on screen carries
-                    final Color c = rememberedPropertyColor(tip);
-                    final String label = _property_color_scheme.colorLabelOf(tip);
-                    if ((c != null) && (label != null)) {
-                        m.putIfAbsent(label, c);
-                    }
-                }
-            }
-        }
-        return m;
     }
 
     void setRankColorOverride(final String rank, final String taxon, final Color color) {
@@ -11506,6 +11523,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // tests ran inside a legend pass, so its mutation survives; kept for the same invariant.
         final java.util.List<Rectangle> saved_claims = _default_legend_claims;
         _default_legend_claims = null;
+        final java.util.List<Rectangle> saved_greyed = _greyed_legend_rows_recording;
+        _greyed_legend_rows_recording = null;
         // ...and the legend strip's pass: a legend measured during it (for its column, say) is measured as it stands at
         // the right edge, in one column -- only the strip's own planning measures the strip's form
         final Point saved_strip_origin = _legend_strip_origin;
@@ -11525,6 +11544,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _domain_legend_bounds = saved_domain;
             _gene_legend_bounds = saved_gene;
             _default_legend_claims = saved_claims;
+            _greyed_legend_rows_recording = saved_greyed;
         }
     }
 
@@ -11658,6 +11678,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     private void clearRankLegendRows() {
+        _rank_hidden_taxa = null;
         _rank_legend = null;
         _rank_legend_counts = null;
         _rank_legend_missing = 0;
@@ -11779,7 +11800,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /**
      * Whether the rank legend would only REPEAT the Color-by legend -- the same taxa, each in the same colour with the
-     * same count (so the same "no value" row: both count the same visible tips) -- and is therefore not drawn, in any
+     * same count (so the same "no value" row: both count the same tips) and the same rows greyed -- and is therefore not drawn, in any
      * layout, on screen or in an export (Christian, 2026-12-13, "merge into one": the clade-boxes-with-brackets demo
      * keyed its tip dots and its genus boxes with two identical 13-row legends, Color by: Genus and Taxonomy: genus).
      * The one legend keys both: a clade mark wears the Color-by colour of a taxon Color by also shows, so recolouring a
@@ -11799,7 +11820,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return false;
         }
         for (final String taxon : _rank_legend.keySet()) {
-            if (legendCount(_rank_legend_counts, taxon) != legendCount(counts, taxon)) {
+            if ((legendCount(_rank_legend_counts, taxon) != legendCount(counts, taxon))
+                    || (rankTaxaOnlyInCollapsed(rankLegendRowRank(taxon)).contains(taxon)
+                            != _property_color_scheme.isOnlyInCollapsedClades(taxon))) {
                 return false;
             }
         }
@@ -11939,7 +11962,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * (Re)builds the property color scheme from the currently displayed (visible) tree for the
      * active "Color by" ref, if any. Called whenever the displayed phylogeny changes -- moving
      * into or out of a subtree, collapsing a clade, or deleting nodes -- so the leaf colors and
-     * the legend always describe what is on screen.
+     * the legend always describe the tree shown. A collapse changes no number and no colour of it, only which
+     * legend rows are greyed ({@link PropertyColorScheme#isOnlyInCollapsedClades}).
      */
     void rebuildPropertyColorScheme() {
         if ((_color_by_property_ref == null) || (_phylogeny == null) || _phylogeny.isEmpty()) {
@@ -11959,9 +11983,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _property_color_memory_next.put(_color_by_property_ref, next);
             }
             // the three-band default + the user's per-field [colors]/[gradient] choice decide the mode; the
-            // band is computed from the VISIBLE tips, so a subtree of a wide numeric field can become
-            // switchable colors (JS parity: bands are per view)
-            final java.util.List<PhylogenyNode> view_tips = PropertyColorScheme.visibleExternalNodes(_phylogeny);
+            // band is computed from the tips of the tree shown, so a subtree of a wide numeric field can become
+            // switchable colors (JS parity: bands are per view); tips inside collapsed clades count, so a collapse
+            // never turns a gradient into colors
+            final java.util.List<PhylogenyNode> view_tips = PropertyColorScheme.allExternalNodes(_phylogeny);
             final PropertyColorScheme.ModeBand band = (candidate != null)
                     ? PropertyColorScheme.colorModeBand(candidate, view_tips)
                     : PropertyColorScheme.colorModeBand(view_tips, _color_by_property_ref);
@@ -11972,13 +11997,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _property_color_scheme = new PropertyColorScheme(_phylogeny, _color_by_property_ref,
                     _property_color_overrides.get(_color_by_property_ref), _color_palette_name, memory, next,
                     forced, candidate);
-            // tips hidden in collapsed clades still get a remembered colour per value, so a collapsed clade keeps
-            // the colour its tips wore (no legend row for a value that is only hidden) -- see collapsedLook
-            final java.util.List<PhylogenyNode> all_tips = _phylogeny.getExternalNodes();
-            if (all_tips.size() > view_tips.size()) {
-                _property_color_scheme.rememberValuesOf(all_tips, memory, next);
-            }
-            _color_by_name_colors = computeColorByNameColors(view_tips, all_tips);
+            _color_by_name_colors = _property_color_scheme.isGradient() ? java.util.Collections.emptyMap()
+                    : new java.util.LinkedHashMap<>(_property_color_scheme.getValueColors());
         }
         // the clade marks take a name's Color-by colour (rankColorsFor): recolour them when those colours change --
         // Color by on, off or to another field, a value recoloured, the palette switched -- and only then; the
@@ -11986,24 +12006,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((_clade_levels != null) && !colorByNameColors().equals(_clade_bands_color_by_names)) {
             recolorCladeBands();
         }
-    }
-
-    /** The colour a tip's Color-by value is remembered under -- the user's override, else the identity memory -- for
-     *  a value with no colour on screen (only hidden tips carry it). Null for a gradient or a tip without a value. */
-    private Color rememberedPropertyColor(final PhylogenyNode tip) {
-        if ((_property_color_scheme == null) || _property_color_scheme.isGradient() || (_color_by_property_ref == null)) {
-            return null;
-        }
-        final String key = _property_color_scheme.colorKeyOf(tip);
-        if (key == null) {
-            return null;
-        }
-        final Map<String, Color> overrides = _property_color_overrides.get(_color_by_property_ref);
-        if ((overrides != null) && overrides.containsKey(key)) {
-            return overrides.get(key);
-        }
-        final Map<String, Color> memory = _property_color_memory.get(_color_by_property_ref);
-        return (memory == null) ? null : memory.get(key);
     }
 
     /** Test hook: the [colors]/[gradient] chip's clickable bounds from the last SCREEN legend draw. */
@@ -12054,8 +12056,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         repaint();
     }
 
-    /** (Re)builds the size scale from the currently displayed (visible) tree for the active "Size by" ref, if any --
-     *  so the size range tracks the on-screen (sub)tree exactly like {@link #rebuildPropertyColorScheme}. */
+    /** (Re)builds the size scale from the currently displayed (sub)tree for the active "Size by" ref, if any -- its
+     *  range is over all the tree's tips, collapsed clades' included, exactly like {@link #rebuildPropertyColorScheme}. */
     void rebuildPropertySizeScale() {
         if ((_size_by_property_ref == null) || (_phylogeny == null) || _phylogeny.isEmpty()) {
             _property_size_scale = null;
@@ -12072,7 +12074,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         rebuildPropertyColorScheme();
         rebuildPropertySizeScale();
         rebuildAncestralPieColors();
-        _msa_conservation = null; // recomputed for the tips now on screen (entering a subtree, collapsing, pruning)
+        _msa_conservation = null; // recomputed for the tree now shown (a subtree, a pruning; a collapse: the caption)
+        _rank_hidden_taxa = null;
     }
 
     /** Show ancestral-state pie charts for the given discrete/geographic trait, or turn them off when
@@ -12125,6 +12128,39 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
         }
         _ancestral_pie_dist = dist;
+        _ancestral_pie_hidden_states = null;
+    }
+
+    // the pie legend's greyed states, or null: to be computed; they differ between the radial layouts and the others
+    private java.util.Set<String> _ancestral_pie_hidden_states = null;
+    private boolean               _ancestral_pie_hidden_states_radial = false;
+
+    /** The states no pie drawn in this layout shows, because only nodes in collapsed clades carry them: the greyed rows
+     *  of the pies' legend. */
+    private java.util.Set<String> ancestralPieHiddenStates() {
+        if ((_ancestral_pie_hidden_states == null) || (_ancestral_pie_hidden_states_radial != isRadialLayout())) {
+            final java.util.Set<String> hidden = new java.util.HashSet<>(_ancestral_pie_colors.keySet());
+            for (final Map.Entry<PhylogenyNode, List<TreePanelUtil.StateProbability>> e : _ancestral_pie_dist.entrySet()) {
+                if (hidden.isEmpty()) {
+                    break;
+                }
+                if (!isAncestralPieCollapsedAway(e.getKey())) {
+                    for (final TreePanelUtil.StateProbability s : e.getValue()) {
+                        hidden.remove(s.getState());
+                    }
+                }
+            }
+            _ancestral_pie_hidden_states = hidden;
+            _ancestral_pie_hidden_states_radial = isRadialLayout();
+        }
+        return _ancestral_pie_hidden_states;
+    }
+
+    /** Whether a collapse keeps {@code node}'s pie from being drawn: it is inside a collapsed clade, or, in a radial
+     *  layout, the collapsed clade's own root (paintCirculars / paintUnrooted don't position collapsed nodes, unlike
+     *  the rectangular layout, so its pie would be a phantom at stale coordinates). */
+    private boolean isAncestralPieCollapsedAway(final PhylogenyNode node) {
+        return isHiddenUnderCollapse(node) || (isRadialLayout() && node.isCollapse());
     }
 
     /** Deals each of {@code states} without a colour yet the next one of the palette, in their (name) order. */
@@ -12610,6 +12646,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                               final int pad, final String title, final FontMetrics fm, final boolean draggable,
                               final boolean size_legend) {
         _last_legend_box_size = new Dimension(box_w, box_h);
+        if (_greyed_legend_rows_recording != null) { // a legend drawn on top of another covers its greyed rows
+            final Rectangle box = new Rectangle(x, y, box_w, box_h);
+            _greyed_legend_rows_recording.removeIf(r -> box.contains(r.getCenterX(), r.getCenterY()));
+        }
         if (draggable) {
             final Rectangle b = new Rectangle(x, y, box_w, box_h);
             if (size_legend) {
@@ -12650,7 +12690,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             noteLegendSubject("prop:" + _property_color_scheme.getRef());
             drawCategoricalLegend(g, bounds, draggable, "Color by: " + visualizationLabel(_property_color_scheme.getRef()),
                     new java.util.LinkedHashMap<String, Color>(), new java.util.HashMap<String, Integer>(), 0,
-                    _property_color_scheme.missingCount(), false);
+                    _property_color_scheme.missingCount(), false, v -> false,
+                    _property_color_scheme.isMissingOnlyInCollapsedClades());
             return;
         }
         if (_property_color_scheme.isGradient()) {
@@ -12665,7 +12706,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int more = _property_color_scheme.numberOfValues() - values.size();
         final String title = "Color by: " + visualizationLabel(_property_color_scheme.getRef());
         drawCategoricalLegend(g, bounds, draggable, title, values, counts, more,
-                _property_color_scheme.missingCount(), isColorBySwitchable());
+                _property_color_scheme.missingCount(), isColorBySwitchable(),
+                _property_color_scheme::isOnlyInCollapsedClades,
+                _property_color_scheme.isMissingOnlyInCollapsedClades());
     }
 
     /** Draws the "Colorize Subtrees via Taxonomic Rank" legend (taxon -> color, with tip counts); draggable. */
@@ -12684,8 +12727,38 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         final Map<String, Color> values = orderedLegend(_rank_legend, _rank_legend_counts);
+        final java.util.Set<String> hidden_taxa = rankTaxaOnlyInCollapsed(rankLegendRowRank(null));
         drawCategoricalLegend(g, bounds, draggable, _rank_legend_title, values, _rank_legend_counts,
-                _rank_legend.size() - values.size(), _rank_legend_missing, false);
+                _rank_legend.size() - values.size(), _rank_legend_missing, false, hidden_taxa::contains,
+                hidden_taxa.contains(""));
+    }
+
+    /** The rank whose placement the rank legend's row for {@code taxon} counts: its section's, else the one rank shown. */
+    private String rankLegendRowRank(final String taxon) {
+        if (rankSlotShowsColorize()) {
+            return _branch_rank_colorize_rank;
+        }
+        if (_rank_legend_sections != null) {
+            return _rank_legend_sections.get(taxon);
+        }
+        return ForesterUtil.isEmpty(_rank_legend_keyed_ranks) ? null : _rank_legend_keyed_ranks.get(0);
+    }
+
+    /** The taxa at {@code rank}, one the rank legend shows, that only tips inside collapsed clades are placed at, and ""
+     *  where its "no value" tips are all inside them: the greyed rows. Two ranks can use one name, so each is asked for
+     *  itself. Placed as the slot's owner places them; kept until the view changes. */
+    private java.util.Set<String> rankTaxaOnlyInCollapsed(final String rank) {
+        if (rank == null) {
+            return java.util.Collections.emptySet();
+        }
+        if (_rank_hidden_taxa == null) {
+            _rank_hidden_taxa = new HashMap<>();
+        }
+        return _rank_hidden_taxa.computeIfAbsent(rank, r -> rankSlotShowsColorize()
+                ? TreePanelUtil.rankTaxaOnlyInCollapsedClades(_phylogeny, r, TreePanelUtil.getDefaultLineageService(),
+                        _branch_rank_colorize_source, viewRootAncestors())
+                : TreePanelUtil.rankTaxaOnlyInCollapsedClades(_phylogeny, r, TreePanelUtil.getDefaultLineageService(),
+                        _clade_taxon_source, null));
     }
 
     /**
@@ -12796,12 +12869,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 g.setFont(plain);
                 continue;
             }
-            g.setColor(_rank_legend.get(label));
+            final boolean grey = rankTaxaOnlyInCollapsed(rankLegendRowRank(label)).contains(label);
+            final String text = legendRowText(label, _rank_legend_counts, fm, max_text_px);
+            if (grey) {
+                noteGreyedLegendRow(x + pad + gap, baseline, swatch + gap + fm.stringWidth(text), fm);
+            }
+            g.setColor(legendInk(_rank_legend.get(label), grey));
             g.fillRect(x + pad + gap, baseline - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch,
                     swatch);
-            g.setColor(fg);
-            g.drawString(legendRowText(label, _rank_legend_counts, fm, max_text_px), x + pad + gap + swatch + gap,
-                    baseline);
+            g.setColor(legendInk(fg, grey));
+            g.drawString(text, x + pad + gap + swatch + gap, baseline);
         }
         if (more_footer) { // informative only; its control is in the title row
             baseline += row_h;
@@ -12867,11 +12944,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     /** @param missing tips with NO value for the field (draws the pinned-last dashed "no value" row; 0 = no row)
      *  @param mode_chip draw the {@code [gradient]} mode-switch chip (a switchable numeric Color-by field
-     *                   currently in colors mode; screen-only, like the sort chip) */
+     *                   currently in colors mode; screen-only, like the sort chip)
+     *  @param greyed whether only tips inside collapsed clades carry a row's value: the row keeps its place, count and
+     *                clicks and is drawn greyed
+     *  @param missing_greyed the same for the "no value" row */
     private void drawCategoricalLegend(final Graphics2D g, final Rectangle bounds, final boolean draggable,
                                        final String title, final Map<String, Color> values,
                                        final Map<String, Integer> counts, final int more, final int missing,
-                                       final boolean mode_chip) {
+                                       final boolean mode_chip, final java.util.function.Predicate<String> greyed,
+                                       final boolean missing_greyed) {
         final int shown = values.size();
         // shrunk with its font only where the font was shrunk to keep the legend's column (fitLegendFontToColumn)
         final double k = legendGeometryScale();
@@ -12973,12 +13054,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         for (final Map.Entry<String, Color> e : values.entrySet()) {
             final int ex = x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
             final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
-            g.setColor(e.getValue());
+            final boolean grey = greyed.test(e.getKey());
+            if (grey) {
+                noteGreyedLegendRow(ex, eb, entry_w[entry], fm);
+            }
+            g.setColor(legendInk(e.getValue(), grey));
             g.fillRect(ex, eb - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
-            g.setColor(fg);
+            g.setColor(legendInk(fg, grey));
             g.drawString(entry_text[entry], ex + swatch + gap, eb);
             ++entry;
         }
+        g.setColor(fg);
         baseline += value_rows * row_h;
         if (more_footer) { // "+N more": informative only now (also in exports); its control is in the title row
             baseline += row_h;
@@ -12986,15 +13072,20 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         if (missing > 0) {
             baseline += row_h;
-            drawNoValueRow(g, fm, x + pad, baseline, swatch, gap, no_value_text);
+            drawNoValueRow(g, fm, x + pad, baseline, swatch, gap, no_value_text, missing_greyed);
         }
         g.setStroke(saved_stroke);
     }
 
     /** The pinned-last "no value" legend row: a dashed unfilled circle + "no value (N)". Shared by the
-     *  categorical and gradient legends so the two rows cannot drift apart. Ink is already the legend fg. */
+     *  categorical and gradient legends so the two rows cannot drift apart. Greyed where every tip it counts is inside
+     *  a collapsed clade. */
     private void drawNoValueRow(final Graphics2D g, final FontMetrics fm, final int x, final int baseline,
-                                final int swatch, final int gap, final String text) {
+                                final int swatch, final int gap, final String text, final boolean greyed) {
+        g.setColor(legendInk(getTreeColorSet().getSequenceColor(), greyed));
+        if (greyed) {
+            noteGreyedLegendRow(x, baseline, swatch + gap + fm.stringWidth(text), fm);
+        }
         final Stroke saved = g.getStroke();
         g.setStroke(NO_VALUE_SWATCH_STROKE);
         g.drawOval(x, baseline - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch - 1, swatch - 1);
@@ -13073,7 +13164,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.drawString(min_lbl, bar_x, label_baseline);
         g.drawString(max_lbl, (bar_x + bar_w) - fm.stringWidth(max_lbl), label_baseline);
         if (missing > 0) { // tips with no parseable number draw NO mark; say so, like the categorical legend
-            drawNoValueRow(g, fm, bar_x, label_baseline + row_h, 10, 5, no_value_text);
+            drawNoValueRow(g, fm, bar_x, label_baseline + row_h, 10, 5, no_value_text,
+                    scheme.isMissingOnlyInCollapsedClades());
         }
         g.setStroke(saved_stroke);
     }
@@ -13247,10 +13339,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             final int ex = x + pad + listLegendColumnX(col_w, i % col_w.length, col_gap);
             final int eb = baseline + (((i / col_w.length) + 1) * row_h);
+            final boolean grey = ancestralPieHiddenStates().contains(e.getKey());
+            if (grey) {
+                noteGreyedLegendRow(ex, eb, entry_w[i], fm);
+            }
             // swatch by GLOBAL index so it matches the wedge (color, or the gray ramp in B&W)
-            g.setColor(bw ? TreePanelUtil.grayShade(i, n) : e.getValue());
+            g.setColor(legendInk(bw ? TreePanelUtil.grayShade(i, n) : e.getValue(), grey));
             g.fillRect(ex, eb - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
-            g.setColor(fg);
+            g.setColor(legendInk(fg, grey));
             g.drawString(entry_text[i], ex + swatch + gap, eb);
             ++i;
         }
@@ -13365,7 +13461,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /**
      * Draws the protein-domain legend (domain name -> its box colour). Shown only in the LEGEND label mode, and
      * E-value-cutoff AWARE: it lists exactly the domain names that pass the current threshold across the displayed
-     * tips -- so it stays in sync as the threshold moves. Its OWN draggable slot (default bottom-right); once dragged
+     * tree's tips (a name only tips inside collapsed clades carry: greyed) -- so it stays in sync as the threshold moves. Its OWN draggable slot (default bottom-right); once dragged
      * it maps fractionally like the other legends. Painted last, so an overlap grab gives it priority.
      */
     private void drawDomainLegend(final Graphics2D g, final Rectangle bounds, final boolean draggable) {
@@ -13377,7 +13473,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         final LinkedHashMap<String, Color> values = new LinkedHashMap<String, Color>();
         final Map<String, Integer> counts = new HashMap<String, Integer>();
-        collectDisplayedDomains(values, counts);
+        final java.util.Set<String> drawn = new java.util.HashSet<>();
+        collectDomains(values, counts, drawn);
         if (values.isEmpty()) {
             _domain_legend_bounds = null;
             return;
@@ -13424,9 +13521,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         for (final Map.Entry<String, Color> en : values.entrySet()) {
             final int ex = x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
             final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
-            g.setColor(en.getValue());
+            final boolean grey = !drawn.contains(en.getKey());
+            if (grey) {
+                noteGreyedLegendRow(ex, eb, entry_w[entry], fm);
+            }
+            g.setColor(legendInk(en.getValue(), grey));
             g.fillRect(ex, (eb - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
-            g.setColor(fg);
+            g.setColor(legendInk(fg, grey));
             g.drawString(entry_text[entry], ex + swatch + gap, eb);
             ++entry;
         }
@@ -13437,9 +13538,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * The gene-family legend's rows for the view: the SHARED families drawn (shared on the whole TREE, so a family
      * shown once in a subtree keeps its row and colour), in first-appearance order, each with its commonest product
      * (else symbol, else the family) and the number of genomes carrying it; then, when there are any, a grey row for
-     * the genes of families unique to one genome and a lighter one for the genes without a family.
+     * the genes of families unique to one genome and a lighter one for the genes without a family. Over every tip of
+     * the tree shown: a family only genomes inside collapsed clades carry keeps its row, greyed.
      *
-     * @return per row { text, colour }
+     * @return per row { text, colour, whether it is greyed }
      */
     private List<Object[]> geneLegendRows() {
         final List<Object[]> rows = new ArrayList<>();
@@ -13447,20 +13549,35 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return rows;
         }
         final List<GeneRegions.Region> regions = new ArrayList<>();
-        for (final PhylogenyNode n : geneRowTips()) {
-            regions.add(geneRegion(n));
+        final List<GeneRegions.Region> drawn_regions = new ArrayList<>(); // of the tips not inside a collapsed clade
+        for (final PhylogenyNodeIterator it = _phylogeny.iteratorPreorder(); it.hasNext();) {
+            final PhylogenyNode n = it.next();
+            if (n.isExternal()) {
+                regions.add(geneRegion(n));
+                if (!isHiddenUnderCollapse(n)) {
+                    drawn_regions.add(geneRegion(n));
+                }
+            }
         }
-        final GeneRegions.FamilySummary summary = GeneRegions.geneFamilySummary(regions, geneFamilyNamespace(),
-                genePalette().keySet());
+        final String ns = geneFamilyNamespace();
+        final GeneRegions.FamilySummary summary = GeneRegions.geneFamilySummary(regions, ns, genePalette().keySet());
+        final GeneRegions.FamilySummary drawn = (drawn_regions.size() == regions.size()) ? summary
+                : GeneRegions.geneFamilySummary(drawn_regions, ns, genePalette().keySet());
+        final java.util.Set<String> drawn_families = new java.util.HashSet<>();
+        for (final GeneRegions.FamilyRow r : drawn.legend) {
+            drawn_families.add(r.family);
+        }
         for (final GeneRegions.FamilyRow r : summary.legend) {
             final String what = !r.product.isEmpty() ? r.product : (!r.symbol.isEmpty() ? r.symbol : r.family);
-            rows.add(new Object[] { what + " (" + r.tips + ")", geneColor(r.family) });
+            rows.add(new Object[] { what + " (" + r.tips + ")", geneColor(r.family), !drawn_families.contains(r.family) });
         }
         if (summary.singletons > 0) {
-            rows.add(new Object[] { "unique to one genome (" + summary.singletons + ")", GeneTrack.SINGLETON_COLOR });
+            rows.add(new Object[] { "unique to one genome (" + summary.singletons + ")", GeneTrack.SINGLETON_COLOR,
+                    drawn.singletons == 0 });
         }
         if (summary.unfamilied > 0) {
-            rows.add(new Object[] { "no family (" + summary.unfamilied + ")", GeneTrack.NO_FAMILY_COLOR });
+            rows.add(new Object[] { "no family (" + summary.unfamilied + ")", GeneTrack.NO_FAMILY_COLOR,
+                    drawn.unfamilied == 0 });
         }
         return rows;
     }
@@ -13521,36 +13638,43 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         for (final Object[] row : rows) {
             final int ex = tl.x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
             final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
-            g.setColor((Color) row[1]);
+            final boolean grey = (Boolean) row[2];
+            if (grey) {
+                noteGreyedLegendRow(ex, eb, entry_w[entry], fm);
+            }
+            g.setColor(legendInk((Color) row[1], grey));
             g.fillRect(ex, (eb - fm.getAscent()) + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
-            g.setColor(fg);
+            g.setColor(legendInk(fg, grey));
             g.drawString((String) row[0], ex + swatch + gap, eb);
             ++entry;
         }
         g.setStroke(saved_stroke);
     }
 
-    /** Collect the DISPLAYED domain names passing the E-value threshold -> box colour, ordered by first appearance with
-     *  the tips taken in DISPLAY order (top to bottom), plus per-name instance counts (the number of drawn boxes). The
+    /** Collect the domain names passing the E-value threshold over the displayed tree's tips, those inside collapsed
+     *  clades too -> box colour, ordered by first appearance with the tips taken in DISPLAY order (top to bottom),
+     *  plus per-name instance counts, and into {@code drawn} the names a tip on screen has a box for. The
      *  "Reverse Tip Order" mirror draws every node's children in reverse, which reverses the whole tip sequence, so the
      *  legend walks the tips reversed too -- it follows what is on screen, not the stored child order (Christian,
      *  2026-09-12; the rule Archaeopteryx.js uses). */
-    private void collectDisplayedDomains(final LinkedHashMap<String, Color> values, final Map<String, Integer> counts) {
+    private void collectDomains(final LinkedHashMap<String, Color> values, final Map<String, Integer> counts,
+                                final java.util.Set<String> drawn) {
         final double thr = Math.pow(10, _domain_structure_e_value_thr_exp);
         final java.util.List<PhylogenyNode> tips = new java.util.ArrayList<PhylogenyNode>(_phylogeny.getExternalNodes());
         if (getOptions().isReverseTipOrder()) {
             java.util.Collections.reverse(tips);
         }
         for (final PhylogenyNode n : tips) {
-            if (isHiddenUnderCollapse(n)) {
-                continue; // a tip hidden under a collapsed clade draws no boxes, so it is not in the legend/counts
-            }
             if (n.getNodeData().isHasSequence() && (n.getNodeData().getSequence().getDomainArchitecture() != null)) {
+                final boolean on_screen = !isHiddenUnderCollapse(n);
                 final DomainArchitecture da = n.getNodeData().getSequence().getDomainArchitecture();
                 for (final ProteinDomain d : da.getDomains().values()) {
                     if ((d.getName() != null) && (d.getConfidence() <= thr)) {
                         values.putIfAbsent(d.getName(), RenderableDomainArchitecture.colorFor(d.getName()));
                         counts.merge(d.getName(), 1, Integer::sum);
+                        if (on_screen) {
+                            drawn.add(d.getName());
+                        }
                     }
                 }
             }
@@ -15953,7 +16077,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final Map<String, Integer> counts = scheme.getValueCounts();
             final Map<String, Color> values = orderedLegend(scheme.getValueColors(), counts);
             drawCategoricalLegend(g, bounds, draggable, title, values, counts,
-                    scheme.numberOfValues() - values.size(), scheme.missingCount(), false);
+                    scheme.numberOfValues() - values.size(), scheme.missingCount(), false,
+                    scheme::isOnlyInCollapsedClades, scheme.isMissingOnlyInCollapsedClades());
         }
     }
 
@@ -16015,7 +16140,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             values.put(label, colors.get(k)); // no per-series count -> null
         }
-        drawCategoricalLegend(g, bounds, draggable, title, values, null, 0, 0, false);
+        drawCategoricalLegend(g, bounds, draggable, title, values, null, 0, 0, false, v -> false, false);
     }
 
     /**
@@ -18444,7 +18569,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int n = _ancestral_pie_colors.size();
         final double d = ancestralPieDiameter();
         final double r = d / 2.0;
-        final boolean radial = isRadialLayout();
         final Color saved = g.getColor();
         final Stroke saved_stroke = g.getStroke();
         g.setStroke(STROKE_05);
@@ -18459,10 +18583,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (dist == null) {
                 continue; // no distribution for this node
             }
-            // skip nodes whose device coords are not validly set: any node hidden under a collapse, plus a collapsed
-            // clade-ROOT in a radial layout -- paintCirculars/paintUnrooted don't position collapsed nodes (unlike the
-            // rectangular layout, which does), so it would otherwise draw a phantom pie at stale coords
-            if (isHiddenUnderCollapse(node) || (radial && node.isCollapse())) {
+            if (isAncestralPieCollapsedAway(node)) {
                 continue;
             }
             drawAncestralPie(g, node.getXcoord(), node.getYcoord(), r, d, dist, n, outline, bw);
@@ -19671,9 +19792,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (event == null) {
             return null;
         }
+        if (isOnGreyedLegendRow(event.getX(), event.getY())) {
+            return ONLY_IN_COLLAPSED; // first: the legends are painted over the alignment
+        }
         final MsaCell cell = msaCellAt(event.getX(), event.getY());
         if (cell == null) {
-            return null; // not over the alignment -> no tooltip at all (the canvas has no other tooltip)
+            return null; // neither a greyed legend row nor the alignment -> no tooltip at all
         }
         return ResidueInfo.describeCell(cell._tip.getName(),
                                         cell._tip.getNodeData().getSequence().getMolecularSequence(),
@@ -19788,15 +19912,40 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return msaConservationShown() ? msaConservationBandHeight() : 0;
     }
 
-    /** The per-column conservation over the tips on screen, computed on first use after a navigation. */
+    /** The band's caption where it has the room: the measure, over how many sequences, and how many of them are inside
+     *  collapsed clades. */
+    final String msaConservationCaption() {
+        return MsaConservation.label(getOptions().getMsaConservationMeasure(), msaConservation().rows(),
+                _msa_conservation_hidden);
+    }
+
+    /** The caption that fits {@code avail} pixels: the whole one, else without the collapsed clades' share, else the
+     *  measure alone, else null. */
+    final String msaConservationCaption(final FontMetrics fm, final int avail) {
+        final MsaConservation.Measure measure = getOptions().getMsaConservationMeasure();
+        for (final String caption : new String[] { msaConservationCaption(),
+                MsaConservation.label(measure, msaConservation().rows()), measure.toString() }) {
+            if (fm.stringWidth(caption) <= avail) {
+                return caption;
+            }
+        }
+        return null;
+    }
+
+    /** The per-column conservation over the displayed tree's tips, those inside collapsed clades too; computed on first
+     *  use after a navigation, and {@link #_msa_conservation_hidden} with it. */
     private MsaConservation msaConservation() {
         if (_msa_conservation == null) {
+            _msa_conservation_hidden = 0;
             final java.util.List<String> rows = new java.util.ArrayList<String>();
-            for (final PhylogenyNode tip : visibleExternalTips()) {
+            for (final PhylogenyNode tip : _phylogeny.getExternalNodes()) {
                 if (tip.getNodeData().isHasSequence()) {
                     final Sequence s = tip.getNodeData().getSequence();
                     if (s.isMolecularSequenceAligned() && !ForesterUtil.isEmpty(s.getMolecularSequence())) {
                         rows.add(s.getMolecularSequence());
+                        if (isHiddenUnderCollapse(tip)) {
+                            ++_msa_conservation_hidden;
+                        }
                     }
                 }
             }
@@ -20129,9 +20278,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * The conservation/consensus track: one bar per alignment column in the reserved band between the alignment and
      * the column ruler, with the consensus residue under it once the columns are wide enough to read one.
      * <p>
-     * Scored over the tips CURRENTLY ON SCREEN (see {@link #msaConservation()}), so entering a subtree or collapsing
-     * a clade re-scores the profile for what is actually being looked at -- the same policy the "Color by" scheme and
-     * the annotation columns already follow. Which of the two measures the bar shows is a Setting; the measures
+     * Scored over ALL the tips of the tree shown (see {@link #msaConservation()}): entering a subtree re-scores the
+     * profile, collapsing a clade does not (a collapse never changes a number) -- the caption then says how many of
+     * the sequences are inside collapsed clades. Which of the two measures the bar shows is a Setting; the measures
      * themselves, and what gaps do to them, are documented on {@link MsaConservation}.
      * <p>
      * Floats with the ruler at the viewport bottom on screen (the alignment rows are the TIPS, so a band anchored
@@ -20208,15 +20357,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         // Name the measure IN the figure, in the row reserved above the bars: an exported conservation chart is
         // unreadable without knowing which measure drew it, and over how many sequences. Degrades rather than
-        // overruns a narrow band -- the count goes first, then the whole label.
+        // overruns a narrow band (msaConservationCaption).
         g.setFont(small);
         g.setColor(ink);
         final int label_baseline = (bar_bottom - bar_h) - fm.getDescent() - 1;
         final int avail = Math.round(shown * cw);
-        final String full = MsaConservation.label(getOptions().getMsaConservationMeasure(), cons.rows());
-        final String short_form = getOptions().getMsaConservationMeasure().toString();
-        final String label = (fm.stringWidth(full) <= avail) ? full
-                : ((fm.stringWidth(short_form) <= avail) ? short_form : null);
+        final String label = msaConservationCaption(fm, avail);
         if (label != null) {
             g.drawString(label, Math.round(origin_x), label_baseline);
         }
@@ -23206,6 +23352,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean draw_annotation_legend = annotationLegendVisible();
             final boolean draw_color_legend = hasColorByPropertyLegend();
             final boolean legend_to_screen = !(to_pdf || to_graphics_file);
+            _greyed_legend_rows_recording = legend_to_screen ? new java.util.ArrayList<>() : null;
             // a fixed-size export's legend strip (legendStripPlan) at the bottom of the page: the legends it holds go
             // there (each default spot asks stripSpot before the room above the tree -- the strip was kept for them),
             // every other one stays in the frame above it
@@ -23270,7 +23417,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 drawDomainLegend(lg, legend_bounds, to_screen);
                 drawGeneLegend(lg, legend_bounds, to_screen); // the gene families, in the track's LEGEND mode
             }
+            if (legend_to_screen) {
+                _greyed_legend_rows = _greyed_legend_rows_recording;
+            }
         } finally {
+            _greyed_legend_rows_recording = null;
             if (lg != g) {
                 lg.dispose();
             }
@@ -24824,6 +24975,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _phylogeny.externalNodesHaveChanged();
             _phylogeny.clearHashIdToNodeMap();
             _phylogeny.recalculateNumberOfExternalDescendants(true);
+            uncollapseTipsInTheOpen();
             rebuildPropertyDisplays(); // color+size schemes summarize the visible tree -- recompute for the subtree
             rebuildCladeBands(); // band roots referenced the old tree -- recompute for the subtree
             rebuildAnnotationColumns(); // rescale gradients / regroup categories to the subtree's visible tips
@@ -24844,6 +24996,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _main_panel.getControlPanel().showWhole();
         markTreeWindowsStale(); // the displayed tree changed (the "Tree as Text" window shows what is displayed)
         repaint();
+    }
+
+    /** Collapsing a clade marks its tips too. In the subtree view of a collapsed clade the tips right under its root are
+     *  on screen, and a tip still marked would be drawn as a collapsed clade of one, without its genes: their marks go
+     *  (the fit that follows {@link #superTree()} puts them back). */
+    private void uncollapseTipsInTheOpen() {
+        boolean any = false;
+        for (final PhylogenyNode tip : PropertyColorScheme.visibleExternalNodes(_phylogeny)) {
+            if (tip.isCollapse()) {
+                tip.setCollapse(false);
+                any = true;
+            }
+        }
+        if (any) {
+            updateSetOfCollapsedExternalNodes();
+        }
     }
 
     final void superTree() {

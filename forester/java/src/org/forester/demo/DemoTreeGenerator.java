@@ -3372,8 +3372,8 @@ public final class DemoTreeGenerator {
                              + "Columns 13 and 14 hold twelve different residues each: against a 20-letter alphabet "
                              + "that still leaves 17% of the band, but spread over twelve letters none of them is "
                              + "legible -- which is what \"no consensus here\" should look like. Like the "
-                             + "bars, the logo is computed over the tips CURRENTLY ON SCREEN: collapse a clade or "
-                             + "enter a subtree and it re-scores for what is actually being looked at." );
+                             + "bars, the logo is computed over every tip of the tree shown: enter a subtree and it "
+                             + "re-scores for that subtree, collapse a clade and it stays as it is." );
     }
 
     // ---- sequence alignment (embedded aligned mol_seqs; shown with Settings -> Overlays -> Sequence Alignment) ------
@@ -3387,8 +3387,9 @@ public final class DemoTreeGenerator {
                 + "within that sequence's own ungapped residues, its full name and physico-chemical class, and its "
                 + "Kyte-Doolittle hydropathy -- the column number is a property of the alignment, the residue number "
                 + "is the coordinate that maps back onto the real protein. Under the alignment, the CONSERVATION "
-                + "TRACK shows a bar per column and the consensus residue beneath it, scored over the tips currently "
-                + "displayed: collapse a clade and the profile re-scores for what is left. Switch between consensus "
+                + "TRACK shows a bar per column and the consensus residue beneath it, scored over every tip of "
+                + "the tree shown: enter a subtree and it re-scores, collapse a clade and only its caption changes, to say "
+                + "how many of the sequences are in collapsed clades. Switch between consensus "
                 + "identity and information content under Settings > Overlays > Conservation measure." );
         phy.setRoot( clade( 0.0,
                 clade( 0.05,

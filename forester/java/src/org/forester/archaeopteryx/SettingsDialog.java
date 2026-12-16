@@ -452,11 +452,11 @@ final class SettingsDialog extends JDialog {
                             _mf.getOptions().setMsaColumnWidth( v );
                             _mf.getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged( true );
                         } ) ) );
-        // The conservation/consensus track under the alignment. Scored over the tips ON SCREEN, so it follows
+        // The conservation/consensus track under the alignment. Scored over the tips of the tree SHOWN, so it follows
         // navigation; see MsaConservation for what each measure means and how gaps count.
         final JCheckBox msa_cons = new JCheckBox( "Conservation track", _mf.getOptions().isShowMsaConservation() );
         msa_cons.setToolTipText( "Show a per-column conservation bar and the consensus residue under the alignment, "
-                + "scored over the tips currently displayed." );
+                + "scored over all the tips of the displayed tree, those in collapsed clades too." );
         msa_cons.addActionListener( e -> {
             _mf.getOptions().setShowMsaConservation( msa_cons.isSelected() );
             _mf.getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged( true );

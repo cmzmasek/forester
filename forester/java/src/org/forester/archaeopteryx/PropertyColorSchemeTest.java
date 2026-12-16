@@ -55,8 +55,8 @@ public final class PropertyColorSchemeTest {
     public static boolean test() {
         return testDisplayName() && testCategoricalGrouping() && testHumanSynonym() && testCountryGrouping()
                 && testHostQualifierGrouping() && testOneValueUnderThreeFields() && testYearGradient() && testNumericGradientGeneralization()
-                && testColorableRefs() && testAbsentAndEmpty() && testCollapseExcludesHiddenLeaves()
-                && testCollapseRescalesGradient() && testFrequencyColorsAndLegend() && testColorOverrides()
+                && testColorableRefs() && testAbsentAndEmpty() && testCollapseKeepsEveryValue()
+                && testCollapseKeepsGradientRange() && testFrequencyColorsAndLegend() && testColorOverrides()
                 && testPalettes() && testOrderLegendEntriesEdges() && testMissingCount()
                 && testColorIdentityMemory() && testSynonymDictionary() && testElementSlots()
                 && testCandidateOrdering() && testModeBands() && testExcludedRefs()
@@ -506,63 +506,51 @@ public final class PropertyColorSchemeTest {
         return true;
     }
 
-    // ---- collapsing a clade drops its (now hidden) leaves from the categorical legend ----
-    private static boolean testCollapseExcludesHiddenLeaves() {
+    // ---- collapsing a clade keeps every value, its count and its colour (Christian, 2026-12-16); only the greying moves
+    private static boolean testCollapseKeepsEveryValue() {
         final String ref = "repseq:host";
-        //        root
-        //       /    \
-        //   cladeA   cladeB
-        //   /   \     /   \
-        // cat  dog  fish  bird
-        final PhylogenyNode clade_b = internal( leaf( "b1", ref, "fish" ), leaf( "b2", ref, "bird" ) );
+        final PhylogenyNode clade_b = internal( leaf( "b1", ref, "fish" ), leaf( "b2", ref, "bird" ),
+                                                leaf( "b3", ref, "fish" ), leaf( "b4", ref, "cat" ) );
         final Phylogeny phy = treeOf( internal( leaf( "a1", ref, "cat" ), leaf( "a2", ref, "dog" ) ), clade_b );
-        // nothing collapsed: all four values present
-        if ( new PropertyColorScheme( phy, ref ).getValueColors().size() != 4 ) {
-            return fail( "expected 4 host groups while nothing is collapsed" );
-        }
-        // collapse cladeB: its leaves (fish, bird) are hidden and must drop out
+        final PropertyColorScheme open = new PropertyColorScheme( phy, ref );
         clade_b.setCollapse( true );
         final PropertyColorScheme collapsed = new PropertyColorScheme( phy, ref );
-        if ( collapsed.getValueColors().size() != 2 ) {
-            return fail( "expected 2 host groups after collapsing a clade, got " + collapsed.getValueColors().size() );
+        final String want = "[Cat, Fish, Bird, Dog]";
+        if ( !want.equals( open.getValueColors().keySet().toString() )
+                || !want.equals( collapsed.getValueColors().keySet().toString() ) ) {
+            return fail( "four hosts in the order " + want + ", clade B open and collapsed, got "
+                    + open.getValueColors().keySet() + " and " + collapsed.getValueColors().keySet() );
         }
-        final Map<String, Color> legend = collapsed.getValueColors();
-        if ( !legend.containsKey( "Cat" ) || !legend.containsKey( "Dog" ) ) {
-            return fail( "visible leaves (Cat, Dog) should remain in the legend" );
+        if ( !open.getValueColors().equals( collapsed.getValueColors() )
+                || !open.getValueCounts().equals( collapsed.getValueCounts() )
+                || ( collapsed.getValueCounts().get( "Cat" ) != 2 ) || ( collapsed.getValueCounts().get( "Fish" ) != 2 ) ) {
+            return fail( "a collapse changes no colour and no count, got " + collapsed.getValueCounts() );
         }
-        if ( legend.containsKey( "Fish" ) || legend.containsKey( "Bird" ) ) {
-            return fail( "collapsed-away leaves (Fish, Bird) should be gone from the legend" );
+        // a hidden leaf keeps its colour (its collapsed clade is drawn in it)
+        if ( colorForValue( collapsed, phy, ref, "bird" ) == null ) {
+            return fail( "a leaf inside a collapsed clade keeps its value's colour" );
         }
-        // a hidden leaf gets no color
-        if ( colorForValue( collapsed, phy, ref, "fish" ) != null ) {
-            return fail( "a collapsed-away leaf should have no color" );
+        // greyed: what ONLY hidden leaves carry -- not Cat, which a1 shows
+        if ( !collapsed.isOnlyInCollapsedClades( "Fish" ) || !collapsed.isOnlyInCollapsedClades( "Bird" )
+                || collapsed.isOnlyInCollapsedClades( "Cat" ) || collapsed.isOnlyInCollapsedClades( "Dog" )
+                || collapsed.isOnlyInCollapsedClades( "no such row" ) ) {
+            return fail( "Fish and Bird are only in the collapsed clade, Cat and Dog are not" );
         }
-        // uncollapsing restores all four
-        clade_b.setCollapse( false );
-        if ( new PropertyColorScheme( phy, ref ).getValueColors().size() != 4 ) {
-            return fail( "uncollapsing should restore all 4 host groups" );
+        if ( open.isOnlyInCollapsedClades( "Fish" ) ) {
+            return fail( "nothing is only in collapsed clades while none is collapsed" );
         }
         return true;
     }
 
-    // ---- collapsing a clade rescales the year gradient to the still-visible range ----
-    private static boolean testCollapseRescalesGradient() {
+    // ---- collapsing a clade never moves a gradient's range ----
+    private static boolean testCollapseKeepsGradientRange() {
         final String ref = "repseq:year";
         final PhylogenyNode older = internal( leaf( "b1", ref, "1950" ), leaf( "b2", ref, "1960" ) );
         final Phylogeny phy = treeOf( internal( leaf( "a1", ref, "2000" ), leaf( "a2", ref, "2010" ) ), older );
-        final PropertyColorScheme full = new PropertyColorScheme( phy, ref );
-        if ( !eq( "1950", full.getGradientMinLabel(), "year min uncollapsed" )
-                || !eq( "2010", full.getGradientMaxLabel(), "year max uncollapsed" ) ) {
-            return false;
-        }
-        // collapse the older clade: the gradient rescales to the visible 2000..2010
         older.setCollapse( true );
         final PropertyColorScheme collapsed = new PropertyColorScheme( phy, ref );
-        if ( !eq( "2000", collapsed.getGradientMinLabel(), "year min after collapse" )
-                || !eq( "2010", collapsed.getGradientMaxLabel(), "year max after collapse" ) ) {
-            return false;
-        }
-        return true;
+        return collapsed.isGradient() && eq( "1950", collapsed.getGradientMinLabel(), "year min, the old clade collapsed" )
+                && eq( "2010", collapsed.getGradientMaxLabel(), "year max, the old clade collapsed" );
     }
 
     // ---- the "no value" legend row's count: visible tips that draw NO mark under the scheme ----
@@ -570,8 +558,8 @@ public final class PropertyColorSchemeTest {
         // categorical: two of five tips carry no host at all -> missing 2
         final Phylogeny phy = treeWith( "repseq:host", "cat", "dog", "cat", null, null );
         final PropertyColorScheme cat = new PropertyColorScheme( phy, "repseq:host" );
-        if ( ( cat.visibleTipCount() != 5 ) || ( cat.missingCount() != 2 ) ) {
-            return fail( "categorical: expected 5 visible / 2 missing, got " + cat.visibleTipCount() + " / "
+        if ( ( cat.tipCount() != 5 ) || ( cat.missingCount() != 2 ) ) {
+            return fail( "categorical: expected 5 tips / 2 missing, got " + cat.tipCount() + " / "
                     + cat.missingCount() );
         }
         // full coverage -> 0 (the row must not appear)
@@ -587,7 +575,8 @@ public final class PropertyColorSchemeTest {
         if ( !grad.isGradient() || ( grad.missingCount() != 2 ) ) {
             return fail( "gradient: expected 2 missing (one n/a + one absent), got " + grad.missingCount() );
         }
-        // collapsed-away tips are not counted either way: the row describes the DISPLAYED tree
+        // a collapse changes no count: value-less tips inside a collapsed clade stay in the row, which is greyed when
+        // every one of them is
         final PhylogenyNode hidden = internal( leaf( "b1", "repseq:host", null ),
                                                leaf( "b2", "repseq:host", null ) );
         final Phylogeny phy2 = treeOf( internal( leaf( "a1", "repseq:host", "cat" ),
@@ -595,9 +584,32 @@ public final class PropertyColorSchemeTest {
                                        hidden );
         hidden.setCollapse( true );
         final PropertyColorScheme collapsed = new PropertyColorScheme( phy2, "repseq:host" );
-        if ( ( collapsed.visibleTipCount() != 2 ) || ( collapsed.missingCount() != 0 ) ) {
-            return fail( "collapsed-away value-less tips must not count as missing, got "
-                    + collapsed.missingCount() + " of " + collapsed.visibleTipCount() );
+        if ( ( collapsed.tipCount() != 4 ) || ( collapsed.missingCount() != 2 )
+                || !collapsed.isMissingOnlyInCollapsedClades() ) {
+            return fail( "two value-less tips inside a collapsed clade: 2 missing of 4, greyed; got "
+                    + collapsed.missingCount() + " of " + collapsed.tipCount() );
+        }
+        if ( cat.isMissingOnlyInCollapsedClades() || full.isMissingOnlyInCollapsedClades() ) {
+            return fail( "no missing row is greyed while no clade is collapsed" );
+        }
+        // a gradient's row: the hidden tips' "n/a" counts as missing, and is greyed -- the mode decides what is missing
+        final PhylogenyNode na = internal( leaf( "b1", "repseq:year", "n/a" ), leaf( "b2", "repseq:year", "2020" ) );
+        final Phylogeny phy3 = treeOf( internal( leaf( "a1", "repseq:year", "2000" ), leaf( "a2", "repseq:year", "2010" ) ), na );
+        na.setCollapse( true );
+        final PropertyColorScheme g3 = new PropertyColorScheme( phy3, "repseq:year", null,
+                                                                PropertyColorScheme.DEFAULT_PALETTE_NAME, null, null,
+                                                                Boolean.TRUE );
+        if ( ( g3.missingCount() != 1 ) || !g3.isMissingOnlyInCollapsedClades() ) {
+            return fail( "a gradient's only missing tip is inside the collapsed clade, got " + g3.missingCount() );
+        }
+        // ...and not greyed while a tip on screen reads "n/a" too: a value, but none under a gradient
+        final Phylogeny phy4 = treeOf( internal( leaf( "a1", "repseq:year", "2000" ), leaf( "a2", "repseq:year", "2010" ),
+                                                 leaf( "a3", "repseq:year", "n/a" ) ), na );
+        final PropertyColorScheme g4 = new PropertyColorScheme( phy4, "repseq:year", null,
+                                                                PropertyColorScheme.DEFAULT_PALETTE_NAME, null, null,
+                                                                Boolean.TRUE );
+        if ( ( g4.missingCount() != 2 ) || g4.isMissingOnlyInCollapsedClades() ) {
+            return fail( "a gradient's missing tip on screen keeps the row from being greyed, got " + g4.missingCount() );
         }
         return true;
     }
@@ -1460,10 +1472,10 @@ public final class PropertyColorSchemeTest {
         if ( ( genus == null ) || ( year == null ) || ( hex == null ) || ( host == null ) || hex._numeric ) {
             return fail( "Genus, Year, Hex (categorical) and Host must all be tree candidates; got " + refsOf( tree_cands ) );
         }
-        // the VIEW: collapse clade B, so only clade A is on screen (a collapse is a view, like a subtree)
+        // the VIEW: the subtree of clade A
         final PhylogenyNode clade_b = t.getRoot().getChildNode( 1 );
-        clade_b.setCollapse( true );
-        final List<PhylogenyNode> view = PropertyColorScheme.visibleExternalNodes( t );
+        final Phylogeny a = TreePanelUtil.subTree( t.getRoot().getChildNode( 0 ), t );
+        final List<PhylogenyNode> view = PropertyColorScheme.allExternalNodes( a );
         if ( view.size() != 6 ) {
             return fail( "the view should hold clade A's six tips, got " + view.size() );
         }
@@ -1472,7 +1484,7 @@ public final class PropertyColorSchemeTest {
         if ( ( gs._distinct != 1 ) || ( gs._coverage != 6 ) || !"Mastadenovirus".equals( gs._values.get( 0 ) ) ) {
             return fail( "a one-genus clade must summarize to its one value" );
         }
-        final PropertyColorScheme gsch = new PropertyColorScheme( t, "x:Genus", null,
+        final PropertyColorScheme gsch = new PropertyColorScheme( a, "x:Genus", null,
                                                                   PropertyColorScheme.DEFAULT_PALETTE_NAME, null, null,
                                                                   Boolean.FALSE, genus );
         if ( gsch.isEmpty() || ( gsch.getValueColors().size() != 1 ) || ( gsch.missingCount() != 0 ) ) {
@@ -1493,13 +1505,14 @@ public final class PropertyColorSchemeTest {
             return fail( "control: per-view detection should read clade A's Hex values as numbers" );
         }
         // a chosen field ABSENT from the view stays chosen: an empty scheme whose every visible tip is "no value"
-        final PropertyColorScheme hs = new PropertyColorScheme( t, "x:Host", null,
+        final PropertyColorScheme hs = new PropertyColorScheme( a, "x:Host", null,
                                                                 PropertyColorScheme.DEFAULT_PALETTE_NAME, null, null,
                                                                 Boolean.FALSE, host );
         if ( !hs.isEmpty() || ( hs.missingCount() != 6 ) ) {
             return fail( "a chosen field absent from the view must be an empty scheme with 6 'no value' tips" );
         }
-        // and the view changed nothing about what the TREE offers
+        // and a collapse changes nothing about what the TREE offers
+        clade_b.setCollapse( true );
         if ( !refsOf( PropertyColorScheme.visualizationCandidates( t ) ).equals( refsOf( tree_cands ) ) ) {
             return fail( "a collapse must not change the tree's candidates" );
         }

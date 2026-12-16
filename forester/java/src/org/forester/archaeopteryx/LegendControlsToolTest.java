@@ -221,13 +221,14 @@ public final class LegendControlsToolTest {
 
     /**
      * Value-color IDENTITY through the real TreePanel wiring (JS parity): colors survive a view change
-     * (collapse) instead of re-spreading; a palette switch and Reset to Defaults forget them.
+     * (a deletion) instead of re-spreading; a palette switch and Reset to Defaults forget them.
      */
     private static boolean identityMemoryOk() throws Exception {
         final boolean[] ok = { true };
         final MainFrame[] mf = new MainFrame[ 1 ];
-        // clade A holds 6 of the 7 "k0" tips; 5 loose "k1" tips. Collapsing A flips the visible frequency
-        // order (k0: 7 -> 1, k1 stays 5), which is exactly what made the legacy rebuild swap the colors.
+        // clade A holds 6 of the 7 "k0" tips; 5 loose "k1" tips. Deleting A flips the frequency order
+        // (k0: 7 -> 1, k1 stays 5), which is exactly what made the legacy rebuild swap the colors. (A collapse changes
+        // no count: CollapseNumbersTest.)
         final PhylogenyNode clade_a = new PhylogenyNode();
         for( int i = 0; i < 6; ++i ) {
             clade_a.addAsChild( gLeaf( "a" + i, "k0" ) );
@@ -250,11 +251,14 @@ public final class LegendControlsToolTest {
             tp.setColorByPropertyRef( "data:g" );
             final Color c0 = tp.getPropertyColorScheme().getValueColors().get( "K0" );
             final Color c1 = tp.getPropertyColorScheme().getValueColors().get( "K1" );
-            // collapse clade A -> the rebuild sees k1 as the most frequent visible value; the colors must
-            // NOT re-spread (legacy handed k1 the old k0 color here)
-            clade_a.setCollapse( true );
+            // delete clade A -> the rebuild sees k1 as the most frequent value; the colors must NOT re-spread (legacy
+            // handed k1 the old k0 color here)
+            tp.getPhylogeny().deleteSubtree( clade_a, false );
             frame.getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged( true );
             final Map<String, Color> after = tp.getPropertyColorScheme().getValueColors();
+            if ( !Integer.valueOf( 1 ).equals( tp.getPropertyColorScheme().getValueCounts().get( "K0" ) ) ) {
+                fail( ok, "precondition: one k0 tip is left, got " + tp.getPropertyColorScheme().getValueCounts() );
+            }
             if ( !c0.equals( after.get( "K0" ) ) || !c1.equals( after.get( "K1" ) ) ) {
                 fail( ok, "a view change must not recolor surviving values: K0 " + c0 + " -> " + after.get( "K0" )
                         + ", k1 " + c1 + " -> " + after.get( "K1" ) );

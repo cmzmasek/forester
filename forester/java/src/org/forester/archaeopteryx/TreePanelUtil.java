@@ -1245,6 +1245,35 @@ public class TreePanelUtil {
         return counts;
     }
 
+    /**
+     * The taxa at {@code rank} that ONLY tips inside collapsed clades are placed at, and {@code ""} when the tips
+     * placed at none are all inside them: the rank legend's greyed rows. The placement is {@link #rankTipCounts}'s.
+     */
+    static Set<String> rankTaxaOnlyInCollapsedClades( final Phylogeny tree,
+                                                      final String rank,
+                                                      final TaxonomicLineageService service,
+                                                      final TaxonSource source,
+                                                      final List<PhylogenyNode> above_root ) {
+        final List<PhylogenyNode> shown = PropertyColorScheme.visibleExternalNodes( tree );
+        final List<PhylogenyNode> all = PropertyColorScheme.allExternalNodes( tree );
+        if ( shown.size() == all.size() ) {
+            return new HashSet<String>();
+        }
+        final Map<PhylogenyNode, RankTaxon> assignment = assignNodesToRankTaxon( tree, rank, service, source, above_root );
+        final Set<String> taxa = taxaOf( all, assignment );
+        taxa.removeAll( taxaOf( shown, assignment ) );
+        return taxa;
+    }
+
+    private static Set<String> taxaOf( final List<PhylogenyNode> tips, final Map<PhylogenyNode, RankTaxon> assignment ) {
+        final Set<String> taxa = new HashSet<String>();
+        for( final PhylogenyNode tip : tips ) {
+            final RankTaxon t = assignment.get( tip );
+            taxa.add( ( t == null ) ? "" : t.getName() );
+        }
+        return taxa;
+    }
+
     /** Fills {@code counts_out} (when non-null) with the number of TIPS assigned to each taxon name (internal-node
      *  assignments feed the grouping, not the tip count, so the legend "(N)" is unchanged). */
     private static void countTipsPerTaxon( final Map<PhylogenyNode, RankTaxon> assignment,

@@ -375,9 +375,8 @@ final class AnnotationColumns {
         }
         // heat-map MATRIX: one shared color scale across ALL matrix columns, so a cell's color is comparable across
         // samples. Compute the range over every matrix ref's values and stamp it onto each matrix column's scheme.
-        // Deliberately over getExternalNodes() (ALL tips, incl. collapsed) rather than the visible tips a per-column
-        // HEATMAP uses: a shared matrix scale should stay STABLE as the user collapses clades (its whole point is
-        // cross-sample comparability), not rescale and change what a color means on every collapse.
+        // Over ALL tips, collapsed clades' included, as every column's scale is: a collapse never changes what a color
+        // means.
         double mmin = Double.POSITIVE_INFINITY, mmax = Double.NEGATIVE_INFINITY;
         for( final Column c : _columns ) {
             if ( c._type == Type.MATRIX ) {

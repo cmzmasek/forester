@@ -103,7 +103,7 @@ final class PropertyColorScheme {
     // maps the normalized grouping key to the same color, for looking up a node's color.
     private final Map<String, Color> _value_to_color;
     private final Map<String, Color> _key_to_color;
-    // representative label -> number of (visible) leaves in that group, for the legend
+    // representative label -> number of leaves in that group, collapsed clades' included, for the legend
     private final Map<String, Integer> _value_to_count;
     // representative label -> its (stable, normalized) group key, for keying per-value overrides
     private final Map<String, String>  _value_to_key;
@@ -126,10 +126,16 @@ final class PropertyColorScheme {
     // the ref's visualization candidate when the scheme was built for one: values are read as it grouped them
     private final VisCandidate       _candidate;
     // Coverage, for the legend's "no value" row (JS-parity: total - coverage, pinned last, dashed swatch):
-    // how many visible tips the scheme was built over, and how many of those actually carry a value.
-    private final int                _visible_tip_count;
+    // how many tips the scheme was built over, and how many of those actually carry a value.
+    private final int                _tip_count;
     private final int                _tips_with_nonempty_value;
     private final int                _tips_with_numeric_value;
+    // The same three for the tips ON SCREEN (those not inside a collapsed clade), and the group keys they carry: what
+    // the legend greys is decided by these, never a number. _shown_keys is null while no tip is hidden.
+    private final int                _shown_tip_count;
+    private final int                _shown_with_nonempty_value;
+    private final int                _shown_with_numeric_value;
+    private final Set<String>        _shown_keys;
 
     PropertyColorScheme( final Phylogeny phylogeny, final String ref ) {
         this( phylogeny, ref, null, DEFAULT_PALETTE_NAME );
@@ -199,31 +205,38 @@ final class PropertyColorScheme {
         _key_to_color = new LinkedHashMap<String, Color>();
         _value_to_count = new LinkedHashMap<String, Integer>();
         _value_to_key = new LinkedHashMap<String, String>();
-        // Color from the leaves actually on screen (those hidden under a collapsed node are
-        // excluded), so the colors and legend track the displayed (sub)tree as the user
-        // navigates into subtrees, collapses clades, or deletes nodes.
-        final List<PhylogenyNode> leaves = visibleExternalNodes( phylogeny );
+        // EVERY tip of the displayed (sub)tree counts, those inside collapsed clades too: collapsing a clade changes
+        // the drawing, never a number (Christian, 2026-12-16) -- no count, range, colour or row order may depend on
+        // which clades happen to be folded. Entering a subtree or deleting nodes does change the question, and so the
+        // numbers: then the phylogeny itself holds other tips.
+        final List<PhylogenyNode> leaves = allExternalNodes( phylogeny );
         // Coverage counts for the "no value" legend row. BOTH the non-empty and the numeric count are kept,
         // because what "has a value" means depends on the mode -- and the mode can still change after
         // construction (setSharedRange forces a matrix column continuous): categorically, any non-empty value
         // draws a mark; under a gradient, only a PARSEABLE number does (an "n/a" tip draws nothing, so it
         // counts as missing -- the row must agree with what the tree actually shows).
-        int nonempty = 0;
-        int numeric = 0;
-        for( final PhylogenyNode node : leaves ) {
-            final String v = nodeValue( node );
-            if ( !ForesterUtil.isEmpty( v ) && !displayLabel( v ).isEmpty() ) { // fold-to-empty draws no mark
-                nonempty++;
-                if ( parseNumber( v ) != null ) {
-                    numeric++;
-                }
+        final int[] covered = coverage( leaves );
+        _tip_count = leaves.size();
+        _tips_with_nonempty_value = covered[ 0 ];
+        _tips_with_numeric_value = covered[ 1 ];
+        final List<PhylogenyNode> shown = visibleExternalNodes( phylogeny );
+        _shown_tip_count = shown.size();
+        if ( shown.size() == leaves.size() ) {
+            _shown_with_nonempty_value = covered[ 0 ];
+            _shown_with_numeric_value = covered[ 1 ];
+            _shown_keys = null;
+        }
+        else {
+            final int[] covered_shown = coverage( shown );
+            _shown_with_nonempty_value = covered_shown[ 0 ];
+            _shown_with_numeric_value = covered_shown[ 1 ];
+            _shown_keys = new HashSet<String>();
+            for( final PhylogenyNode node : shown ) {
+                _shown_keys.add( colorKeyOf( node ) );
             }
         }
-        _visible_tip_count = leaves.size();
-        _tips_with_nonempty_value = nonempty;
-        _tips_with_numeric_value = numeric;
         // Use a continuous gradient when the column is predominantly numeric (year / age / percent-identity /
-        // ...); otherwise color by distinct categories. Decided from the visible values, not the ref name.
+        // ...); otherwise color by distinct categories. Decided from the values, not the ref name.
         _gradient = ( forced_gradient != null ) ? forced_gradient.booleanValue()
                 : shouldUseGradient( leaves, ref );
         if ( _gradient ) {
@@ -328,19 +341,47 @@ final class PropertyColorScheme {
         return _value_to_color.size();
     }
 
-    /** Number of visible external nodes the scheme was built over (tips hidden under a collapse excluded). */
-    int visibleTipCount() {
-        return _visible_tip_count;
+    /** How many of {@code tips} carry a value -- { non-empty, numeric } -- as the "no value" row counts them. */
+    private int[] coverage( final List<PhylogenyNode> tips ) {
+        final int[] n = new int[ 2 ];
+        for( final PhylogenyNode node : tips ) {
+            final String v = nodeValue( node );
+            if ( !ForesterUtil.isEmpty( v ) && !displayLabel( v ).isEmpty() ) { // fold-to-empty draws no mark
+                n[ 0 ]++;
+                if ( parseNumber( v ) != null ) {
+                    n[ 1 ]++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /** Whether only tips inside collapsed clades carry the value a legend row {@code label} stands for: the row
+     *  keeps its place and its full count and is drawn greyed. */
+    boolean isOnlyInCollapsedClades( final String label ) {
+        final String key = _value_to_key.get( label );
+        return ( _shown_keys != null ) && ( key != null ) && !_shown_keys.contains( key );
+    }
+
+    /** Whether every tip the "no value" row counts is inside a collapsed clade (see {@link #missingCount()}). */
+    boolean isMissingOnlyInCollapsedClades() {
+        return ( missingCount() > 0 ) && ( ( _shown_tip_count
+                - ( _gradient ? _shown_with_numeric_value : _shown_with_nonempty_value ) ) == 0 );
+    }
+
+    /** Number of external nodes the scheme was built over, those inside collapsed clades included. */
+    int tipCount() {
+        return _tip_count;
     }
 
     /**
-     * How many of the visible tips draw NO mark under this scheme -- the count behind the legend's
+     * How many of the tips draw NO mark under this scheme -- the count behind the legend's
      * "no value" row. Defined as "would {@link #colorFor} return null": categorically, tips whose value is
      * empty/absent; under a gradient, also tips whose value does not parse as a number (they draw nothing,
      * so a row claiming they were covered would lie).
      */
     int missingCount() {
-        return _visible_tip_count - ( _gradient ? _tips_with_numeric_value : _tips_with_nonempty_value );
+        return _tip_count - ( _gradient ? _tips_with_numeric_value : _tips_with_nonempty_value );
     }
 
     /** The color for this node's value of the property, or {@code null} if it has none. */
@@ -529,38 +570,6 @@ final class PropertyColorScheme {
         }
         final String label = displayLabel( v );
         return label.isEmpty() ? null : label;
-    }
-
-    /**
-     * Remembers a colour for every value {@code tips} carry that {@code memory} does not know yet -- in practice the
-     * values carried only by tips hidden in collapsed clades, which the on-screen scheme never meets -- in the next
-     * free palette slots, most frequent first (ties by key). A categorical field only; a gradient has no identities.
-     * So a collapsed clade keeps the colour its tips wore, even for a value with no legend row on screen (Christian,
-     * 2026-09-13, option (b); Archaeopteryx.js keeps one remembered colour per value from launch).
-     */
-    void rememberValuesOf( final List<PhylogenyNode> tips, final Map<String, Color> memory, final int[] memory_next ) {
-        if ( _gradient || ( memory == null ) || ( memory_next == null ) ) {
-            return;
-        }
-        final Map<String, Integer> counts = new HashMap<String, Integer>();
-        for( final PhylogenyNode t : tips ) {
-            final String key = colorKeyOf( t );
-            if ( ( key != null ) && !memory.containsKey( key ) ) {
-                counts.merge( key, 1, Integer::sum );
-            }
-        }
-        final List<String> keys = new ArrayList<String>( counts.keySet() );
-        Collections.sort( keys, new Comparator<String>() {
-
-            @Override
-            public int compare( final String a, final String b ) {
-                final int by_count = Integer.compare( counts.get( b ), counts.get( a ) );
-                return ( by_count != 0 ) ? by_count : String.CASE_INSENSITIVE_ORDER.compare( a, b );
-            }
-        } );
-        for( final String key : keys ) {
-            memory.put( key, AptxUtil.qualitativeColor( _palette, memory_next[ 0 ]++ ) );
-        }
     }
 
     /** The normalized key a value is grouped/colored by: its display label, case-folded -- except for an
@@ -898,9 +907,8 @@ final class PropertyColorScheme {
 
     /**
      * The external nodes actually visible in the given (sub)tree: leaves hidden underneath a
-     * collapsed node are excluded, so collapsing a clade removes its values from the coloring
-     * and legend. A collapsed node is itself internal and carries no leaf value, so the
-     * collapsed clade contributes nothing. A {@code null}/empty phylogeny yields no leaves.
+     * collapsed node are excluded. They decide which legend rows are GREYED, never a number: counts, ranges and
+     * colours are over {@link #allExternalNodes}. A {@code null}/empty phylogeny yields no leaves.
      */
     static List<PhylogenyNode> visibleExternalNodes( final Phylogeny phylogeny ) {
         final List<PhylogenyNode> leaves = new ArrayList<PhylogenyNode>();
@@ -989,9 +997,9 @@ final class PropertyColorScheme {
     // vis-contract.tsv (names) and vis-trees.tsv + vis-trees/*.xml (data) -- copied into
     // forester/test_data/vis_contract/ and diffed by PropertyColorSchemeTest. Never retune a rule here alone.
     //
-    // Candidacy is decided on the TREE: when it is loaded, and again only after it is EDITED. A VIEW -- a subtree,
-    // a collapse -- never re-decides it; it only re-summarizes a candidate over the tips on screen
-    // (visualizationSummary). A clade is by nature a set of tips sharing a value, and one value is refused, so
+    // Candidacy is decided on the TREE: when it is loaded, and again only after it is EDITED. A SUBTREE view never
+    // re-decides it; it only re-summarizes a candidate over its own tips (visualizationSummary), and a collapse
+    // changes not even that. A clade is by nature a set of tips sharing a value, and one value is refused, so
     // re-classifying per view would drop the chosen colouring in most clades.
     //
     // THE REFUSAL RULES DECIDE WHAT IS OFFERED, NEVER WHAT IS ALREADY CHOSEN: after an edit, a field the user had

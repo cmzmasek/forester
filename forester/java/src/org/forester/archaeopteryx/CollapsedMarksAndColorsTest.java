@@ -206,7 +206,10 @@ public final class CollapsedMarksAndColorsTest {
                     }
                 }
             }
-            final int swatch = 130; // the legend's, 10 x 10, and room; the smallest mark (unrooted) is 9 x 9 more
+            // the legend's swatch, 10 x 10, and room -- none where every tip of the taxon is in a collapsed clade: that
+            // row is greyed; the smallest mark (unrooted) is 9 x 9
+            final PhylogenyNode clade = named( tp.getPhylogeny(), name );
+            final int swatch = ( clade.isCollapse() || clade.getParent().isCollapse() ) ? 30 : 130;
             if ( !drawn ) {
                 if ( count > swatch ) {
                     fail( ok, what + ": no bar for " + name + ", got " + count + " pixels of its colour" );
@@ -379,8 +382,11 @@ public final class CollapsedMarksAndColorsTest {
     private static void columnColours( final boolean[] ok, final MainFrame mf, final TreePanel tp ) {
         columns( tp );
         colours( ok, "whole tree", mf, tp, "Human", FIRST, "Avian", SECOND, "Horse", THIRD, "Pig", FOURTH );
-        toggle( tp, "B" ); // the commonest host is hidden
-        colours( ok, "B collapsed", mf, tp, "Human", null, "Avian", SECOND, "Horse", THIRD, "Pig", FOURTH );
+        toggle( tp, "B" ); // the commonest host is hidden: it keeps its colour, and no cell is drawn in it
+        if ( !FIRST.equals( tp.annotationColumnsForTest().getColumn( 0 ).getScheme().getValueColors().get( "Human" ) ) ) {
+            fail( ok, "B collapsed: Human, hidden, keeps its colour" );
+        }
+        colours( ok, "B collapsed", mf, tp, "Avian", SECOND, "Horse", THIRD, "Pig", FOURTH );
         toggle( tp, "B" );
         view( ok, tp, "Z" );
         colours( ok, "view of Z", mf, tp, "Horse", THIRD, "Avian", null );

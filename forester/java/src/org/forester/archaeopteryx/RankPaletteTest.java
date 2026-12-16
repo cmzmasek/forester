@@ -279,16 +279,17 @@ public final class RankPaletteTest {
         tp.setColorByPropertyRef( "vipr:Genus" );
         ok &= ck( sameAsLegend( tp ) && !colours( tp ).equals( host_banded ), "two levels: each genus takes its "
                 + "Color-by colour; " + colours( tp ) + " vs " + legend( tp ) );
-        // collapsing a clade changes the view, not a name's colour: its box keeps the Color-by colour its collapsed
-        // wedge wears, though the Color-by legend (what is on screen) loses the row
+        // collapsing a clade changes the drawing, not a name's colour: its box keeps the Color-by colour its collapsed
+        // wedge wears, and the Color-by legend keeps its row (greyed)
         tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
         tp.setColorByPropertyRef( "vipr:Genus" );
         tp.setCladeBands( "genus", CLADE_VIS.BOXES );
         final Color beta = band( tp, "Betacoronavirus" ).getColor();
         final PhylogenyNode beta_root = band( tp, "Betacoronavirus" ).getRoot();
         tp.collapse( beta_root );
-        ok &= ck( beta_root.isCollapse() && !legend( tp ).containsKey( "Betacoronavirus" ) && sameAsLegendBut( tp,
-                "Betacoronavirus" ), "precondition: collapsed, Betacoronavirus leaves the Color-by legend; "
+        ok &= ck( beta_root.isCollapse() && sameAsLegend( tp )
+                && tp.getPropertyColorScheme().isOnlyInCollapsedClades( "Betacoronavirus" ),
+                  "collapsed, Betacoronavirus keeps its row in the Color-by legend, greyed; "
                         + legend( tp ).keySet() );
         ok &= ck( band( tp, "Betacoronavirus" ).getColor().equals( beta ), "a collapsed clade's box keeps its Color-by "
                 + "colour; got " + band( tp, "Betacoronavirus" ).getColor() + ", was " + beta );
@@ -409,18 +410,6 @@ public final class RankPaletteTest {
         for ( final String g : GENERA ) {
             final CladeBand b = find( tp, g );
             if ( ( b == null ) || !b.getColor().equals( legend.get( g ) ) ) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** {@link #sameAsLegend} for every genus but {@code but}. */
-    private static boolean sameAsLegendBut( final TreePanel tp, final String but ) {
-        final Map<String, Color> legend = legend( tp );
-        for ( final String g : GENERA ) {
-            final CladeBand b = find( tp, g );
-            if ( !g.equals( but ) && ( ( b == null ) || !b.getColor().equals( legend.get( g ) ) ) ) {
                 return false;
             }
         }

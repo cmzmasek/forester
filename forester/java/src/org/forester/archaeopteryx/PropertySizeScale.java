@@ -29,9 +29,9 @@ import org.forester.phylogeny.PhylogenyNode;
  * size = property B) for a two-dimensional figure. The value maps to the disc AREA, not the diameter, so the
  * perceived quantity is honest (a linear diameter map over-weights large values).
  *
- * <p>Built over the VISIBLE external nodes (those hidden under a collapsed clade are excluded), so the range tracks
- * the displayed (sub)tree as the user navigates -- exactly like {@link PropertyColorScheme}'s gradient. The
- * numeric-value extraction, the visible-leaf walk and the numeric-ref detection are shared with that class.
+ * <p>Built over ALL external nodes of the displayed (sub)tree, those inside collapsed clades too, so the range is the
+ * subtree's own and a collapse never re-sizes a dot -- exactly like {@link PropertyColorScheme}'s gradient. The
+ * numeric-value extraction, the leaf walk and the numeric-ref detection are shared with that class.
  */
 final class PropertySizeScale {
 
@@ -48,7 +48,7 @@ final class PropertySizeScale {
         _ref = ref;
         double min = Double.POSITIVE_INFINITY;
         double max = Double.NEGATIVE_INFINITY;
-        for( final PhylogenyNode leaf : PropertyColorScheme.visibleExternalNodes( phylogeny ) ) {
+        for( final PhylogenyNode leaf : PropertyColorScheme.allExternalNodes( phylogeny ) ) {
             final Double d = PropertyColorScheme.parseNumber( PropertyColorScheme.valueFor( leaf, ref ) );
             if ( d != null ) {
                 min = Math.min( min, d );
@@ -63,7 +63,7 @@ final class PropertySizeScale {
         return _ref;
     }
 
-    /** True when no visible leaf carries a numeric value for this ref -- nothing to size by. */
+    /** True when no leaf carries a numeric value for this ref -- nothing to size by. */
     boolean isEmpty() {
         return _min > _max;
     }
@@ -85,7 +85,7 @@ final class PropertySizeScale {
         return diameter( normalized( d ), base_size );
     }
 
-    /** The smallest / largest numeric value seen over the visible tips (for the size legend's sample values).
+    /** The smallest / largest numeric value seen over the tips (for the size legend's sample values).
      *  Meaningful only when {@link #isEmpty()} is false. */
     double getMinValue() {
         return _min;
@@ -102,7 +102,7 @@ final class PropertySizeScale {
     }
 
     /** The sample values shown in the size legend: min, midpoint and max -- or just the single value when the
-     *  visible tips have no spread (every dot is the base size). Pure/testable. */
+     *  tips have no spread (every dot is the base size). Pure/testable. */
     static double[] sampleValues( final double min, final double max ) {
         if ( !( max > min ) ) {
             return new double[] { min };

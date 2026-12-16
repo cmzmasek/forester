@@ -872,6 +872,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Collapsing never changes a number; hidden-only values greyed: ");
+        if (org.forester.archaeopteryx.CollapseNumbersTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Cladogram with single-child nodes fitted into its panel: ");
         if (org.forester.archaeopteryx.CladogramSingleChildFitTest.test()) {
             System.out.println("OK.");

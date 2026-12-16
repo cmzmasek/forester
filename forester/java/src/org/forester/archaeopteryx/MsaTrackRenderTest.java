@@ -768,12 +768,35 @@ public final class MsaTrackRenderTest {
                 }
                 tp.collapse( target );
                 mf[ 0 ].getMainPanel().getControlPanel().displayedPhylogenyMightHaveChanged( true );
-                if ( Math.abs( tp.msaConservationScoreForTest( 0 ) - 1.0 ) > 1e-9 ) {
-                    fail( ok, "after collapsing the C clade only the A tips are on screen, so column 1 is fully "
-                            + "conserved (1.00) -- got " + tp.msaConservationScoreForTest( 0 ) );
+                // a collapse never changes a number (Christian, 2026-12-16): still all four sequences, and the
+                // caption says that two of them are not among the rows on screen
+                if ( Math.abs( tp.msaConservationScoreForTest( 0 ) - 0.5 ) > 1e-9 ) {
+                    fail( ok, "with the C clade collapsed column 1 is still the 2/2 split (0.50) -- got "
+                            + tp.msaConservationScoreForTest( 0 ) );
                 }
-                if ( tp.msaConsensusForTest( 0 ) != 'A' ) {
-                    fail( ok, "...and its consensus is A, got " + tp.msaConsensusForTest( 0 ) );
+                if ( !"Consensus identity (n = 4, 2 in collapsed clades)".equals( tp.msaConservationCaption() ) ) {
+                    fail( ok, "...and the caption names the two hidden sequences, got " + tp.msaConservationCaption() );
+                }
+                // a narrower band gives up the collapsed clades' share first, then the count, then the caption
+                final java.awt.FontMetrics fm = tp.getFontMetrics( tp.getFont() );
+                final String[] forms = { "Consensus identity (n = 4, 2 in collapsed clades)", "Consensus identity (n = 4)",
+                        "Consensus identity", null };
+                for( int i = 0; i < 3; ++i ) {
+                    final int room = fm.stringWidth( forms[ i ] );
+                    if ( !forms[ i ].equals( tp.msaConservationCaption( fm, room ) )
+                            || !java.util.Objects.equals( forms[ i + 1 ], tp.msaConservationCaption( fm, room - 1 ) ) ) {
+                        fail( ok, "the caption in " + room + " px is \"" + forms[ i ] + "\" and in a pixel less \""
+                                + forms[ i + 1 ] + "\", got " + tp.msaConservationCaption( fm, room ) + " and "
+                                + tp.msaConservationCaption( fm, room - 1 ) );
+                    }
+                }
+                // a SUBTREE is another question: scored over its own two sequences
+                tp.collapse( target );
+                tp.subTree( target );
+                if ( ( Math.abs( tp.msaConservationScoreForTest( 0 ) - 1.0 ) > 1e-9 ) || ( tp.msaConsensusForTest( 0 ) != 'C' )
+                        || !"Consensus identity (n = 2)".equals( tp.msaConservationCaption() ) ) {
+                    fail( ok, "in the subtree view of the C clade column 1 is all C, got "
+                            + tp.msaConservationScoreForTest( 0 ) + " " + tp.msaConservationCaption() );
                 }
             } );
             SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
