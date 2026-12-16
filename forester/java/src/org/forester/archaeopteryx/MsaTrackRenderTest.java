@@ -20,6 +20,7 @@
 
 package org.forester.archaeopteryx;
 
+import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -460,11 +461,16 @@ public final class MsaTrackRenderTest {
                 tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
                 tp.setTreeOrientation( Options.TREE_ORIENTATION.ROOT_LEFT );
                 tp.setShowMsa( true );
-                // sweep heights so at least one lands on the fractional ydistance that straddles a rounding boundary
+                // (these few tips' rows are exact fractions of a pixel, so no height here meets the float noise itself:
+                // CollapsedMarksAndColorsTest.noSeam does, on ten tips)
                 for( int h = 331; h <= 520; h += 7 ) {
                     tp.setSize( 700, h );
                     mf[ 0 ].showWhole();
                     tp.calcParametersForPainting( 700, h );
+                    // the rows as DRAWN: the paint places the tips (until then they stand where the last height put them)
+                    final Graphics2D pg = new BufferedImage( 700, h, BufferedImage.TYPE_INT_RGB ).createGraphics();
+                    tp.paintComponent( pg );
+                    pg.dispose();
                     final int[][] bands = tp.tipRowBandsForTest();
                     for( int i = 0; i < ( bands.length - 1 ); ++i ) {
                         final int bottom = bands[ i ][ 0 ] + bands[ i ][ 1 ];

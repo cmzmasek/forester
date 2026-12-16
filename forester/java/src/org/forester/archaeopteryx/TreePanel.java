@@ -16501,15 +16501,25 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * equivalent and is not: the two are computed from different accumulated float y-coordinates, so they can land
      * either side of a .5 and round a pixel apart -- measured 360.49997 against 360.50003 on a six-tip tree, which
      * drew a white seam straight across the alignment. Sharing the expression makes the bands abut by construction.
+     * <p>
+     * Tips with a collapsed clade between them do not meet: each then ends at its own row's edge, as in the other
+     * layouts, and the clade's row stays empty -- a cell running on into it would state a value for the hidden tips.
      */
     private int[] tipRowBand(final java.util.List<PhylogenyNode> tips, final int index) {
         final float pad = getYdistance();
         final float y = tips.get(index).getYcoord();
-        final float top = (index == 0) ? (y - pad) : ((tips.get(index - 1).getYcoord() + y) / 2f);
-        final float bottom = (index == (tips.size() - 1)) ? (y + pad)
-                : ((y + tips.get(index + 1).getYcoord()) / 2f);
+        final float top = ((index == 0) || !isNextRow(tips.get(index - 1).getYcoord(), y, pad)) ? (y - pad)
+                : ((tips.get(index - 1).getYcoord() + y) / 2f);
+        final float bottom = ((index == (tips.size() - 1)) || !isNextRow(y, tips.get(index + 1).getYcoord(), pad))
+                ? (y + pad) : ((y + tips.get(index + 1).getYcoord()) / 2f);
         final int cy = Math.round(top);
         return new int[] { cy, Math.max(1, Math.round(bottom) - cy) };
+    }
+
+    /** Whether the rows of two tips meet: their centres are two {@code pad}s apart, and at least four with a collapsed
+     *  clade's row between them (half a pixel's grace for rows so thin that rounding is as large as they are). */
+    private static boolean isNextRow(final float upper_y, final float lower_y, final float pad) {
+        return (lower_y - upper_y) <= ((3 * pad) + 0.5f);
     }
 
     /** For tests: the row bands of the visible tips, {top, height} each, in tree order. */

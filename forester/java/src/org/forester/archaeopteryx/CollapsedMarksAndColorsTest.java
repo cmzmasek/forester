@@ -19,6 +19,7 @@ import org.forester.phylogeny.Phylogeny;
 import org.forester.phylogeny.PhylogenyNode;
 import org.forester.phylogeny.data.PropertiesList;
 import org.forester.phylogeny.data.Property;
+import org.forester.phylogeny.data.Sequence;
 import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
 
 /**
@@ -30,6 +31,8 @@ import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
  * mark ends exactly where the next clade's rows begin; that is what is asked, in all five layouts
  * (an unrooted clade's rows are its wedge's angles). A clade
  * hidden inside a larger folded one has no mark of its own.</li>
+ * <li>CELLS ({@code TreePanel.tipRowBand}): a collapsed clade's row holds no cell. The neighbours' cells, of a colour
+ * strip as of the alignment, end at their own rows (they ran on to the middle of the wedge, root left).</li>
  * <li>COLOURS: the values of a colour strip or a symbol column ({@code AnnotationColumns.ColorMemory}) and the states
  * of the ancestral pies keep the colours the whole tree gave them, in a view, with a clade collapsed, after a
  * deletion.</li>
@@ -53,6 +56,10 @@ public final class CollapsedMarksAndColorsTest {
                     + clade( "G", tips( "g", 1, 2, "Gamma", "pig", "Africa" ) ) )
             + clade( "Z", tips( "c", 1, 3, null, "horse", "Europe" ) ) + "</clade></phylogeny></phyloxml>\n";
 
+    private static final String FLAT = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<phyloxml xmlns=\"http://www.phyloxml.org\"><phylogeny rooted=\"true\"><clade>"
+            + tips( "t", 1, 10, null, "human", "Asia" ) + "</clade></phylogeny></phyloxml>\n";
+
     public static void main( final String[] args ) {
         final boolean ok = test();
         System.out.println( "CollapsedMarksAndColors: " + ( ok ? "OK." : "FAILED." ) );
@@ -70,6 +77,12 @@ public final class CollapsedMarksAndColorsTest {
                     LayoutIcon.Kind.ROOT_TOP, LayoutIcon.Kind.ROOT_BOTTOM, LayoutIcon.Kind.CIRCULAR, LayoutIcon.Kind.UNROOTED } ) {
                 withTree( ok, ( mf, tp ) -> marks( ok, mf, tp, kind ) );
             }
+            for( final LayoutIcon.Kind kind : new LayoutIcon.Kind[] { LayoutIcon.Kind.ROOT_LEFT,
+                    LayoutIcon.Kind.ROOT_TOP, LayoutIcon.Kind.ROOT_BOTTOM } ) {
+                withTree( ok, ( mf, tp ) -> strips( ok, mf, tp, kind ) );
+            }
+            withTree( ok, ( mf, tp ) -> alignment( ok, mf, tp ) );
+            withTree( ok, FLAT, ( mf, tp ) -> noSeam( ok, tp ) );
             withTree( ok, ( mf, tp ) -> columnColours( ok, mf, tp ) );
             withTree( ok, ( mf, tp ) -> pieColours( ok, mf, tp ) );
         }
@@ -212,6 +225,155 @@ public final class CollapsedMarksAndColorsTest {
         }
     }
 
+    // ---- the cells -------------------------------------------------------------------------------------------------
+
+    private static void strips( final boolean[] ok, final MainFrame mf, final TreePanel tp, final LayoutIcon.Kind kind ) {
+        columns( tp );
+        fold( tp, kind, "B" );
+        strip( ok, kind + ", B collapsed, avian", mf, tp, kind, SECOND, "X" );
+        strip( ok, kind + ", B collapsed, pig", mf, tp, kind, FOURTH, "G" );
+        strip( ok, kind + ", B collapsed, horse", mf, tp, kind, THIRD, "Z" );
+        if ( kind == LayoutIcon.Kind.ROOT_LEFT ) {
+            bands( ok, "B collapsed", mf, tp, 3 ); // a1-a4 | g1
+            hover( ok, mf, tp );
+        }
+        fold( tp, kind, "B" );
+        fold( tp, kind, "G" ); // a pair: the least row a folded clade takes
+        strip( ok, kind + ", G collapsed, human", mf, tp, kind, FIRST, "B" );
+        strip( ok, kind + ", G collapsed, horse", mf, tp, kind, THIRD, "Z" );
+        if ( kind == LayoutIcon.Kind.ROOT_LEFT ) {
+            bands( ok, "G collapsed", mf, tp, 10 ); // a1-a4, b1-b7 | c1
+            fold( tp, kind, "G" );
+            bands( ok, "nothing collapsed", mf, tp, -1 );
+        }
+    }
+
+    /** The strip's run of {@code colour} is as long as the rows of {@code clade}, and stands at them root left. */
+    private static void strip( final boolean[] ok, final String what, final MainFrame mf, final TreePanel tp,
+                               final LayoutIcon.Kind kind, final Color colour, final String clade ) {
+        final double[] r = rows( mf, tp, clade );
+        final int[] run = longestRun( paint( tp ), colour, kind != LayoutIcon.Kind.ROOT_LEFT );
+        if ( Math.abs( ( run[ 1 ] - run[ 0 ] ) - ( r[ 1 ] - r[ 0 ] ) ) > 2 ) {
+            fail( ok, what + ": the strip is as long as the rows of " + clade + " (" + ( r[ 1 ] - r[ 0 ] ) + "), got "
+                    + ( run[ 1 ] - run[ 0 ] ) );
+        }
+        if ( ( kind == LayoutIcon.Kind.ROOT_LEFT ) && ( Math.abs( run[ 0 ] - r[ 0 ] ) > 2 ) ) {
+            fail( ok, what + ": the strip begins at the rows of " + clade + " (" + r[ 0 ] + "), got " + run[ 0 ] );
+        }
+    }
+
+    /** The cells' rows abut, but for the one gap after the tip of index {@code gap_after} (-1: none). */
+    private static void bands( final boolean[] ok, final String what, final MainFrame mf, final TreePanel tp,
+                               final int gap_after ) {
+        mf.showWhole();
+        paint( tp );
+        final int[][] b = tp.tipRowBandsForTest();
+        for( int i = 0; i < ( b.length - 1 ); ++i ) {
+            final int gap = b[ i + 1 ][ 0 ] - ( b[ i ][ 0 ] + b[ i ][ 1 ] );
+            if ( ( i == gap_after ) ? ( gap < b[ i ][ 1 ] ) : ( gap != 0 ) ) {
+                fail( ok, what + ": between the cells of tips " + i + " and " + ( i + 1 ) + " there is "
+                        + ( ( i == gap_after ) ? "the folded clade's row" : "nothing" ) + ", got " + gap + " px" );
+            }
+        }
+    }
+
+    /** Rows that meet share ONE edge: taken as y + half a row for one and y - half a row for the next, float noise
+     *  rounds the two a pixel apart at some heights -- a white seam.
+     *  Ten tips, measured: 13 such edges in these heights (236.49998 and 236.5, say); 5-9 and 11-33 tips: none. */
+    private static void noSeam( final boolean[] ok, final TreePanel tp ) {
+        int straddling = 0;
+        for( int h = 331; h <= 1200; ++h ) {
+            tp.setSize( 700, h );
+            tp.calcParametersForPainting( 700, h );
+            final Graphics2D g = new BufferedImage( 700, h, BufferedImage.TYPE_INT_RGB ).createGraphics();
+            tp.paintComponent( g ); // (the paint places the tips)
+            g.dispose();
+            final List<PhylogenyNode> tips = tp.getPhylogeny().getExternalNodes();
+            final int[][] b = tp.tipRowBandsForTest();
+            for( int i = 0; i < ( b.length - 1 ); ++i ) {
+                if ( Math.round( tips.get( i ).getYcoord() + tp.getYdistance() ) != Math
+                        .round( tips.get( i + 1 ).getYcoord() - tp.getYdistance() ) ) {
+                    ++straddling;
+                }
+                if ( ( b[ i ][ 0 ] + b[ i ][ 1 ] ) != b[ i + 1 ][ 0 ] ) {
+                    fail( ok, "no seam: at height " + h + " row " + i + " ends at " + ( b[ i ][ 0 ] + b[ i ][ 1 ] )
+                            + ", row " + ( i + 1 ) + " begins at " + b[ i + 1 ][ 0 ] );
+                    return;
+                }
+            }
+        }
+        if ( straddling == 0 ) {
+            fail( ok, "precondition: heights where the two roundings differ" );
+        }
+    }
+
+    /** Pointing at the strip beside the wedge reads out nothing; beside a tip, that tip. */
+    private static void hover( final boolean[] ok, final MainFrame mf, final TreePanel tp ) {
+        final double[] b = rows( mf, tp, "B" );
+        final double[] a4 = rows( mf, tp, "a4" );
+        final BufferedImage img = paint( tp );
+        final int[] run = longestRun( img, SECOND, false );
+        int hits = 0;
+        for( double y = b[ 0 ] + 2; y < ( b[ 1 ] - 2 ); ++y ) {
+            hits += ( tp.annotationCellAt( run[ 2 ], (int) y ) != null ) ? 1 : 0;
+        }
+        if ( hits > 0 ) {
+            fail( ok, "B collapsed: no cell under the pointer in B's row, got one at " + hits + " heights" );
+        }
+        if ( tp.annotationCellAt( run[ 2 ], (int) ( ( a4[ 0 ] + a4[ 1 ] ) / 2 ) ) == null ) {
+            fail( ok, "precondition: a cell under the pointer in a4's row" );
+        }
+    }
+
+    private static void alignment( final boolean[] ok, final MainFrame mf, final TreePanel tp ) {
+        for( final PhylogenyNode t : tp.getPhylogeny().getExternalNodes() ) {
+            final Sequence s = new Sequence();
+            s.setMolecularSequence( "ACGTACGTACGTACGTACGTACGT" );
+            s.setMolecularSequenceAligned( true );
+            t.getNodeData().setSequence( s );
+        }
+        tp.setEdited( true );
+        toggle( tp, "B" );
+        tp.getControlPanel().setCheckbox( DisplayOption.SHOW_MSA, true );
+        tp.setShowMsa( true );
+        final double[] x = rows( mf, tp, "X" );
+        final double[] g = rows( mf, tp, "G" );
+        final double[] z = rows( mf, tp, "Z" );
+        final int[] run = longestRun( paint( tp ), MsaColors.colorFor( 'A', true ), false );
+        // X above the wedge, G and Z below it: the longer block is the one below
+        if ( !( ( z[ 1 ] - g[ 0 ] ) > ( x[ 1 ] - x[ 0 ] ) ) ) {
+            fail( ok, "precondition: more rows below the wedge than above" );
+        }
+        if ( ( Math.abs( run[ 0 ] - g[ 0 ] ) > 2 ) || ( Math.abs( run[ 1 ] - z[ 1 ] ) > 2 ) ) {
+            fail( ok, "the alignment, B collapsed: a column of A runs from G to Z (" + g[ 0 ] + " to " + z[ 1 ] + "), got "
+                    + run[ 0 ] + " to " + run[ 1 ] );
+        }
+    }
+
+    /** {from, to (exclusive), the column or line it is in} of the longest run of a colour, down or (across) sideways. */
+    private static int[] longestRun( final BufferedImage img, final Color c, final boolean across ) {
+        int[] best = { 0, 0, 0 };
+        final int lines = across ? img.getHeight() : img.getWidth();
+        final int length = across ? img.getWidth() : img.getHeight();
+        for( int l = 0; l < lines; ++l ) {
+            int from = -1;
+            for( int i = 0; i <= length; ++i ) {
+                final boolean in = ( i < length )
+                        && ( ( ( across ? img.getRGB( i, l ) : img.getRGB( l, i ) ) & 0xffffff ) == ( c.getRGB() & 0xffffff ) );
+                if ( in && ( from < 0 ) ) {
+                    from = i;
+                }
+                if ( !in && ( from >= 0 ) ) {
+                    if ( ( i - from ) > ( best[ 1 ] - best[ 0 ] ) ) {
+                        best = new int[] { from, i, l };
+                    }
+                    from = -1;
+                }
+            }
+        }
+        return best;
+    }
+
     // ---- the colours -----------------------------------------------------------------------------------------------
 
     private static void columnColours( final boolean[] ok, final MainFrame mf, final TreePanel tp ) {
@@ -348,10 +510,14 @@ public final class CollapsedMarksAndColorsTest {
     }
 
     private static void withTree( final boolean[] ok, final Body body ) throws Exception {
+        withTree( ok, TREE, body );
+    }
+
+    private static void withTree( final boolean[] ok, final String tree, final Body body ) throws Exception {
         final File f = File.createTempFile( "collapsed-marks", ".xml" );
         final MainFrame[] mf = { null };
         try {
-            Files.write( f.toPath(), TREE.getBytes( StandardCharsets.UTF_8 ) );
+            Files.write( f.toPath(), tree.getBytes( StandardCharsets.UTF_8 ) );
             final Phylogeny phy = FigureRenderer.readTrees( f )[ 0 ];
             SwingUtilities.invokeAndWait( () -> {
                 MainFrame.setRenderingOnly( true );
