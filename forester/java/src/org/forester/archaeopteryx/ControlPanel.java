@@ -55,6 +55,7 @@ import com.formdev.flatlaf.FlatClientProperties;
 
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.Icon;
@@ -158,6 +159,9 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JToggleButton _display_as_cladogram_rb;
     private ButtonGroup _display_as_buttongroup;
     private JButton      _theme_toggle_b;
+    private JButton      _hide_panel_b;
+    private final static String HIDE_PANEL_TIP = "Hide control panel: more room for the tree; the arrow at the "
+            + "window's left edge, or the View menu, brings it back";
     // The layout row: one toggle per PRIMARY DISPLAY TYPE (rectangular root-left/top/bottom, circular, unrooted)
     // in a single exclusive group, so any layout is one click from any other.
     private final EnumMap<LayoutIcon.Kind, JToggleButton> _layout_buttons = new EnumMap<>(LayoutIcon.Kind.class);
@@ -2735,10 +2739,8 @@ final class ControlPanel extends JPanel implements ActionListener {
     }
 
     void setupControls() {
-        if (!getMainFrame()._embedded) {
-            setupThemeToggle();
-            nextRowGap(SECTION_GAP); // more space between the theme toggle and the layout row
-        }
+        setupTopRow();
+        nextRowGap(SECTION_GAP); // more space between the top row and the layout row
         setupLayoutButtons();
         nextRowGap(TIGHT_GAP); // layout and P/A/C are both "how the tree is drawn" -- keep them as one block
         setupTreeDisplayTypeOptions();
@@ -3261,9 +3263,10 @@ final class ControlPanel extends JPanel implements ActionListener {
      * click, no reading required). The button always offers the theme it will switch TO: a crescent moon while
      * the light theme is active, a sun while the dark one is. It drives {@link MainFrame#setDarkMode(boolean)}
      * directly, and {@code setDarkMode} calls {@link #updateThemeToggle()} back, so the glyph stays correct no
-     * matter who flipped the theme (this button, a restart, or Reset to Defaults).
+     * matter who flipped the theme (this button, a restart, or Reset to Defaults). An embedded viewer has none:
+     * the theme is its host's.
      */
-    void setupThemeToggle() {
+    private void setupThemeToggle() {
         _theme_toggle_b = new JButton();
         _theme_toggle_b.setFocusPainted(false);
         // borderless, so a lone icon at the top of the panel reads as a switch rather than a stray button
@@ -3272,9 +3275,44 @@ final class ControlPanel extends JPanel implements ActionListener {
         _theme_toggle_b.setMargin(new Insets(3, 5, 3, 5));
         _theme_toggle_b.addActionListener(e -> getMainPanel().getMainFrame().setDarkMode(!isDarkTheme()));
         updateThemeToggle();
-        final JPanel p = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-        p.add(_theme_toggle_b);
-        add(p);
+    }
+
+    /**
+     * The panel's first row: the arrow that hides the panel, at the left, where the arrow that brings it back will
+     * stand (so a second click at the same place undoes the first), and the theme switch in the middle.
+     */
+    private void setupTopRow() {
+        _hide_panel_b = panelArrow(ControlButtonIcon.Kind.HIDE_PANEL, HIDE_PANEL_TIP);
+        _hide_panel_b.addActionListener(e -> getMainPanel().setControlPanelShown(false));
+        final JPanel row = new JPanel(new BorderLayout());
+        row.add(_hide_panel_b, BorderLayout.WEST);
+        if (!getMainFrame()._embedded) {
+            setupThemeToggle();
+            final JPanel middle = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+            middle.add(_theme_toggle_b);
+            row.add(middle, BorderLayout.CENTER);
+            row.add(Box.createHorizontalStrut(_hide_panel_b.getPreferredSize().width), BorderLayout.EAST);
+        }
+        add(row);
+    }
+
+    /** The button that hides the control panel, or the one that brings it back ({@link MainPanel}'s strip). */
+    static JButton panelArrow(final ControlButtonIcon.Kind kind, final String tip) {
+        final JButton b = new JButton(new ControlButtonIcon(kind, glyphIconSize()));
+        b.setFocusPainted(false);
+        b.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        b.setMargin(new Insets(3, 3, 3, 3));
+        describe(b, tip);
+        return b;
+    }
+
+    /** How far below the panel's top edge the arrow that hides it stands. */
+    int hidePanelButtonTop() {
+        return getInsets().top + ROW_GAP + 2;
+    }
+
+    JButton hidePanelButtonForTest() {
+        return _hide_panel_b;
     }
 
     /** True when the dark FlatLaf theme is the one currently installed. */
@@ -3900,6 +3938,7 @@ final class ControlPanel extends JPanel implements ActionListener {
                 || _mainpanel.getCurrentTreePanel().getPhylogeny().isEmpty()) {
             return;
         }
+        getCurrentTreePanel().setFitOwed(false); // this is it
         getCurrentTreePanel().updateSetOfCollapsedExternalNodes();
         displayedPhylogenyMightHaveChanged(true);
         _mainpanel.getCurrentTreePanel().updateOvSettings();

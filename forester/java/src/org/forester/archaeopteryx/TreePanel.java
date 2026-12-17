@@ -10018,6 +10018,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         PROPERTY, RANK, SIZE, ANCESTRAL_PIE, INTERNAL_TAXA, DOMAIN, GENE
     }
     private DRAGGED_LEGEND      _dragged_legend = DRAGGED_LEGEND.PROPERTY;
+    private boolean             _fit_owed; // see isFitOwed
     // User-assigned per-value colors: ref -> (group key -> color); applied by the color scheme,
     // overriding the automatic palette color, and kept across scheme rebuilds (navigation).
     private final Map<String, Map<String, Color>> _property_color_overrides = new HashMap<>();
@@ -23653,6 +23654,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     final void resetNodeIdToDistToLeafMap() {
         _nodeid_dist_to_leaf = new HashMap<>();
+    }
+
+    /** Whether this tab is to be fitted when it is next in front: the control panel came or went behind it. */
+    boolean isFitOwed() {
+        return _fit_owed;
+    }
+
+    void setFitOwed(final boolean fit_owed) {
+        _fit_owed = fit_owed;
     }
 
     final void resetPreferredSize() {

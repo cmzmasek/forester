@@ -395,6 +395,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     JMenuItem _view_as_nexus_item;
     JMenuItem _tree_properties_item;
     JMenuItem _fit_to_window_item;
+    JMenuItem _control_panel_item;
     JMenuItem _clustergram_item;
     /** View -> Order Matrix Columns: one radio item per mode, in menu order. */
     final java.util.EnumMap<MatrixColumnOrder.Mode, JRadioButtonMenuItem> _matrix_order_items =
@@ -564,6 +565,8 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             viewAsText(TreeText.Format.NEXUS);
         } else if (o == _fit_to_window_item) {
             showWhole();
+        } else if (o == _control_panel_item) {
+            getMainPanel().setControlPanelShown(!getMainPanel().isControlPanelShown());
         } else if (o == _clustergram_item) {
             applyClustergramPreset();
         } else if (matrixOrderModeOf(o) != null) {
@@ -1460,6 +1463,11 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         _fit_to_window_item.setToolTipText("Zoom the tree to fit the window (also HOME / ESC)");
         _fit_to_window_item.setAccelerator(
                 KeyStroke.getKeyStroke(KeyEvent.VK_0, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        _view_jmenu.add(_control_panel_item = new JMenuItem(HIDE_CONTROL_PANEL));
+        _control_panel_item.setToolTipText("Give the tree the control panel's room, or bring the panel back; its "
+                + "settings stay in force while it is hidden");
+        _control_panel_item.setAccelerator(
+                KeyStroke.getKeyStroke(KeyEvent.VK_B, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
         _view_jmenu.add(_clustergram_item = new JMenuItem("Clustergram"));
         _clustergram_item.setToolTipText("<html>One click: turn the tree into a clustergram — the dendrogram on the "
                 + "left with its tips aligned, and the numeric per-tip fields as shared-scale heat-map columns beside it "
@@ -1492,6 +1500,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         customizeJMenuItem(_view_as_XML_item);
         customizeJMenuItem(_view_as_nexus_item);
         customizeJMenuItem(_fit_to_window_item);
+        customizeJMenuItem(_control_panel_item);
         customizeJMenuItem(_clustergram_item);
         customizeJMenuItem(_find_next_hit_item);
         customizeJMenuItem(_find_prev_hit_item);
@@ -3908,6 +3917,17 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         }
     }
 
+    private final static String HIDE_CONTROL_PANEL = "Hide Control Panel";
+    private final static String SHOW_CONTROL_PANEL = "Show Control Panel";
+
+    /** The View menu's entry says what it will do. */
+    void syncControlPanelItem() {
+        if ((_control_panel_item != null) && (getMainPanel() != null)) {
+            _control_panel_item.setText(
+                    getMainPanel().isControlPanelShown() ? HIDE_CONTROL_PANEL : SHOW_CONTROL_PANEL);
+        }
+    }
+
     /**
      * Reset to Defaults: returns all display/UI settings to the built-in defaults, the theme to the shipped
      * default (light), the search options and tree style to default, forgets the persisted settings file (so the
@@ -3949,6 +3969,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 tp.setCladeBoxLabels(false); // per-tab: shaded boxes named in the legend again (the shipped default)
             }
             syncMatrixColumnOrderMenu(); // the View > Order Matrix Columns radios follow the reset
+            getMainPanel().setControlPanelShown(true);
             final ControlPanel cp = getMainPanel().getControlPanel();
             if (cp != null) {
                 cp.setColorByPropertySelectionToNone();

@@ -20,7 +20,6 @@
 
 package org.forester.archaeopteryx;
 
-import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 
 import javax.swing.JFrame;
@@ -102,19 +101,9 @@ public final class ControlPanelBorderTest {
         }
     }
 
-    // the WEST scroll pane whose viewport view is the ControlPanel (the CENTER child is the JTabbedPane)
     private static JScrollPane controlPanelScroller( final MainFrame frame ) {
-        final MainPanel mp = frame.getMainPanel();
-        final ControlPanel cp = mp.getControlPanel();
-        for( final Component c : mp.getComponents() ) {
-            if ( c instanceof JScrollPane ) {
-                final JScrollPane sp = (JScrollPane) c;
-                if ( ( sp.getViewport() != null ) && ( sp.getViewport().getView() == cp ) ) {
-                    return sp;
-                }
-            }
-        }
-        return null;
+        return ( JScrollPane ) SwingUtilities.getAncestorOfClass( JScrollPane.class,
+                                                                  frame.getMainPanel().getControlPanel() );
     }
 
     private static void fail( final boolean[] ok, final String msg ) {

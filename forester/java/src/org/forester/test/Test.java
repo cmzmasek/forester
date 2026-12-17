@@ -1985,6 +1985,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Hide control panel: ");
+        if (org.forester.archaeopteryx.HideControlPanelTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Process menu animation: ");
         if (org.forester.archaeopteryx.ProcessMenuAnimationTest.test()) {
             System.out.println("OK.");

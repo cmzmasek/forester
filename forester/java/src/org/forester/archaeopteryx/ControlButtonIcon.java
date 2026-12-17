@@ -77,7 +77,11 @@ final class ControlButtonIcon implements Icon {
         /** Switch the radial layouts' node labels to RIDE THE SPOKE (shown while they are horizontal). */
         LABELS_RADIAL,
         /** Switch them back to horizontal (shown while they ride the spoke). */
-        LABELS_HORIZONTAL
+        LABELS_HORIZONTAL,
+        /** Hide the control panel (it goes off to the left). */
+        HIDE_PANEL,
+        /** Bring the hidden control panel back. */
+        SHOW_PANEL
     }
 
     private final Kind _kind;
@@ -141,6 +145,12 @@ final class ControlButtonIcon implements Icon {
                     break;
                 case LABELS_HORIZONTAL:
                     paintLabelDirection( g2, x, y, false );
+                    break;
+                case HIDE_PANEL:
+                    paintDoubleChevron( g2, x, y, true );
+                    break;
+                case SHOW_PANEL:
+                    paintDoubleChevron( g2, x, y, false );
                     break;
                 case UNCOLLAPSE_ALL:
                     paintUncollapse( g2, x, y );
@@ -368,6 +378,21 @@ final class ControlButtonIcon implements Icon {
         if ( to_bar ) {
             g2.draw( new Line2D.Double( x + ( _size * 0.14 ), y + ( _size * 0.18 ), x + ( _size * 0.14 ),
                                         y + ( _size * 0.82 ) ) );
+        }
+    }
+
+    /** Two chevrons pointing the way the control panel goes: left = out of the window, right = back into it. */
+    private void paintDoubleChevron( final Graphics2D g2, final int x, final int y, final boolean left ) {
+        g2.setStroke( new BasicStroke( Math.max( 1.2f, _size * 0.11f ), BasicStroke.CAP_ROUND,
+                                       BasicStroke.JOIN_ROUND ) );
+        for ( final double at : new double[] { 0.16, 0.50 } ) {
+            final double tip = left ? at : ( 1.0 - at );
+            final double open = left ? ( at + 0.30 ) : ( 0.70 - at );
+            final Path2D chevron = new Path2D.Double();
+            chevron.moveTo( x + ( _size * open ), y + ( _size * 0.20 ) );
+            chevron.lineTo( x + ( _size * tip ), y + ( _size * 0.50 ) );
+            chevron.lineTo( x + ( _size * open ), y + ( _size * 0.80 ) );
+            g2.draw( chevron );
         }
     }
 

@@ -30,6 +30,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
@@ -59,6 +61,9 @@ public class MainPanel extends JPanel implements ComponentListener {
     private Set<Long> _copied_and_pasted_nodes;
     private TreePanel _clipboard_highlight_owner;
     private boolean _fit_owed;
+    private JScrollPane _control_panel_scroller;
+    private JPanel _show_control_panel_strip; // in the control panel's place while that is hidden
+    private JButton _show_control_panel_b;
 
     public MainPanel(final Configuration configuration, final MainFrame parent) {
         if (configuration == null) {
@@ -72,15 +77,26 @@ public class MainPanel extends JPanel implements ComponentListener {
         _control_panel = new ControlPanel(this, configuration);
         // Wrap the control panel so it scrolls vertically when the window is too short to show all
         // of its controls (it lays its rows out at their natural height rather than cramming them).
-        final JScrollPane control_panel_scroller = new JScrollPane(_control_panel,
+        _control_panel_scroller = new JScrollPane(_control_panel,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         // Keep the look-and-feel's own scroll-pane border (a thin line separating the control panel from
         // the tree canvas). Do NOT null it out: the L&F installs that border at construction, but a runtime
         // theme switch (updateComponentTreeUI) re-installs it -- so a null here made the border show up only
         // after the first theme toggle or tree load, leaving a fresh, tree-less startup looking "incomplete".
-        control_panel_scroller.getViewport().setBackground(_control_panel.getBackground());
-        control_panel_scroller.getVerticalScrollBar().setUnitIncrement(16);
-        add(control_panel_scroller, BorderLayout.WEST);
+        _control_panel_scroller.getViewport().setBackground(_control_panel.getBackground());
+        _control_panel_scroller.getVerticalScrollBar().setUnitIncrement(16);
+        _show_control_panel_b = ControlPanel.panelArrow(ControlButtonIcon.Kind.SHOW_PANEL, "Show control panel");
+        _show_control_panel_b.addActionListener(e -> setControlPanelShown(true));
+        _show_control_panel_strip = new JPanel(new BorderLayout());
+        _show_control_panel_strip.setBorder(BorderFactory.createEmptyBorder(
+                _control_panel.hidePanelButtonTop(), 0, 0, 0)); // level with the arrow that hides the panel
+        _show_control_panel_strip.add(_show_control_panel_b, BorderLayout.NORTH);
+        _show_control_panel_strip.setVisible(false);
+        // both stay in the window, one of them invisible, so a theme switch reaches both
+        final JPanel west = new JPanel(new BorderLayout());
+        west.add(_show_control_panel_strip, BorderLayout.WEST);
+        west.add(_control_panel_scroller, BorderLayout.CENTER);
+        add(west, BorderLayout.WEST);
         setupTreeGraphic(configuration, getControlPanel());
         getControlPanel().showWhole();
     }
@@ -366,6 +382,54 @@ public class MainPanel extends JPanel implements ComponentListener {
         }
     }
 
+    /**
+     * Shows or hides the control panel, for every tab of this window; a thin strip with an arrow stands in for a
+     * hidden one. Its settings stay in force. A tree that was seen whole is fitted to its new room (a tab behind
+     * the current one when it is next selected); one that was zoomed in keeps its zoom and its place. Not
+     * remembered between sessions.
+     */
+    void setControlPanelShown(final boolean shown) {
+        if (shown != isControlPanelShown()) {
+            for (int i = 0; i < _treepanels.size(); ++i) {
+                if (isSeenWhole(_treegraphic_scroll_panes.get(i))) {
+                    _treepanels.get(i).setFitOwed(true);
+                }
+            }
+            _control_panel_scroller.setVisible(shown);
+            _show_control_panel_strip.setVisible(!shown);
+            validate();
+            fitCurrentTabIfOwed();
+            if (getCurrentTreePanel() != null) {
+                getCurrentTreePanel().requestFocusInWindow(); // not left on a button or field that is gone
+            }
+        }
+        if (getMainFrame() != null) {
+            getMainFrame().syncControlPanelItem();
+        }
+    }
+
+    boolean isControlPanelShown() {
+        return _control_panel_scroller.isVisible();
+    }
+
+    JButton showControlPanelButtonForTest() {
+        return _show_control_panel_b;
+    }
+
+    /** True where the whole tree is in view: neither scroll bar has anywhere to go. */
+    private static boolean isSeenWhole(final JScrollPane pane) {
+        final Dimension tree = pane.getViewport().getViewSize();
+        final Dimension room = pane.getViewport().getExtentSize();
+        return (tree.width <= room.width) && (tree.height <= room.height);
+    }
+
+    private void fitCurrentTabIfOwed() {
+        final TreePanel tp = getCurrentTreePanel();
+        if ((tp != null) && tp.isFitOwed()) {
+            getControlPanel().showWhole();
+        }
+    }
+
     TreeColorSet getTreeColorSet() {
         return _colorset;
     }
@@ -402,6 +466,7 @@ public class MainPanel extends JPanel implements ComponentListener {
             @Override
             public void stateChanged(final ChangeEvent evt) {
                 getControlPanel().tabChanged();
+                fitCurrentTabIfOwed();
             }
         });
         // A tab's title IS the tree name (save writes it back onto the tree). Double-clicking a tab opens the
