@@ -58,7 +58,30 @@ public final class RadialZoomControlTest {
         if ( GraphicsEnvironment.isHeadless() ) {
             return true;
         }
-        return relabelAndRevertOk() && rotateButtonsOk() && zoomAndLabelOk();
+        return relabelAndRevertOk() && rotateButtonsOk() && zoomAndLabelOk() && oneFitIsEnoughOk();
+    }
+
+    /** One fit of a zoomed-in UNROOTED tree gives what a second gives. The branches were scaled to the canvas of
+     *  the pass before -- smaller by the scroll bars that were still there -- until the next fit (2026-12-16). */
+    private static boolean oneFitIsEnoughOk() {
+        final boolean[] ok = { true };
+        withFrame( "scale-axis.xml", ( frame, tp, o ) -> {
+            frame.typeChanged( frame._unrooted_type_cbmi );
+            final ControlPanel cp = tp.getControlPanel();
+            cp.zoomInX( 3f, 3f );
+            cp.displayedViewChanged();
+            frame.getMainPanel().validate();
+            if ( !frame.getMainPanel().getCurrentScrollPane().getVerticalScrollBar().isVisible() ) {
+                fail( ok, "precondition: zoomed in, there must be scroll bars" );
+            }
+            cp.showWhole();
+            final float once = tp.urtFactorForTest();
+            cp.showWhole();
+            if ( once != tp.urtFactorForTest() ) {
+                fail( ok, "a second fit changes the unrooted scale: " + once + " -> " + tp.urtFactorForTest() );
+            }
+        }, ok );
+        return ok[ 0 ];
     }
 
     /** For CIRCULAR and UNROOTED (reached through the real Type-menu path, MainFrame.typeChanged): Y+/Y- -> +/-,

@@ -240,6 +240,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JSlider _node_size_slider;
     // how much of the width the TREE keeps before the tracks beside it get any (LayoutWidthBudget)
     private JLabel  _tree_share_label;
+    private final static String NO_EFFECT = " (no effect)";
     private JSlider _tree_share_slider;
     private boolean _tree_share_slider_is_being_set;
     private boolean _node_slider_is_being_set;
@@ -988,7 +989,21 @@ final class ControlPanel extends JPanel implements ActionListener {
         // the alignment, annotation columns, the legend column -- divides what is left. Without this the tree was
         // simply the remainder of several independent reservations, and on a tree carrying domains AND an alignment
         // that remainder went negative: the tree collapsed to a single line ("where is the tree?!").
-        add(_tree_share_label = new JLabel(treeShareLabelText(AptxConstants.TREE_WIDTH_SHARE_DEFAULT)));
+        add(_tree_share_label = new JLabel(treeShareLabelText(AptxConstants.TREE_WIDTH_SHARE_DEFAULT)) {
+
+            // as wide with or without " (no effect)", which comes and goes as the tree is fitted: where the fonts
+            // make this the widest row, the panel changed its width with it, after the tree had been fitted beside it
+            @Override
+            public Dimension getPreferredSize() {
+                final Dimension d = super.getPreferredSize();
+                final String text = getText();
+                if (!isPreferredSizeSet() && (getFont() != null) && !text.endsWith(NO_EFFECT)) {
+                    d.width += getFontMetrics(getFont()).stringWidth(text + NO_EFFECT)
+                            - getFontMetrics(getFont()).stringWidth(text);
+                }
+                return d;
+            }
+        });
         bold(_tree_share_label);
         _tree_share_slider = new JSlider(treeSharePercent(AptxConstants.TREE_WIDTH_SHARE_MIN),
                 treeSharePercent(AptxConstants.TREE_WIDTH_SHARE_MAX),
@@ -1147,12 +1162,16 @@ final class ControlPanel extends JPanel implements ActionListener {
         final boolean useful = (tp == null) || tp.treeShareCanAffectLayout();
         _tree_share_slider.setEnabled(useful);
         _tree_share_label.setEnabled(useful);
-        _tree_share_label.setText("Tree share: " + pct + "%" + (useful ? "" : " (no effect)"));
+        _tree_share_label.setText("Tree share: " + pct + "%" + (useful ? "" : NO_EFFECT));
     }
 
     /** Test hook: whether the tree-share slider is live for the tree on screen. */
     boolean isTreeShareSliderEnabledForTest() {
         return (_tree_share_slider != null) && _tree_share_slider.isEnabled();
+    }
+
+    JLabel treeShareLabelForTest() {
+        return _tree_share_label;
     }
 
     /** Test hook: the tree-share slider's current percentage (-1 when there is no slider). */
@@ -3947,25 +3966,26 @@ final class ControlPanel extends JPanel implements ActionListener {
         if (_mainpanel.deferFitUntilSized()) {
             return;
         }
-        _mainpanel.getCurrentTreePanel().calcParametersForPainting(_mainpanel.getSizeOfViewport().width,
-                _mainpanel.getSizeOfViewport().height);
-        // radial "fit to window": re-fit the square radial canvas to the viewport (zoom back to whole)
+        // radial "fit to window": re-fit the square radial canvas to the viewport (zoom back to whole), BEFORE
+        // the layout that measures against it: the unrooted branches were scaled to the canvas of the pass before
         final PHYLOGENY_GRAPHICS_TYPE gt = _mainpanel.getCurrentTreePanel().getPhylogenyGraphicsType();
         if ((gt == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) || (gt == PHYLOGENY_GRAPHICS_TYPE.UNROOTED)) {
             _mainpanel.getCurrentTreePanel().fitRadialTo(_mainpanel.getSizeOfViewport().width,
                     _mainpanel.getSizeOfViewport().height);
         }
+        _mainpanel.getCurrentTreePanel().calcParametersForPainting(_mainpanel.getSizeOfViewport().width,
+                _mainpanel.getSizeOfViewport().height);
         _mainpanel.getCurrentTreePanel().resetPreferredSize();
         _mainpanel.adjustJScrollPane();
         _mainpanel.getCurrentTreePanel().repaint();
         _mainpanel.getCurrentTreePanel().validate();
         _mainpanel.validate();
-        _mainpanel.getCurrentTreePanel().calcParametersForPainting(_mainpanel.getSizeOfViewport().width,
-                _mainpanel.getSizeOfViewport().height);
         if ((gt == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) || (gt == PHYLOGENY_GRAPHICS_TYPE.UNROOTED)) {
             _mainpanel.getCurrentTreePanel().fitRadialTo(_mainpanel.getSizeOfViewport().width,
                     _mainpanel.getSizeOfViewport().height);
         }
+        _mainpanel.getCurrentTreePanel().calcParametersForPainting(_mainpanel.getSizeOfViewport().width,
+                _mainpanel.getSizeOfViewport().height);
         _mainpanel.getCurrentTreePanel().resetPreferredSize();
         _mainpanel.adjustJScrollPane();
         _mainpanel.getCurrentTreePanel().repaint();

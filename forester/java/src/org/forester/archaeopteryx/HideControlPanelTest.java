@@ -32,6 +32,7 @@ import java.awt.image.BufferedImage;
 import java.util.Arrays;
 
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 import javax.swing.KeyStroke;
@@ -67,6 +68,7 @@ public final class HideControlPanelTest {
         _ok = true;
         try {
             inWindow( HideControlPanelTest::everyLayoutGetsTheRoom, tree( 12 ) );
+            inWindow( HideControlPanelTest::panelKeepsItsWidth, tree( 12 ) );
             inWindow( HideControlPanelTest::zoomedInStaysPut, tree( 12 ) );
             inWindow( HideControlPanelTest::tabsBehind, tree( 12 ), tree( 30 ) );
             inWindow( HideControlPanelTest::menuAndReset, tree( 12 ) );
@@ -146,9 +148,21 @@ public final class HideControlPanelTest {
             mp.showControlPanelButtonForTest().doClick();
             check( mp.isControlPanelShown() && !mp.showControlPanelButtonForTest().isShowing(),
                    kind + ": and back" );
-            check( mp.getSizeOfViewport().equals( room ), kind + ": the room is as it was" );
+            check( mp.getSizeOfViewport().equals( room ), kind + ": the room is as it was: " + room + " -> "
+                    + mp.getSizeOfViewport() );
             check( same( before, picture( mp ) ), kind + ": the same picture again" );
         }
+    }
+
+    /** The panel's width must not follow a label whose words change as the tree is fitted ("(no effect)" beside the
+     *  tree share): on Linux that label is the widest row, and the tree was fitted beside a panel that then grew. */
+    private static void panelKeepsItsWidth( final MainFrame mf ) {
+        final JLabel share = mf.getMainPanel().getControlPanel().treeShareLabelForTest();
+        share.setText( "Tree share: 40%" );
+        final int without = share.getPreferredSize().width;
+        share.setText( "Tree share: 40% (no effect)" );
+        check( Math.abs( without - share.getPreferredSize().width ) <= 1, "the tree share's label keeps its width: "
+                + without + " / " + share.getPreferredSize().width );
     }
 
     private static void zoomedInStaysPut( final MainFrame mf ) {
