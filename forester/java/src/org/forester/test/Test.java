@@ -1993,6 +1993,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Full screen: ");
+        if (org.forester.archaeopteryx.FullScreenTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Process menu animation: ");
         if (org.forester.archaeopteryx.ProcessMenuAnimationTest.test()) {
             System.out.println("OK.");

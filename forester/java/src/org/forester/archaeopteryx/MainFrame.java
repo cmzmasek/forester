@@ -396,6 +396,8 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     JMenuItem _tree_properties_item;
     JMenuItem _fit_to_window_item;
     JMenuItem _control_panel_item;
+    JMenuItem _full_screen_item;
+    private final FullScreen _full_screen = new FullScreen(this);
     JMenuItem _clustergram_item;
     /** View -> Order Matrix Columns: one radio item per mode, in menu order. */
     final java.util.EnumMap<MatrixColumnOrder.Mode, JRadioButtonMenuItem> _matrix_order_items =
@@ -567,6 +569,8 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             showWhole();
         } else if (o == _control_panel_item) {
             getMainPanel().setControlPanelShown(!getMainPanel().isControlPanelShown());
+        } else if (o == _full_screen_item) {
+            fullScreen().toggle();
         } else if (o == _clustergram_item) {
             applyClustergramPreset();
         } else if (matrixOrderModeOf(o) != null) {
@@ -881,6 +885,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         _closed = true;
         LIVE_VIEWERS.remove(this);
         stopProcessAnimation();
+        fullScreen().dispose();
         for (final Window window : new ArrayList<>(_viewer_windows)) {
             window.dispose();
         }
@@ -1468,6 +1473,14 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 + "settings stay in force while it is hidden");
         _control_panel_item.setAccelerator(
                 KeyStroke.getKeyStroke(KeyEvent.VK_B, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        _view_jmenu.add(_full_screen_item = new JMenuItem("Full Screen"));
+        final String no_full_screen = fullScreen().refusal();
+        _full_screen_item.setEnabled(no_full_screen == null);
+        _full_screen_item.setToolTipText((no_full_screen != null) ? no_full_screen
+                : "Only the tree, over the whole screen; Esc leaves it");
+        _full_screen_item.setAccelerator(ForesterUtil.isMac()
+                ? KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK)
+                : KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0));
         _view_jmenu.add(_clustergram_item = new JMenuItem("Clustergram"));
         _clustergram_item.setToolTipText("<html>One click: turn the tree into a clustergram — the dendrogram on the "
                 + "left with its tips aligned, and the numeric per-tip fields as shared-scale heat-map columns beside it "
@@ -1501,6 +1514,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         customizeJMenuItem(_view_as_nexus_item);
         customizeJMenuItem(_fit_to_window_item);
         customizeJMenuItem(_control_panel_item);
+        customizeJMenuItem(_full_screen_item);
         customizeJMenuItem(_clustergram_item);
         customizeJMenuItem(_find_next_hit_item);
         customizeJMenuItem(_find_prev_hit_item);
@@ -3925,7 +3939,12 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         if ((_control_panel_item != null) && (getMainPanel() != null)) {
             _control_panel_item.setText(
                     getMainPanel().isControlPanelShown() ? HIDE_CONTROL_PANEL : SHOW_CONTROL_PANEL);
+            _control_panel_item.setEnabled(!fullScreen().isOn()); // there is only the tree then
         }
+    }
+
+    FullScreen fullScreen() {
+        return _full_screen;
     }
 
     /**

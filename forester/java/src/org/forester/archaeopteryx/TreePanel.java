@@ -2929,7 +2929,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 handled = true;
             }
         }
-        if ((e.getKeyCode() == KeyEvent.VK_HOME) || (e.getKeyCode() == KeyEvent.VK_ESCAPE)) {
+        if ((e.getKeyCode() == KeyEvent.VK_ESCAPE) && getMainPanel().getMainFrame().fullScreen().isOn()) {
+            getMainPanel().getMainFrame().fullScreen().leave();
+            handled = true;
+        } else if ((e.getKeyCode() == KeyEvent.VK_HOME) || (e.getKeyCode() == KeyEvent.VK_ESCAPE)) {
             getControlPanel().showWhole();
             handled = true;
         } else if (e.getKeyCode() == KeyEvent.VK_PAGE_UP) {

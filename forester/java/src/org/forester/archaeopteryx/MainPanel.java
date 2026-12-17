@@ -21,7 +21,11 @@
 package org.forester.archaeopteryx;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.LayoutManager;
+import java.awt.Rectangle;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import java.awt.event.MouseAdapter;
@@ -64,6 +68,8 @@ public class MainPanel extends JPanel implements ComponentListener {
     private JScrollPane _control_panel_scroller;
     private JPanel _show_control_panel_strip; // in the control panel's place while that is hidden
     private JButton _show_control_panel_b;
+    private JPanel _west; // the control panel or its strip
+    private boolean _tree_only;
 
     public MainPanel(final Configuration configuration, final MainFrame parent) {
         if (configuration == null) {
@@ -93,10 +99,10 @@ public class MainPanel extends JPanel implements ComponentListener {
         _show_control_panel_strip.add(_show_control_panel_b, BorderLayout.NORTH);
         _show_control_panel_strip.setVisible(false);
         // both stay in the window, one of them invisible, so a theme switch reaches both
-        final JPanel west = new JPanel(new BorderLayout());
-        west.add(_show_control_panel_strip, BorderLayout.WEST);
-        west.add(_control_panel_scroller, BorderLayout.CENTER);
-        add(west, BorderLayout.WEST);
+        _west = new JPanel(new BorderLayout());
+        _west.add(_show_control_panel_strip, BorderLayout.WEST);
+        _west.add(_control_panel_scroller, BorderLayout.CENTER);
+        add(_west, BorderLayout.WEST);
         setupTreeGraphic(configuration, getControlPanel());
         getControlPanel().showWhole();
     }
@@ -279,6 +285,9 @@ public class MainPanel extends JPanel implements ComponentListener {
             _treegraphic_scroll_panes.remove(index);
             _treegraphic_scroll_pane_panels.remove(index);
             getControlPanel().phylogenyRemoved(index);
+            if (getTreePanels().isEmpty() && (getMainFrame() != null)) {
+                getMainFrame().fullScreen().leave(); // nothing left to see
+            }
         }
     }
 
@@ -390,15 +399,11 @@ public class MainPanel extends JPanel implements ComponentListener {
      */
     void setControlPanelShown(final boolean shown) {
         if (shown != isControlPanelShown()) {
-            for (int i = 0; i < _treepanels.size(); ++i) {
-                if (isSeenWhole(_treegraphic_scroll_panes.get(i))) {
-                    _treepanels.get(i).setFitOwed(true);
-                }
-            }
+            final List<TreePanel> whole = treesSeenWhole();
             _control_panel_scroller.setVisible(shown);
             _show_control_panel_strip.setVisible(!shown);
             validate();
-            fitCurrentTabIfOwed();
+            fitTrees(whole);
             if (getCurrentTreePanel() != null) {
                 getCurrentTreePanel().requestFocusInWindow(); // not left on a button or field that is gone
             }
@@ -427,6 +432,68 @@ public class MainPanel extends JPanel implements ComponentListener {
         final TreePanel tp = getCurrentTreePanel();
         if ((tp != null) && tp.isFitOwed()) {
             getControlPanel().showWhole();
+        }
+    }
+
+    /** The trees seen whole now, of all tabs: those to fit again when the window changes its size for full screen. */
+    List<TreePanel> treesSeenWhole() {
+        final List<TreePanel> whole = new ArrayList<>();
+        for (int i = 0; i < _treepanels.size(); ++i) {
+            if (isSeenWhole(_treegraphic_scroll_panes.get(i))) {
+                whole.add(_treepanels.get(i));
+            }
+        }
+        return whole;
+    }
+
+    /** Fits {@code trees} to the room they have now, one in a tab behind when that is next selected. */
+    void fitTrees(final List<TreePanel> trees) {
+        for (final TreePanel tp : trees) {
+            tp.setFitOwed(true);
+        }
+        fitCurrentTabIfOwed();
+    }
+
+    /** Full screen: neither the control panel (nor its strip) nor the tabs, only the current tree. */
+    void setTreeOnly(final boolean tree_only) {
+        _tree_only = tree_only;
+        _west.setVisible(!tree_only);
+        _tabbed_pane.getParent().invalidate();
+        validate();
+    }
+
+    /** Gives the tabbed pane all the room, or, when only the tree is to be seen, so much more that its tabs and
+     *  its border lie outside it. */
+    private final class TreesLayout implements LayoutManager {
+
+        @Override
+        public void layoutContainer(final Container parent) {
+            final int w = parent.getWidth();
+            final int h = parent.getHeight();
+            _tabbed_pane.setBounds(0, 0, w, h);
+            if (_tree_only && (_tabbed_pane.getSelectedComponent() != null)) {
+                _tabbed_pane.doLayout();
+                final Rectangle tree = _tabbed_pane.getSelectedComponent().getBounds();
+                _tabbed_pane.setBounds(-tree.x, -tree.y, w + (w - tree.width), h + (h - tree.height));
+            }
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(final Container parent) {
+            return _tabbed_pane.getPreferredSize();
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(final Container parent) {
+            return _tabbed_pane.getMinimumSize();
+        }
+
+        @Override
+        public void addLayoutComponent(final String name, final Component c) {
+        }
+
+        @Override
+        public void removeLayoutComponent(final Component c) {
         }
     }
 
@@ -486,7 +553,9 @@ public class MainPanel extends JPanel implements ComponentListener {
             }
         });
         _tabbed_pane.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
-        add(_tabbed_pane, BorderLayout.CENTER);
+        final JPanel trees = new JPanel(new TreesLayout());
+        trees.add(_tabbed_pane);
+        add(trees, BorderLayout.CENTER);
     }
 
     void setCutOrCopiedTree(final Phylogeny cut_or_copied_tree) {

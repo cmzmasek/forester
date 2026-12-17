@@ -84,6 +84,8 @@ final class KeyboardShortcuts {
                 new Shortcut( CMD + "W", "Close the current tab" ),
                 new Shortcut( CMD + SHIFT + "C", "Copy the tree image to the clipboard" ),
                 new Shortcut( CMD + "0", "Fit the tree to the window" ),
+                new Shortcut( CMD + "B", "Hide / show the control panel" ),
+                new Shortcut( MAC ? "\u2303\u2318F" : "F11", "Full screen: only the tree (Esc leaves it)" ),
                 new Shortcut( CMD + "I", "Tree Properties (name, description, statistics)" ),
                 new Shortcut( CMD + "G  /  " + CMD + SHIFT + "G", "Next / previous search hit" ),
                 new Shortcut( CMD + "Z  /  " + CMD + SHIFT + "Z", "Undo / redo" ),
