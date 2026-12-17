@@ -848,6 +848,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A very large tree seen whole is painted in memory, to the same pixels: ");
+        if (org.forester.archaeopteryx.MemoryPaintTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("A zoom step reads each whole-tree fact once and forgets it: ");
         if (org.forester.archaeopteryx.ZoomStepTest.test()) {
             System.out.println("OK.");

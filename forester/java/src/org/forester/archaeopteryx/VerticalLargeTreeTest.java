@@ -81,6 +81,8 @@ public final class VerticalLargeTreeTest {
             cp.setCheckbox( DisplayOption.SHORTEN_LABELS, false ); // the long name below whole
             tp.getOptions().setShowOverview( false );
             tp.setOvOn( false );
+            mf.getMainPanel().getTreeFontSet().setUserFontSize( 12 ); // the same size on every platform
+            cp.displayedPhylogenyMightHaveChanged( true );
             mf.showWhole();
             for( int i = 0; ( i < 40 ) && ( tp.getYdistance() < 8 ); ++i ) {
                 cp.zoomInY( 1.5f );
@@ -149,6 +151,13 @@ public final class VerticalLargeTreeTest {
             for( int i = order.length / 2; ( i < order.length ) && ( named == null ); ++i ) {
                 if ( order[ i ].getNumberOfExternalNodes() == 8 ) {
                     named = order[ i ];
+                }
+            }
+            // the only internal name on the tree: with auto-hide on a name gives way to any other in its place, and where
+            // the others stand depends on the platform's font (red on Linux, 2026-12-17)
+            for( final PhylogenyNode n : order ) {
+                if ( n.isInternal() ) {
+                    n.setName( "" );
                 }
             }
             final String plain = named.getName();
@@ -226,6 +235,7 @@ public final class VerticalLargeTreeTest {
      *  one that does neither; the same numbers are drawn and refused. {@code skips}: whether nodes are to be skipped. */
     private static boolean matches( final MainFrame mf, final TreePanel tp, final boolean skips, final String when ) {
         boolean ok = true;
+        int ink = 0;
         for( final double at : new double[] { 0.0, 0.13, 0.5, 0.77, 1.0 } ) {
             scrollTo( mf, tp, at );
             final BufferedImage fast = paint( tp );
@@ -237,13 +247,14 @@ public final class VerticalLargeTreeTest {
             final BufferedImage reference = paint( tp );
             tp.setNoViewCullForTest( false );
             tp.setNoClaimMemoForTest( false );
-            ok &= check( ink( reference ) > 500, when + ", at " + at + ": precondition: a tree is shown" );
+            ink += ink( reference );
             ok &= check( same( fast, reference ), when + ", at " + at + ": the paint must equal the one without the shortcuts ("
                     + differing( fast, reference ) + " px differ)" );
             ok &= check( ( drawn == tp.numbersDrawnForTest() ) && ( refused == tp.numbersSuppressedForTest() ), when + ", at "
                     + at + ": the same numbers drawn and refused: " + drawn + "/" + refused + " against "
                     + tp.numbersDrawnForTest() + "/" + tp.numbersSuppressedForTest() );
         }
+        ok &= check( ink > 5000, when + ": precondition: a tree is shown (" + ink + " px of it at five places)" );
         return ok;
     }
 

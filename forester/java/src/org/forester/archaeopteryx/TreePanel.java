@@ -1302,11 +1302,90 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     final public void paintComponent(final Graphics g) {
         final Graphics2D g2d = (Graphics2D) g;
         g2d.setRenderingHints(_rendering_hints);
-        paintPhylogeny(g2d, false, false, 0, 0, 0, 0);
+        if (!paintThroughMemory(g2d)) {
+            paintPhylogeny(g2d, false, false, 0, 0, 0, 0);
+        }
         final ClockPlotWindow clock = clockPlotWindowOfThisTab();
         if (clock != null) {
             clock.treePainted(this); // an open clock plot follows the view, the colours and the selection
         }
+    }
+
+    // ---- a very large tree seen whole is painted in memory and handed to the screen once -----------------------
+    // Every line and every tip dot is a call into the graphics system, and on a screen surface (a GPU's) each costs
+    // far more than on an image in memory: a whole view of 250,000 tips took 166 ms there without dots against 72 in
+    // memory, and 277 with them (2026-12-17). So such a paint goes to an image of the view, in which a dot is written
+    // straight into the pixels -- each at its own turn, so what lies over what is as before -- and the image is drawn
+    // once. The pixels are the ones a paint to a memory image gave before (MemoryPaintTest).
+    private BufferedImage _memory_image           = null;  // the view, in device pixels; let go when a paint needs none
+    private int[]         _memory_pixels          = null;  // its pixels, only while such a paint is under way
+    private boolean       _no_memory_paint_for_test = false;
+    private boolean       _painted_in_memory      = false; // what the last paintComponent did
+    private int           _dot_rows_written       = 0;     // pixel rows of dots written into _memory_pixels by it
+
+    /** Whether the tree is shown whole and so densely that its paint is many calls for few pixels. */
+    private boolean isDenseWholeView() {
+        return (_phylogeny != null) && !_phylogeny.isEmpty()
+                && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
+                && ((2.0 * _y_distance) < LOD_MAX_ROW_SPACING);
+    }
+
+    /** The whole number of device pixels to a pixel of {@code t}, where it only scales and shifts by whole pixels
+     *  (a screen's does), else 0: an image at that scale then falls on the device's pixels one to one. */
+    private static int wholeScale(final AffineTransform t) {
+        final int scale = (int) Math.round(t.getScaleX());
+        return ((t.getShearX() == 0) && (t.getShearY() == 0) && (t.getScaleX() == t.getScaleY())
+                && (t.getScaleX() == scale) && (scale >= 1) && (scale <= 4)
+                && (t.getTranslateX() == Math.rint(t.getTranslateX()))
+                && (t.getTranslateY() == Math.rint(t.getTranslateY()))) ? scale : 0;
+    }
+
+    /** Paints the view through an image in memory; false (nothing painted) where that is not the better way. */
+    private boolean paintThroughMemory(final Graphics2D g) {
+        final Rectangle vr = getVisibleRect();
+        final int scale = wholeScale(g.getTransform());
+        _painted_in_memory = false;
+        _dot_rows_written = 0;
+        if (_no_memory_paint_for_test || (scale == 0) || vr.isEmpty() || !isDenseWholeView()) {
+            _memory_image = null;
+            return false;
+        }
+        final int w = vr.width * scale;
+        final int h = vr.height * scale;
+        if ((_memory_image == null) || (_memory_image.getWidth() != w) || (_memory_image.getHeight() != h)) {
+            _memory_image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        }
+        final Graphics2D m = _memory_image.createGraphics();
+        try {
+            m.setRenderingHints(g.getRenderingHints());
+            m.setFont(g.getFont());
+            m.scale(scale, scale);
+            m.translate(-vr.x, -vr.y);
+            m.setClip(vr); // all of the view, also when g wants a part: g's own clip keeps it to that
+            _memory_pixels = ((java.awt.image.DataBufferInt) _memory_image.getRaster().getDataBuffer()).getData();
+            paintPhylogeny(m, false, false, 0, 0, 0, 0);
+        } finally {
+            _memory_pixels = null;
+            m.dispose();
+        }
+        g.drawImage(_memory_image, vr.x, vr.y, vr.width, vr.height, null);
+        _painted_in_memory = true;
+        return true;
+    }
+
+    /** Test hook: paints that never go through memory, the reference the others must equal. */
+    final void setNoMemoryPaintForTest(final boolean none) {
+        _no_memory_paint_for_test = none;
+    }
+
+    /** Test hook: whether the last paintComponent went through memory: the rows of dots it wrote there, else -1. */
+    final int dotRowsWrittenInMemoryForTest() {
+        return _painted_in_memory ? _dot_rows_written : -1;
+    }
+
+    /** Test hook: whether an image of the view is held. */
+    final boolean holdsMemoryImageForTest() {
+        return _memory_image != null;
     }
 
     public final void setEdited(final boolean edited) {
@@ -12408,26 +12487,225 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // is on) -- so the two together make a color+size two-attribute figure on one dot.
     private void drawPropertyColorDot(final Graphics2D g, final PhylogenyNode node) {
         final Color color = propertyDotColor(node);
-        // size the dot by value only when this node actually HAS a size value; a value-less tip in size-only
-        // mode draws nothing (like Color-by), so "no data" stays distinct from the smallest value
-        final boolean size = isSizeByProperty() && node.isExternal() && _property_size_scale.hasValueFor(node);
-        if (!size && (color == null)) {
+        final int d = propertyDotDiameter(node, color);
+        if (d == 0) {
             return; // nothing to draw
         }
-        final float base = baseDotSize();
-        final int d = Math.max(1, Math.round(size ? _property_size_scale.diameterFor(node, base) : base));
         final Color saved = g.getColor();
         g.setColor((color != null) ? color : getTreeColorSet().getSequenceColor()); // neutral ink when size-only
         final int dot_x = (int) node.getXcoord() - (d / 2);
         final int dot_y = (int) node.getYcoord() - (d / 2);
-        final BufferedImage image = _dots_from_images ? dotImage(g, g.getTransform(), g.getColor(), d) : null;
+        final DotImage image = _dots_from_images ? dotImage(g, g.getTransform(), g.getColor(), d) : null;
         if (image != null) {
-            g.drawImage(image, dot_x, dot_y, d, d, null);
+            g.drawImage(image._image, dot_x, dot_y, d, d, null);
             ++_dot_images_drawn;
         } else if (!(_dots_from_images && drawTurnedDotCopy(g, dot_x, dot_y, d))) {
             g.fillOval(dot_x, dot_y, d, d);
         }
         g.setColor(saved);
+    }
+
+    /** The diameter of {@code node}'s dot, whose Color-by colour is {@code color} (null = none); 0 for no dot. */
+    private int propertyDotDiameter(final PhylogenyNode node, final Color color) {
+        // size the dot by value only when this node actually HAS a size value; a value-less tip in size-only
+        // mode draws nothing (like Color-by), so "no data" stays distinct from the smallest value
+        final boolean size = isSizeByProperty() && node.isExternal() && _property_size_scale.hasValueFor(node);
+        if (!size && (color == null)) {
+            return 0;
+        }
+        final float base = baseDotSize();
+        return Math.max(1, Math.round(size ? _property_size_scale.diameterFor(node, base) : base));
+    }
+
+    // ---- the tip dots of a paint that goes to memory (paintThroughMemory) ---------------------------------------
+    // 250,000 dots lie some forty deep on the pixels of one window: four in five of their pixel rows end up under the
+    // solid middle of a later dot. Where each dot goes is known before the first is drawn (the layout pass), so the
+    // dots are gone through from the last to the first, and a row is written only if a pixel of it is still to be
+    // seen. Whatever is drawn between two dots is under the later one as well, so the picture is the same. With the
+    // root at the top or bottom the tips follow each other sideways, and a "row" is a COLUMN of pixels.
+    private boolean _dots_planned = false; // for the node loop under way
+    private byte[]  _dot_d        = null;  // by paint index: the diameter; 0 = no dot; DOT_UNPLANNED = draw it as ever
+    private int[]   _dot_x        = null;  // the corner, in the memory image's pixels
+    private int[]   _dot_y        = null;
+    private long[]  _dot_rows     = null;  // the pixel rows (columns) to write, a bit each
+    private static final byte DOT_UNPLANNED = -1;
+
+    /** Plans the dots of the paint under way, every node having its place. */
+    private void planDots(final Graphics2D g) {
+        final PhylogenyNode[] nodes = _nodes_in_preorder;
+        final int n = nodes.length;
+        if ((_dot_d == null) || (_dot_d.length != n)) {
+            _dot_d = new byte[n];
+            _dot_x = new int[n];
+            _dot_y = new int[n];
+            _dot_rows = new long[n];
+        }
+        final AffineTransform t = g.getTransform();
+        final AffineTransform at = isVerticalOrientation() ? uprightFrameOf(t) : t;
+        final int scale = (at == null) ? 0 : wholeScale(at);
+        final int w = _memory_image.getWidth();
+        final int h = _memory_image.getHeight();
+        final boolean columns = isVerticalOrientation();
+        final int stride = ((columns ? h : w) >> 6) + 2; // a word to spare: a dot's row may begin in the last one
+        final long[] solid = new long[stride * (columns ? w : h)]; // the pixels a later dot covers for good
+        final int[] subtree = lodSubtreeSizes(); // of one node: a tip, told without a look at the node
+        final boolean pies = isShowAncestralPies() && (_ancestral_pie_dist != null);
+        final Color saved = g.getColor();
+        for (int i = n - 1; i >= 0; --i) {
+            _dot_d[i] = 0;
+            if (subtree[i] != 1) {
+                continue;
+            }
+            final PhylogenyNode node = nodes[i];
+            if (!node.isExternal() || node.isCollapse()) {
+                continue;
+            }
+            _paint_index = i; // the colours are remembered by it
+            final Color color = propertyDotColor(node);
+            final int d = propertyDotDiameter(node, color);
+            if (d == 0) {
+                continue;
+            }
+            _dot_d[i] = DOT_UNPLANNED;
+            final Color ink = (color != null) ? color : getTreeColorSet().getSequenceColor();
+            final int size = d * scale;
+            if ((scale == 0) || (size > 64) || (ink.getAlpha() != 255)) {
+                continue;
+            }
+            double x = (int) node.getXcoord() - (d / 2);
+            double y = (int) node.getYcoord() - (d / 2);
+            if (at != t) {
+                _dot_corner_a.setLocation(x, y);
+                _dot_corner_b.setLocation(x + d, y + d);
+                _orientation_R.transform(_dot_corner_a, _dot_corner_a);
+                _orientation_R.transform(_dot_corner_b, _dot_corner_b);
+                x = Math.min(_dot_corner_a.x, _dot_corner_b.x);
+                y = Math.min(_dot_corner_a.y, _dot_corner_b.y);
+            }
+            final int px = (int) ((x * scale) + at.getTranslateX());
+            final int py = (int) ((y * scale) + at.getTranslateY());
+            if ((x != Math.rint(x)) || (y != Math.rint(y)) || (px < 0) || (py < 0) || ((px + size) > w)
+                    || ((py + size) > h)) {
+                continue; // not wholly in view: the loop asks whether it is seen. One that is needs no asking
+            }
+            if (pies && _ancestral_pie_dist.containsKey(node)) {
+                _dot_d[i] = 0;
+                continue;
+            }
+            final DotShape shape = dotShape(g, at, d, size, columns);
+            if (shape == null) {
+                continue;
+            }
+            long rows = 0;
+            final int along = columns ? py : px;
+            final int shift = along & 63;
+            for (int r = 0, o = ((columns ? px : py) * stride) + (along >> 6); r < size; ++r, o += stride) {
+                final long covered = (solid[o] >>> shift) | ((shift == 0) ? 0 : (solid[o + 1] << (64 - shift)));
+                if ((shape._ink[r] & ~covered) != 0) {
+                    rows |= 1L << r;
+                    solid[o] |= shape._solid[r] << shift;
+                    if (shift != 0) {
+                        solid[o + 1] |= shape._solid[r] >>> (64 - shift);
+                    }
+                }
+            }
+            _dot_d[i] = (byte) d;
+            _dot_x[i] = px;
+            _dot_y[i] = py;
+            _dot_rows[i] = rows;
+        }
+        g.setColor(saved);
+        _paint_index = -1;
+        _dots_planned = true;
+    }
+
+    /** Writes the planned dot of the node the loop is at; false where it has to be drawn as ever. */
+    private boolean writePlannedDot(final Graphics2D g, final PhylogenyNode node) {
+        final int i = _paint_index;
+        final int d = _dot_d[i];
+        if (d == DOT_UNPLANNED) {
+            return false;
+        }
+        if ((d == 0) || (_dot_rows[i] == 0)) {
+            return true;
+        }
+        final Color color = propertyDotColor(node);
+        final Color ink = (color != null) ? color : getTreeColorSet().getSequenceColor();
+        final AffineTransform t = g.getTransform();
+        final boolean vertical = isVerticalOrientation();
+        final DotImage image = dotImage(g, vertical ? uprightFrameOf(t) : t, ink, d);
+        if (image == null) {
+            return false;
+        }
+        writeDot(image.pixels(), d * _dot_shapes_scale, _dot_x[i], _dot_y[i], _dot_rows[i], vertical);
+        return true;
+    }
+
+    /** Writes rows (or columns) of a dot over the memory image's pixels: what drawing its image there does, to the
+     *  last bit (each channel s + d * (255 - alpha) / 255, rounded). */
+    private void writeDot(final int[] dot, final int size, final int x, final int y, final long rows,
+                          final boolean columns) {
+        final int[] to = _memory_pixels;
+        final int w = _memory_image.getWidth();
+        final int corner = (y * w) + x;
+        final int to_step = columns ? w : 1; // from pixel to pixel along a row
+        final int dot_step = columns ? size : 1;
+        for (long left = rows; left != 0; left &= left - 1) {
+            final int r = Long.numberOfTrailingZeros(left);
+            int o = corner + (r * (columns ? 1 : w));
+            int s = r * (columns ? 1 : size);
+            for (int c = 0; c < size; ++c, o += to_step, s += dot_step) {
+                final int over = dot[s];
+                final int alpha = over >>> 24;
+                if (alpha == 255) {
+                    to[o] = over;
+                } else if (alpha != 0) {
+                    final int under = to[o];
+                    final int rb = ((under & 0xff00ff) * (255 - alpha)) + 0x800080;
+                    final int gr = (((under >>> 8) & 0xff) * (255 - alpha)) + 0x80;
+                    to[o] = (over & 0xffffff) + (((rb + ((rb >>> 8) & 0xff00ff)) >>> 8) & 0xff00ff)
+                            + ((gr + (gr >>> 8)) & 0xff00);
+                }
+            }
+            ++_dot_rows_written;
+        }
+    }
+
+    /** Which pixels of a disc, row by row (or column by column: at 156 of 266 sizes a disc's are not its rows), bear
+     *  ink, and which are solid: the same in every opaque colour. */
+    private static final class DotShape {
+        private final long[] _ink;
+        private final long[] _solid;
+
+        private DotShape(final int[] pixels, final int size, final boolean columns) {
+            _ink = new long[size];
+            _solid = new long[size];
+            for (int i = 0; i < (size * size); ++i) {
+                final int alpha = pixels[i] >>> 24;
+                final int row = columns ? (i % size) : (i / size);
+                final long bit = 1L << (columns ? (i / size) : (i % size));
+                _ink[row] |= (alpha > 0) ? bit : 0;
+                _solid[row] |= (alpha == 255) ? bit : 0;
+            }
+        }
+    }
+
+    private final DotShape[] _dot_shapes         = new DotShape[65]; // by diameter, at the scale and way below
+    private int              _dot_shapes_scale   = 0;
+    private boolean          _dot_shapes_columns = false;
+
+    private DotShape dotShape(final Graphics2D g, final AffineTransform at, final int d, final int size,
+                              final boolean columns) {
+        if ((_dot_shapes_scale != (size / d)) || (_dot_shapes_columns != columns)) {
+            java.util.Arrays.fill(_dot_shapes, null);
+            _dot_shapes_scale = size / d;
+            _dot_shapes_columns = columns;
+        }
+        if (_dot_shapes[d] == null) {
+            final DotImage image = dotImage(g, at, Color.BLACK, d);
+            _dot_shapes[d] = (image == null) ? null : new DotShape(image.pixels(), size, columns);
+        }
+        return _dot_shapes[d];
     }
 
     /** Root top / bottom: copies the disc upright, where the quarter turn puts its box; false where it cannot (then
@@ -12448,15 +12726,34 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((ux != Math.rint(ux)) || (uy != Math.rint(uy))) {
             return false;
         }
-        final BufferedImage image = dotImage(g, upright, g.getColor(), d);
+        final DotImage image = dotImage(g, upright, g.getColor(), d);
         if (image == null) {
             return false;
         }
         g.setTransform(upright);
-        g.drawImage(image, (int) ux, (int) uy, d, d, null);
+        g.drawImage(image._image, (int) ux, (int) uy, d, d, null);
         g.setTransform(t);
         ++_dot_images_drawn;
         return true;
+    }
+
+    /** A disc drawn once, and its pixels (premultiplied ARGB) once they are asked for. */
+    private static final class DotImage {
+        private final BufferedImage _image;
+        private int[]               _pixels = null;
+
+        private DotImage(final BufferedImage image) {
+            _image = image;
+        }
+
+        private int[] pixels() {
+            if (_pixels == null) {
+                final int n = _image.getWidth();
+                // a copy: handing out the image's own array would stop the graphics system from keeping it on the GPU
+                _pixels = (int[]) _image.getRaster().getDataElements(0, 0, n, n, null);
+            }
+            return _pixels;
+        }
     }
 
     /**
@@ -12491,7 +12788,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private boolean                 _no_dot_images_for_test = false;
     private int                     _dot_images_drawn       = 0;
     private int                     _dot_colors_looked_up   = 0;
-    private final Map<Long, BufferedImage> _dot_images      = new HashMap<>();
+    private final Map<Long, DotImage> _dot_images      = new HashMap<>();
     private Object                  _dot_images_aa          = null;
     private Object                  _dot_images_rendering   = null;
     private int                     _dot_images_scale       = 0;
@@ -12557,12 +12854,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * transform that turns, shears, scales unevenly or by a fraction, or leaves the disc's corner between pixels; no
      * antialiasing; a composite other than plain "over".
      */
-    private BufferedImage dotImage(final Graphics2D g, final AffineTransform at, final Color color, final int d) {
-        final double sx = at.getScaleX();
-        final int scale = (int) Math.round(sx);
-        if ((at.getShearX() != 0) || (at.getShearY() != 0) || (sx != at.getScaleY()) || (scale < 1) || (scale > 4)
-                || (sx != scale) || (at.getTranslateX() != Math.rint(at.getTranslateX()))
-                || (at.getTranslateY() != Math.rint(at.getTranslateY())) || (d > 64)
+    private DotImage dotImage(final Graphics2D g, final AffineTransform at, final Color color, final int d) {
+        final int scale = wholeScale(at);
+        if ((scale == 0) || (d > 64)
                 || !(g.getComposite() instanceof java.awt.AlphaComposite)
                 || (((java.awt.AlphaComposite) g.getComposite()).getRule() != java.awt.AlphaComposite.SRC_OVER)
                 || (((java.awt.AlphaComposite) g.getComposite()).getAlpha() != 1f)) {
@@ -12581,18 +12875,19 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _dot_images_scale = scale;
         }
         final Long key = (((long) color.getRGB()) << 8) | d;
-        BufferedImage image = _dot_images.get(key);
-        if (image == null) {
-            image = new BufferedImage(d * scale, d * scale, BufferedImage.TYPE_INT_ARGB_PRE);
+        DotImage dot = _dot_images.get(key);
+        if (dot == null) {
+            final BufferedImage image = new BufferedImage(d * scale, d * scale, BufferedImage.TYPE_INT_ARGB_PRE);
             final Graphics2D gi = image.createGraphics();
             gi.setRenderingHints(g.getRenderingHints());
             gi.scale(scale, scale);
             gi.setColor(color);
             gi.fillOval(0, 0, d, d);
             gi.dispose();
-            _dot_images.put(key, image);
+            dot = new DotImage(image);
+            _dot_images.put(key, dot);
         }
-        return image;
+        return dot;
     }
 
     // Default number of categorical-legend rows shown before "+N more"; the user can expand (show all) or
@@ -18795,16 +19090,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private void paintPropertyDotRectangular(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
                                              final boolean to_graphics_file) {
+        if (_dots_planned && writePlannedDot(g, node)) {
+            return;
+        }
+        if (isShowsPropertyDot(node, !to_graphics_file && !to_pdf)) {
+            drawPropertyColorDot(g, node);
+        }
+    }
+
+    /** Whether the rectangular family draws a Color-by / Size-by dot at this tip, if it has a value for one. */
+    private boolean isShowsPropertyDot(final PhylogenyNode node, final boolean to_screen) {
         if ((!isColorByProperty() && !isSizeByProperty()) || !isShowExternalDataForThisTab()) {
-            return;
+            return false;
         }
-        if (isNodeDataInvisible(node) && !to_graphics_file && !to_pdf) {
-            return;
+        if (to_screen && isNodeDataInvisible(node)) {
+            return false;
         }
-        if (isShowAncestralPies() && (_ancestral_pie_dist != null) && _ancestral_pie_dist.containsKey(node)) {
-            return;
-        }
-        drawPropertyColorDot(g, node);
+        return !(isShowAncestralPies() && (_ancestral_pie_dist != null) && _ancestral_pie_dist.containsKey(node));
     }
 
     /** Draws the Color-by / Size-by tip dot at each node in a RADIAL (circular/unrooted) layout -- the rectangular
@@ -23430,10 +23732,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (_tl_refused_for_test != null) {
                 _tl_refused_for_test.clear();
             }
+            final boolean plan_dots = (_memory_pixels != null) && _dots_from_images && isShowExternalDataForThisTab()
+                    && (isColorByProperty() || isSizeByProperty());
+            if ((_tl_on || plan_dots) && !lod) {
+                layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
+            }
+            if (plan_dots) {
+                planDots(g);
+            }
             if (_tl_on) {
-                if (!lod) {
-                    layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
-                }
                 gatherTipLabels(hide, dynamic_hiding_factor);
             } else {
                 _tl_n = 0;
@@ -23476,6 +23783,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _claim_memo_on = false;
                 _tl_on = false;
                 _lod_no_branches = false;
+                _dots_planned = false;
                 _paint_index = -1;
                 _paint_visible = null;
                 _paint_visible_device = null;
