@@ -148,7 +148,11 @@ public class MainPanel extends JPanel implements ComponentListener {
             // the shared checkboxes show the CURRENT tab, which this now is -- without this they would still show
             // the previous tab's toggles while the tree drew the restored figure's
             getControlPanel().reseedDisplayDataFromCurrentTab();
+            // ...and so do the layout row and the zoom buttons
+            getControlPanel().syncLayoutButtons();
+            getControlPanel().updateZoomButtonsForLayout();
             if (getMainFrame() != null) {
+                getMainFrame().refreshOpenSettingsDialog();
                 getMainFrame().syncMatrixColumnOrderMenu(); // the figure may have set this tab to Manual
             }
         }

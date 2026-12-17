@@ -992,7 +992,7 @@ final class SettingsDialog extends JDialog {
     }
 
     /** The tip-label angle is a vertical-orientation setting, so it is live only for a rectangular root-top/bottom. */
-    private boolean tipLabelAngleApplies() {
+    boolean tipLabelAngleApplies() {
         // the CURRENT TAB's orientation: the tip-label angle applies to the tree being looked at, not to the
         // default a future tab would open with
         final TreePanel tp = _mf.getCurrentTreePanel();
@@ -1002,6 +1002,9 @@ final class SettingsDialog extends JDialog {
     }
 
     private boolean isRadialStyleSelected() {
+        if ( _mf.getCurrentTreePanel() != null ) {
+            return _mf.getCurrentTreePanel().isRadialLayout(); // a saved figure's layout is not the Type menu's
+        }
         return ( ( _mf._circular_type_cbmi != null ) && _mf._circular_type_cbmi.isSelected() )
                 || ( ( _mf._unrooted_type_cbmi != null ) && _mf._unrooted_type_cbmi.isSelected() );
     }

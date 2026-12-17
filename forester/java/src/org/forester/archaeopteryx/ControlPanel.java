@@ -3496,7 +3496,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             }
         }
         final JCheckBoxMenuItem target = typeMenuItemFor(kind, mf);
-        if ((target != null) && !target.isSelected()) {
+        if ((target != null) && (!target.isSelected() || !drawsStyle(tp, styleFor(kind)))) {
             target.doClick(); // MainFrame.typeChanged runs the whole established apply chain
         }
         else if (orientation_changed) {
@@ -3514,6 +3514,25 @@ final class ControlPanel extends JPanel implements ActionListener {
             updateZoomButtonsForLayout();
         }
         mf.refreshOpenSettingsDialog(); // the Rectangular-style dropdown greys out for the radial layouts
+    }
+
+    /** Whether {@code tp} is drawn in {@code style} (true with no tree). The Type menu cannot answer for a tree opened
+     *  with a saved figure: it holds the style a NEW tree opens in, kept between sessions, and a figure's layout is its
+     *  own tab's only ({@link MainPanel#addPhylogenyInNewTab}). */
+    private static boolean drawsStyle(final TreePanel tp, final Options.PHYLOGENY_GRAPHICS_TYPE style) {
+        return (tp == null) || (tp.getPhylogenyGraphicsType() == style);
+    }
+
+    /** The style a layout button draws in; a rectangular button returns to the remembered sub-style. */
+    private Options.PHYLOGENY_GRAPHICS_TYPE styleFor(final LayoutIcon.Kind kind) {
+        switch (kind) {
+            case CIRCULAR:
+                return Options.PHYLOGENY_GRAPHICS_TYPE.CIRCULAR;
+            case UNROOTED:
+                return Options.PHYLOGENY_GRAPHICS_TYPE.UNROOTED;
+            default:
+                return _last_rectangular_style;
+        }
     }
 
     /** The hidden Type-menu item a layout button drives; a rectangular button returns to the remembered sub-style. */
@@ -3571,7 +3590,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             return; // radial: remembered, applied on the way back to a rectangular layout
         }
         final JCheckBoxMenuItem item = rectangularMenuItem(style, mf);
-        if ((item != null) && !item.isSelected()) {
+        if ((item != null) && (!item.isSelected() || !drawsStyle(tp, style))) {
             item.doClick();
         }
     }

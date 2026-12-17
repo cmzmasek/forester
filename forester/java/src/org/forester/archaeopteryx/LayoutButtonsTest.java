@@ -68,6 +68,7 @@ public final class LayoutButtonsTest {
                 && run( new Phylogeny[] { tree(), tree() }, LayoutButtonsTest::perTabDisplayTypeSurvivesTabSwitch )
                 && run( new Phylogeny[] { tree() }, LayoutButtonsTest::newTreeResyncsLayoutRow )
                 && run( new Phylogeny[] { tree() }, LayoutButtonsTest::derivedTabInheritsStoredType )
+                && run( new Phylogeny[] { tree() }, LayoutButtonsTest::everyButtonWorksOnASavedFigure )
                 && run( new Phylogeny[] { demoTree( "domain-architectures.xml" ) }, LayoutButtonsTest::rectangularRefitOnReturn );
     }
 
@@ -106,6 +107,84 @@ public final class LayoutButtonsTest {
                         + ") -- with the radial reach the domain track lands on the names" );
             }
         }
+    }
+
+    /**
+     * A tree whose saved figure names a layout opens in it while the Type menu keeps the layout a new tree opens in.
+     * Until 2026-12-16 a layout button asked that menu alone, so "root left" did nothing on a tree opened unrooted or
+     * circular, and the row showed root left. Every saved layout against every button, each on a fresh tab; and the
+     * figure's layout must not become what new trees open in.
+     */
+    private static void everyButtonWorksOnASavedFigure( final MainFrame frame, final boolean[] ok ) {
+        final ControlPanel cp = frame.getMainPanel().getControlPanel();
+        final javax.swing.JTabbedPane tabs = frame.getMainPanel().getTabbedPane();
+        final PHYLOGENY_GRAPHICS_TYPE[] styles = { PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR, PHYLOGENY_GRAPHICS_TYPE.ROUNDED,
+                PHYLOGENY_GRAPHICS_TYPE.CIRCULAR, PHYLOGENY_GRAPHICS_TYPE.UNROOTED };
+        for( final PHYLOGENY_GRAPHICS_TYPE style : styles ) {
+            for( final TREE_ORIENTATION o : new TREE_ORIENTATION[] { TREE_ORIENTATION.ROOT_LEFT, TREE_ORIENTATION.ROOT_TOP } ) {
+                final LayoutIcon.Kind opened = ControlPanel.layoutKindFor( style, o );
+                for( final LayoutIcon.Kind kind : LayoutIcon.Kind.values() ) {
+                    tabs.setSelectedIndex( 0 );
+                    click( cp, LayoutIcon.Kind.ROOT_LEFT );
+                    final PHYLOGENY_GRAPHICS_TYPE for_new_trees = PHYLOGENY_GRAPHICS_TYPE.EURO_STYLE; // no figure's here
+                    frame.getOptions().setPhylogenyGraphicsType( for_new_trees );
+                    final TreePanel tp = openFigure( frame, style, o );
+                    final String l = "a figure saved " + style + " " + o;
+                    if ( ( tp.getPhylogenyGraphicsType() != style ) || ( tp.getTreeOrientation() != o ) ) {
+                        fail( ok, "precondition: " + l + " opens so, got " + tp.getPhylogenyGraphicsType() );
+                    }
+                    if ( cp.selectedLayoutKind() != opened ) {
+                        fail( ok, l + " opens with " + opened + " lit, got " + cp.selectedLayoutKind() );
+                    }
+                    if ( ( cp.getZoomInXButtonForTest().getIcon() != null ) != tp.isRadialLayout() ) {
+                        fail( ok, l + " opens with the zoom buttons of its layout" );
+                    }
+                    if ( frame.getOptions().getPhylogenyGraphicsType() != for_new_trees ) {
+                        fail( ok, l + " does not change the layout new trees open in" );
+                    }
+                    click( cp, kind );
+                    if ( ( ControlPanel.layoutKindFor( tp.getPhylogenyGraphicsType(), tp.getTreeOrientation() ) != kind )
+                            || ( cp.selectedLayoutKind() != kind ) ) {
+                        fail( ok, l + ": the " + kind + " button draws it so, got " + tp.getPhylogenyGraphicsType() + " "
+                                + tp.getTreeOrientation() + ", lit " + cp.selectedLayoutKind() );
+                    }
+                }
+            }
+        }
+        // the Settings side: the sub-style dropdown on a figure's rounded tree, and the tip-label angle, which a circle
+        // saved with root top has not
+        tabs.setSelectedIndex( 0 );
+        click( cp, LayoutIcon.Kind.ROOT_LEFT );
+        final TreePanel rounded = openFigure( frame, PHYLOGENY_GRAPHICS_TYPE.ROUNDED, TREE_ORIENTATION.ROOT_LEFT );
+        if ( cp.getRectangularStyle() != PHYLOGENY_GRAPHICS_TYPE.ROUNDED ) {
+            fail( ok, "a figure saved rounded: the style in force is rounded, got " + cp.getRectangularStyle() );
+        }
+        frame.setSelectedTypeInTypeMenu( PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR ); // new trees open square, as by default
+        cp.setRectangularStyle( PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
+        if ( rounded.getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR ) {
+            fail( ok, "a figure saved rounded: Square in the Settings draws it square, got " + rounded.getPhylogenyGraphicsType() );
+        }
+        final SettingsDialog settings = new SettingsDialog( frame );
+        try {
+            for( final PHYLOGENY_GRAPHICS_TYPE style : styles ) {
+                tabs.setSelectedIndex( 0 );
+                final boolean radial = openFigure( frame, style, TREE_ORIENTATION.ROOT_TOP ).isRadialLayout();
+                if ( settings.tipLabelAngleApplies() == radial ) {
+                    fail( ok, "a figure saved " + style + " with root top: the tip-label angle applies: " + !radial );
+                }
+            }
+        }
+        finally {
+            settings.dispose();
+        }
+    }
+
+    /** {@code tree()} saved with that layout, opened as a file is: in a new tab of the running window. */
+    private static TreePanel openFigure( final MainFrame frame, final PHYLOGENY_GRAPHICS_TYPE style, final TREE_ORIENTATION o ) {
+        final Phylogeny phy = tree();
+        FigureSpec.writeToTree( phy, FigureSpec.parse( "v1;layout=" + style.name() + ";orientation=" + o.name() ) );
+        AptxUtil.addPhylogeniesToTabs( new Phylogeny[] { phy }, "figure", null, frame.getConfiguration(), frame.getMainPanel() );
+        return frame.getMainPanel().getCurrentTreePanel();
     }
 
     private static Phylogeny demoTree( final String name ) {
