@@ -9209,6 +9209,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _hover_card_cell = null;
             _hover_card_domain = null;
             _hover_card_gene = null;
+            _hover_card_mark = null;
             stopHoverCardFade();
             repaint();
         }
@@ -9279,6 +9280,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _hover_card_node = node;
         _hover_card_cell = null;
         _hover_card_domain = null;
+        _hover_card_gene = null;
+        _hover_card_mark = null;
         _hover_card_x = e.getX();
         _hover_card_y = e.getY();
         _hover_card_shown_at = System.currentTimeMillis();
@@ -9307,6 +9310,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _hover_card_node = null;
         _hover_card_cell = cell;
         _hover_card_domain = null;
+        _hover_card_gene = null;
+        _hover_card_mark = null;
         _hover_card_x = e.getX();
         _hover_card_y = e.getY();
         _hover_card_shown_at = System.currentTimeMillis();
@@ -9340,6 +9345,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _hover_card_node = null;
         _hover_card_cell = null;
         _hover_card_domain = hit;
+        _hover_card_gene = null;
+        _hover_card_mark = null;
         _hover_card_x = e.getX();
         _hover_card_y = e.getY();
         _hover_card_shown_at = System.currentTimeMillis();
@@ -18141,6 +18148,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _hover_card_cell = null;
         _hover_card_domain = null;
         _hover_card_gene = hit;
+        _hover_card_mark = null;
         _hover_card_x = e.getX();
         _hover_card_y = e.getY();
         _hover_card_shown_at = System.currentTimeMillis();
@@ -18703,8 +18711,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         paintFoundNodeHalos(g, to_pdf, to_graphics_file); // pulsing (screen) / static-glow (export) hit halos
     }
 
-    private void paintCladeBands(final Graphics2D g) {
-        forgetCladeBoxNames();
+    private void paintCladeBands(final Graphics2D g, final boolean screen) {
+        startCladeMarks(screen);
         if (!hasCladeBands()) {
             return;
         }
@@ -18720,24 +18728,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    /** Radial space (px) reserved OUTSIDE the tip labels for the circular clade marks: BARS/BRACKETS the arcs (a long
-     *  taxon label riding the spoke past the outermost may still overflow -- a known limitation, like the rectangular
-     *  label reach); named BOXES the gap and the names riding past the sectors. 0 for boxes named in the legend (the
+    /** Radial space (px) reserved OUTSIDE the tip labels for the circular clade marks: BARS/BRACKETS the arcs (a
+     *  name past the outermost one that would reach off the canvas is left out, {@link #cladeNameCut}); named BOXES the gap and the names riding past the sectors. 0 for boxes named in the legend (the
      *  sectors sit within the labels) or when no clade bands are shown. */
     private int circularCladeBandReserve() {
         if ((getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) || !hasCladeBands()) {
             return 0;
         }
         // Every level's ring must be inside the reserve, and so must every label EXCEPT the outermost column's --
-        // that last one riding past the edge is the pre-existing, documented limitation above, and reserving it
-        // now would shrink every single-level circular tree for no reason. The shaded boxes' names, when drawn
+        // reserving that last one halved the tree on a page (measured 2026-12-16), so a name that reaches past
+        // the canvas is left out instead (cladeNameCut). The shaded boxes' names, when drawn
         // beside them, ARE reserved: there they are the only key (no legend), and a cut name names nothing.
         final java.util.List<CladeLevel> levels = paintOrder();
         double r = 0;
         for (int i = 0; i < levels.size(); ++i) {
             r += circularCladeLevelRadialExtent(levels.get(i));
             if ((i == (levels.size() - 1)) && !levels.get(i).isBox()) {
-                r -= maxCladeLabelWidth(levels.get(i)); // the outermost column's label may still overflow, as before
+                r -= maxCladeLabelWidth(levels.get(i)); // the outermost column's names get no room
             }
         }
         return (int) Math.ceil(r);
@@ -18790,8 +18797,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * colour (brackets carry no colour). Every level, finest first: a broader clade's mark goes past the marks of the
      * clades inside it, as the other layouts nest their columns (shaded boxes are one level everywhere).
      */
-    private void paintCladeBandsUnrooted(final Graphics2D g, final Rectangle canvas) {
-        forgetCladeBoxNames();
+    private void paintCladeBandsUnrooted(final Graphics2D g, final Rectangle canvas, final boolean screen) {
+        startCladeMarks(screen);
         if (!hasCladeBands()) {
             return;
         }
@@ -18799,8 +18806,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (levels.isEmpty()) {
             return;
         }
-        final Font font = getTreeFontSet().getLargeFont();
-        final FontMetrics fm = getFontMetricsForLargeDefaultFont();
+        final Font font = cladeNameFont();
+        final FontMetrics fm = cladeNameMetrics();
         // what a name keeps clear of: the names placed before it, and every label this pass laid out (one Auto-hide
         // dropped too: a neighbour's drawn label stands there) -- a name at its wedge's mouth reaches sideways
         // across the neighbouring wedges, whose labels can reach farther out than its own clade's
@@ -18846,7 +18853,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             // the names: at the mouth of each wedge, read away from the root, placed largest clade first; moved
             // further out along the spoke, a line at a time, while it would touch a name placed before it or a label,
-            // and left out when six lines out are not clear either
+            // and left out when six lines out are not clear either, or when the wedge is narrower at its mouth than the
+            // name's size: the clade then keeps its bar's or bracket's square alone, which names it on its hover card
             queued.sort((x, y) -> Integer.compare(((CladeBand) y[0]).getRoot().getNumberOfExternalNodes(),
                     ((CladeBand) x[0]).getRoot().getNumberOfExternalNodes()));
             for (final Object[] q : queued) {
@@ -18858,9 +18866,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final boolean right = Math.cos(mid) >= 0;
                 final int tw = mark + fm.stringWidth(band.getTaxon());
                 final int th = fm.getHeight();
+                final boolean has_room = cladeNameHasRoom((wedge[1] - wedge[0]) * (r + CLADE_BAR_GAP));
                 Rectangle2D box = null;
                 Rectangle2D mouth = null;
-                for (int step = 0; step <= 6; ++step) {
+                for (int step = 0; has_room && (step <= 6); ++step) {
                     final double out = r + CLADE_BAR_GAP + (step * th);
                     final double px = root.getXcoord() + (out * Math.cos(mid));
                     final double py = root.getYcoord() + (out * Math.sin(mid));
@@ -18879,7 +18888,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     }
                 }
                 if (box == null) {
-                    noteCladeBoxNameLeftOut(band.getTaxon(), mouth);
+                    if (has_room) {
+                        noteCladeBoxNameLeftOut(band.getTaxon(), mouth);
+                    }
+                    else {
+                        _clade_names_no_room.add(band.getTaxon());
+                    }
+                    if (boxes) {
+                        noteCladeMark(unrootedSector(root.getXcoord(), root.getYcoord(), r, wedge[0], wedge[1]), band, level);
+                    }
+                    else {
+                        names.add(drawUnrootedMarkAlone(g, canvas, level, band, mid, r + CLADE_BAR_GAP, names));
+                    }
                     continue;
                 }
                 names.add(box);
@@ -18888,6 +18908,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     drawUnrootedCladeMark(g, level.getStyle(), band.getColor(),
                             right ? box.getX() : (box.getMaxX() - CLADE_BAR_WIDTH),
                             box.getCenterY() - (CLADE_BAR_WIDTH / 2.0));
+                    noteCladeMark(new Rectangle2D.Double(right ? box.getX() : (box.getMaxX() - CLADE_BAR_WIDTH),
+                            box.getCenterY() - (CLADE_BAR_WIDTH / 2.0), CLADE_BAR_WIDTH, CLADE_BAR_WIDTH), band, level);
                 }
                 g.setFont(font);
                 g.setColor(getTreeColorSet().getSequenceColor());
@@ -18898,6 +18920,31 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             finer += unrootedCladeLevelExtent(level);
         }
+    }
+
+    /** The square of a clade left without its name, at radius {@code r} of its spoke {@code mid} or the first place
+     *  farther out that is clear of {@code names} and the labels (at {@code r} when none is); returns its place. */
+    private Rectangle2D drawUnrootedMarkAlone(final Graphics2D g, final Rectangle canvas, final CladeLevel level,
+                                              final CladeBand band, final double mid, final double r,
+                                              final java.util.List<java.awt.Shape> names) {
+        final PhylogenyNode root = band.getRoot();
+        final double half = CLADE_BAR_WIDTH / 2.0;
+        Rectangle2D place = null;
+        for (int step = 0; step <= 12; ++step) {
+            final double out = r + (step * CLADE_BAR_WIDTH);
+            final Rectangle2D at = keptOn(canvas, new Rectangle2D.Double((root.getXcoord() + (out * Math.cos(mid))) - half,
+                    (root.getYcoord() + (out * Math.sin(mid))) - half, CLADE_BAR_WIDTH, CLADE_BAR_WIDTH));
+            if (place == null) {
+                place = at;
+            }
+            if (!touchesAny(at, names) && !_clade_name_obstacles.overlaps(at.getCenterX(), at.getCenterY(), half, half, 0)) {
+                place = at;
+                break;
+            }
+        }
+        drawUnrootedCladeMark(g, level.getStyle(), band.getColor(), place.getX(), place.getY());
+        noteCladeMark(place, band, level);
+        return place;
     }
 
     /** The unrooted bar's or bracket's square at ({@code x},{@code y}): filled in the clade's {@code color} for a bar,
@@ -19025,6 +19072,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     private void forgetCladeBoxNames() {
         _clade_box_names_drawn.clear();
+        _clade_names_no_room.clear();
+        _clade_names_cut.clear();
+        _clade_column_names_drawn.clear();
+        _clade_column_name_shapes.clear();
         _clade_box_name_shapes.clear();
         _clade_box_names_moved = 0;
         _clade_box_names_left_out.clear();
@@ -19133,8 +19184,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  SECTORS spanning each clade's angular extent (clade-root radius out past the tips + labels); BARS a solid colour
      *  arc at that outer radius with a radial taxon label; BRACKETS a thin arc + radial end-ticks + label. cx/cy = the
      *  ring centre, radius = the tip ring radius. */
-    private void paintCladeBandsCircular(final Graphics2D g, final int cx, final int cy, final int radius) {
-        forgetCladeBoxNames();
+    private void paintCladeBandsCircular(final Graphics2D g, final int cx, final int cy, final int radius,
+                                         final Rectangle canvas, final boolean screen) {
+        startCladeMarks(screen);
+        _clade_name_canvas = canvas;
         if (!hasCladeBands() || (radius <= 0)) {
             return;
         }
@@ -19147,7 +19200,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final double displayed = circularRowUnits();
         final double half_step = (displayed > 0) ? (Math.PI / displayed) : 0; // half a tip's angular slice
         double r_outer = base; // the radius cursor: each level's ring sits outside the one before it
-        final java.util.List<Object[]> names = new ArrayList<>(); // {band, angle, radius}: named boxes, placed below
+        final java.util.List<Object[]> names = new ArrayList<>(); // {band, angle, radius, sector, level}: named boxes
         // the shaded boxes first: their sectors reach the base radius, within the labels; their names (when drawn
         // beside them) ride past it and the columns ring past those
         final boolean box_names = cladeBoxNamesShown(); // once per paint, not per band
@@ -19163,15 +19216,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final double a0 = ar[0] - half_step, a1 = ar[1] + half_step; // cover the outer tips fully
                 switch (level.getStyle()) {
                     case BARS:
-                        drawCircularCladeArc(g, cx, cy, r_outer, a0, a1, band);
+                        drawCircularCladeArc(g, cx, cy, r_outer, a0, a1, band, level);
                         break;
                     case BRACKETS:
-                        drawCircularCladeBracket(g, cx, cy, r_outer, a0, a1, band);
+                        drawCircularCladeBracket(g, cx, cy, r_outer, a0, a1, band, level);
                         break;
                     default:
                         drawCircularCladeSector(g, cx, cy, band, a0, a1, r_outer);
                         if (box_names) {
-                            names.add(new Object[] { band, (a0 + a1) / 2.0, r_outer + CLADE_BAR_GAP });
+                            final java.awt.Shape sector = circularCladeSector(cx, cy, band, a0, a1, r_outer);
+                            if (cladeNameHasRoom((r_outer + CLADE_BAR_GAP) * (a1 - a0))) {
+                                names.add(new Object[] { band, (a0 + a1) / 2.0, r_outer + CLADE_BAR_GAP, sector, level });
+                            }
+                            else {
+                                _clade_names_no_room.add(band.getTaxon());
+                                noteCladeMark(sector, band, level);
+                            }
                         }
                         break;
                 }
@@ -19183,14 +19243,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         names.sort((x, y) -> Integer.compare(((CladeBand) y[0]).getRoot().getNumberOfExternalNodes(),
                 ((CladeBand) x[0]).getRoot().getNumberOfExternalNodes()));
         final java.util.List<java.awt.Shape> placed = new ArrayList<>();
-        // in the large font, as the other layouts name their boxes (and as circularCladeBandReserve measured them)
-        final Font font = getTreeFontSet().getLargeFont();
-        final FontMetrics fm = getFontMetricsForLargeDefaultFont();
+        // in the names' font, as the other layouts name their boxes (and as circularCladeBandReserve measured them)
+        final Font font = cladeNameFont();
+        final FontMetrics fm = cladeNameMetrics();
         for (final Object[] q : names) {
             final String taxon = ((CladeBand) q[0]).getTaxon();
             final java.awt.Shape box = radialTextShape(taxon, fm, cx, cy, (Double) q[2], (Double) q[1]);
-            if (touchesAny(box, placed)) {
-                noteCladeBoxNameLeftOut(taxon, box);
+            final boolean cut = cladeNameCut(taxon, box);
+            if (cut || touchesAny(box, placed)) {
+                if (!cut) {
+                    noteCladeBoxNameLeftOut(taxon, box);
+                }
+                noteCladeMark((java.awt.Shape) q[3], (CladeBand) q[0], (CladeLevel) q[4]);
                 continue;
             }
             placed.add(box);
@@ -19231,12 +19295,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  clade's angular span, built as the outer PIE minus the inner PIE so the tree shows through. */
     private void drawCircularCladeSector(final Graphics2D g, final int cx, final int cy, final CladeBand band,
                                          final double a0, final double a1, final double r_outer) {
-        final PhylogenyNode root = band.getRoot();
-        final double r_inner = Math.hypot(root.getXcoord() - cx, root.getYcoord() - cy);
-        if ((r_outer - r_inner) < 1) {
-            return;
-        }
-        final Area sector = annularSector(cx, cy, r_inner, r_outer, a0, a1);
+        final Area sector = circularCladeSector(cx, cy, band, a0, a1, r_outer);
         final Color c = band.getColor();
         final Color saved = g.getColor();
         g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), CLADE_BOX_ALPHA));
@@ -19244,23 +19303,33 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setColor(saved);
     }
 
+    /** The circular clade box's shape (empty where it has no depth). */
+    private Area circularCladeSector(final int cx, final int cy, final CladeBand band, final double a0, final double a1,
+                                     final double r_outer) {
+        final PhylogenyNode root = band.getRoot();
+        final double r_inner = Math.hypot(root.getXcoord() - cx, root.getYcoord() - cy);
+        return ((r_outer - r_inner) < 1) ? new Area() : annularSector(cx, cy, r_inner, r_outer, a0, a1);
+    }
+
     /** A solid colour ARC (the circular "clade bar") just past r_outer, a CLADE_BAR_WIDTH-thick annular sector over the
      *  clade's angular span, plus the taxon label riding the spoke at the mid-angle beyond it. */
     private void drawCircularCladeArc(final Graphics2D g, final int cx, final int cy, final double r_outer,
-                                      final double a0, final double a1, final CladeBand band) {
+                                      final double a0, final double a1, final CladeBand band, final CladeLevel level) {
         final double r0 = r_outer + CLADE_BAR_GAP;
         final Area arc = annularSector(cx, cy, r0, r0 + CLADE_BAR_WIDTH, a0, a1);
         final Color saved = g.getColor();
         g.setColor(band.getColor());
         g.fill(arc);
         g.setColor(getTreeColorSet().getSequenceColor());
-        drawRadialTextCentered(g, band.getTaxon(), cx, cy, r0 + CLADE_BAR_WIDTH + 3, (a0 + a1) / 2.0);
+        noteCladeMark(arc, band, level);
+        drawCircularCladeName(g, band.getTaxon(), cx, cy, r0 + CLADE_BAR_WIDTH + 3, a0, a1);
         g.setColor(saved);
     }
 
     /** A thin arc BRACKET (the circular monochrome "]" clade mark) just past r_outer with short radial end-ticks + label. */
     private void drawCircularCladeBracket(final Graphics2D g, final int cx, final int cy, final double r_outer,
-                                          final double a0, final double a1, final CladeBand band) {
+                                          final double a0, final double a1, final CladeBand band,
+                                          final CladeLevel level) {
         final double r = r_outer + CLADE_BAR_GAP;
         final Stroke saved_stroke = g.getStroke();
         final Color saved = g.getColor();
@@ -19272,9 +19341,38 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             drawLine(cx + (r * cos), cy + (r * sin), cx + ((r - CLADE_BRACKET_TICK) * cos),
                     cy + ((r - CLADE_BRACKET_TICK) * sin), g);
         }
-        drawRadialTextCentered(g, band.getTaxon(), cx, cy, r + 4, (a0 + a1) / 2.0);
+        noteCladeMark(annularSector(cx, cy, r - CLADE_BRACKET_TICK, r + 2, a0, a1), band, level);
+        drawCircularCladeName(g, band.getTaxon(), cx, cy, r + 4, a0, a1);
         g.setStroke(saved_stroke);
         g.setColor(saved);
+    }
+
+    /** A bar's or bracket's name, riding the spoke from radius {@code r} out, where the clade's arc there has room for
+     *  it: its height lies along the arc. */
+    private void drawCircularCladeName(final Graphics2D g, final String taxon, final int cx, final int cy, final double r,
+                                       final double a0, final double a1) {
+        if (!cladeNameHasRoom(r * (a1 - a0))) {
+            _clade_names_no_room.add(taxon);
+            return;
+        }
+        if (cladeNameCut(taxon, radialTextShape(taxon, cladeNameMetrics(), cx, cy, r, (a0 + a1) / 2.0))) {
+            return;
+        }
+        _clade_column_name_shapes.add(
+                drawRadialTextCentered(g, taxon, cx, cy, r, (a0 + a1) / 2.0, cladeNameFont(), cladeNameMetrics()));
+        _clade_column_names_drawn.put(taxon, g.getFont().getSize2D()); // as drawn
+    }
+
+    private Rectangle _clade_name_canvas; // circular: the canvas this pass draws on
+
+    /** Whether a circular name reaches past the canvas: it is left out, a cut name names nothing (Christian,
+     *  2026-12-16). The ring keeps no room for its outermost names: on a page that halved the tree. */
+    private boolean cladeNameCut(final String taxon, final java.awt.Shape box) {
+        if (_clade_name_canvas.contains(box.getBounds())) {
+            return false;
+        }
+        _clade_names_cut.add(taxon);
+        return true;
     }
 
     /** An annular-sector {@link Area} (outer PIE minus inner PIE) spanning device angles a0..a1 (radians, y-down).
@@ -20555,7 +20653,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 extra += cladeBoxNamesDepth(); // the names past the boxes, read straight (0 when named in the legend)
             }
             if (columns) {
-                final int label_h = getFontMetricsForLargeDefaultFont().getHeight();
+                final int label_h = cladeNameMetrics().getHeight();
                 for (final CladeLevel level : columnLevels()) { // every nested column needs its own room
                     extra += cladeLevelDepthExtent(level, label_h);
                 }
@@ -20570,7 +20668,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!cladeBoxNamesShown()) {
             return 0;
         }
-        final int label_h = getFontMetricsForLargeDefaultFont().getHeight();
+        final int label_h = cladeNameMetrics().getHeight();
         return CLADE_BAR_GAP + (isVerticalOrientation() ? label_h : Math.max(label_h, maxCladeLabelWidth(boxLevel())))
                 + 4;
     }
@@ -20926,7 +21024,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private float[] cladeLevelStarts() {
         final java.util.List<CladeLevel> levels = columnLevels();
-        final int label_h = getFontMetricsForLargeDefaultFont().getHeight();
+        final int label_h = cladeNameMetrics().getHeight();
         final float[] xs = new float[levels.size()];
         float x = cladeBandRightEdge() + cladeBoxNamesDepth(); // past the shaded boxes' names, when drawn beside them
         for (int i = 0; i < levels.size(); ++i) {
@@ -20958,10 +21056,163 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return rightMarginExtraWidth();
     }
 
-    /** The widest DRAWN clade taxon label at ONE level (in the large font), for reserving that level's
+    // ---- a clade mark's name: its size, and whether its clade has room for it -------------------------------------
+    // Christian, 2026-12-16, for both programs (the JS: rankNameSize): a name too small to read has no use, so the
+    // names beside bars, brackets and shaded boxes stand a little larger than the tip labels, never under a readable
+    // size, and only where the clade has room at that size. A clade left without its name says it on its mark's
+    // hover card.
+    static final float CLADE_NAME_MIN_SIZE = 11;
+    static final float CLADE_NAME_OVER_TIP = 2;
+    private Font        _clade_name_font;
+    private FontMetrics _clade_name_metrics;
+
+    /** The size of a clade mark's name for tip labels of {@code tip} points. On a FIXED-SIZE page there is no
+     *  readable minimum: the labels go down to 6 pt there, and 11 pt names beside them took a third of a circular
+     *  tree's width (Christian, 2026-12-16). */
+    static float cladeNameSize(final float tip, final boolean fixed_size_page) {
+        return fixed_size_page ? (tip + CLADE_NAME_OVER_TIP) : Math.max(CLADE_NAME_MIN_SIZE, tip + CLADE_NAME_OVER_TIP);
+    }
+
+    final float cladeNameSize() {
+        return cladeNameSize(getTreeFontSet().getLargeFont().getSize2D(), _export_layout_height > 0);
+    }
+
+    /** The font of a clade mark's name. Kept while it is the one wanted: the radial layouts ask once per tip. */
+    private Font cladeNameFont() {
+        final Font tip = getTreeFontSet().getLargeFont();
+        final float size = cladeNameSize();
+        if ((_clade_name_font == null) || (_clade_name_font.getSize2D() != size)
+                || (_clade_name_font.getStyle() != tip.getStyle()) || !_clade_name_font.getName().equals(tip.getName())) {
+            _clade_name_font = tip.deriveFont(size);
+            _clade_name_metrics = getFontMetrics(_clade_name_font);
+        }
+        return _clade_name_font;
+    }
+
+    private FontMetrics cladeNameMetrics() {
+        cladeNameFont();
+        return _clade_name_metrics;
+    }
+
+    /** Whether a clade whose mark is {@code extent} px along the tips -- a bar's height, an arc's or a wedge's width at
+     *  the name -- has room for its name: the name's SIZE, whichever way the name reads (asking a name that runs along
+     *  its bar for its whole length left out a third more names, which touched nothing). */
+    private boolean cladeNameHasRoom(final double extent) {
+        return extent >= cladeNameSize();
+    }
+
+    /** A clade mark the last SCREEN paint drew, in panel coordinates: what its hover card names. */
+    static final class CladeMarkHit {
+
+        final java.awt.Shape shape;
+        final CladeBand      band;
+        final String         rank;
+
+        CladeMarkHit(final java.awt.Shape shape, final CladeBand band, final String rank) {
+            this.shape = shape;
+            this.band = band;
+            this.rank = rank;
+        }
+    }
+
+    private final java.util.List<CladeMarkHit> _clade_mark_hits = new ArrayList<>();
+    private boolean                            _clade_marks_on_screen; // whether the pass at work is a screen paint
+    private CladeMarkHit                       _hover_card_mark;
+
+    /** At the start of every pass of clade marks: {@code screen} paints replace what the pointer finds. */
+    private void startCladeMarks(final boolean screen) {
+        forgetCladeBoxNames();
+        _clade_marks_on_screen = screen;
+        if (screen) {
+            _clade_mark_hits.clear();
+        }
+    }
+
+    /** {@code shape}: in the frame it is drawn in (the tree's own, in a vertical orientation). A shaded box is noted
+     *  only when its name is left out: it lies over the tree, and would answer everywhere on it. */
+    private void noteCladeMark(final java.awt.Shape shape, final CladeBand band, final CladeLevel level) {
+        if (_clade_marks_on_screen) {
+            _clade_mark_hits.add(new CladeMarkHit(isVerticalOrientation() ? _orientation_R.createTransformedShape(shape)
+                    : shape, band, level.getRank()));
+        }
+    }
+
+    /** The clade mark under a point of the panel, or null (the last screen paint's marks, topmost first). */
+    final CladeMarkHit cladeMarkAt(final int x, final int y) {
+        for (int i = _clade_mark_hits.size() - 1; i >= 0; --i) {
+            if (_clade_mark_hits.get(i).shape.contains(x, y)) {
+                return _clade_mark_hits.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** Test hook: every clade mark the pointer finds. */
+    java.util.List<CladeMarkHit> cladeMarkHitsForTest() {
+        return java.util.Collections.unmodifiableList(_clade_mark_hits);
+    }
+
+    /** Test hook: the mark the showing rollover is for, or null. */
+    final CladeMarkHit hoverCardMarkForTest() {
+        return (_hover_card == null) ? null : _hover_card_mark;
+    }
+
+    /** The rollover for a clade mark: the clade's name, its rank, its number of tips. */
+    private void showCladeMarkPopup(final MouseEvent e, final CladeMarkHit hit) {
+        if ((_hover_card != null) && (_hover_card_mark != null) && (_hover_card_mark.band == hit.band)
+                && _hover_card_mark.rank.equals(hit.rank)) {
+            return; // the same clade: leave the card where it is
+        }
+        final java.util.List<NodeHoverText.Row> rows = new ArrayList<>();
+        rows.add(NodeHoverText.Row.heading(hit.band.getTaxon()));
+        rows.add(NodeHoverText.Row.line("Rank", hit.rank));
+        rows.add(NodeHoverText.Row.line("Tips", String.valueOf(hit.band.getRoot().getNumberOfExternalNodes())));
+        final Font base = UIManager.getFont("Label.font");
+        _hover_card = new NodeHoverCard(rows, (base != null) ? base : getFont(), this::getFontMetrics,
+                NodeHoverCard.isDarkTheme());
+        _hover_card_node = null;
+        _hover_card_cell = null;
+        _hover_card_domain = null;
+        _hover_card_gene = null;
+        _hover_card_mark = hit;
+        _hover_card_x = e.getX();
+        _hover_card_y = e.getY();
+        _hover_card_shown_at = System.currentTimeMillis();
+        startHoverCardFade();
+        repaint();
+    }
+
+    // the clades of the last pass whose name had no room -- for the tests
+    private final java.util.List<String> _clade_names_no_room = new ArrayList<>();
+    private final java.util.List<String> _clade_names_cut     = new ArrayList<>(); // circular: reached past the canvas
+    private final java.util.List<java.awt.Shape> _clade_column_name_shapes = new ArrayList<>(); // circular: as drawn
+    // the bar, bracket and circular names the last pass drew: {taxon, size} -- for the tests
+    private final java.util.Map<String, Float> _clade_column_names_drawn = new java.util.LinkedHashMap<>();
+
+    /** Test hook: the clades the last pass left without their name because they have no room for it. */
+    java.util.List<String> cladeNamesWithoutRoomForTest() {
+        return java.util.Collections.unmodifiableList(_clade_names_no_room);
+    }
+
+    /** Test hook: the circular names the last pass left out because they would reach past the canvas. */
+    java.util.List<String> cladeNamesCutForTest() {
+        return java.util.Collections.unmodifiableList(_clade_names_cut);
+    }
+
+    /** Test hook: where the last pass drew the circular names of bars and brackets. */
+    java.util.List<java.awt.Shape> cladeColumnNameShapesForTest() {
+        return java.util.Collections.unmodifiableList(_clade_column_name_shapes);
+    }
+
+    /** Test hook: the names the last pass drew beside bars and brackets (not unrooted), with their size. */
+    java.util.Map<String, Float> cladeColumnNamesDrawnForTest() {
+        return java.util.Collections.unmodifiableMap(_clade_column_names_drawn);
+    }
+
+    /** The widest DRAWN clade taxon label at ONE level (in the names' font), for reserving that level's
      *  horizontal/diagonal label space; 0 if none. Skipped single-member clades don't draw, so they don't reserve. */
     private int maxCladeLabelWidth(final CladeLevel level) {
-        final FontMetrics fm = getFontMetricsForLargeDefaultFont();
+        final FontMetrics fm = cladeNameMetrics();
         // kept per level: the radial layouts ask once per TIP LABEL per paint (their label reach sits inside the
         // reserve this feeds), and each band's single-member test walks its clade -- tips x bands a paint, 33 ms at
         // 92 bands measured (2026-11-01). The levels are replaced (and this forgotten) whenever the bands, the mode
@@ -21077,21 +21328,24 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             g.fillRect(Math.round(left), Math.round(yr[0] - pad), w, h);
             if (named) {
                 // the name just past the box, read straight (upright in a vertical orientation), as the JS draws it --
-                // and only where the box is a line tall (wide enough, in a vertical orientation), so no two names
-                // can meet: a smaller clade's name would sit on its neighbours'
-                g.setFont(getTreeFontSet().getLargeFont());
+                // and only where the box has room for it (cladeNameHasRoom; in a vertical orientation for its whole
+                // width, as the names stand side by side there): a smaller clade's name would sit on its neighbours'
+                g.setFont(cladeNameFont());
                 final FontMetrics fm = g.getFontMetrics();
-                final int room = isVerticalOrientation() ? fm.stringWidth(band.getTaxon()) : fm.getHeight();
-                if (h >= room) {
+                if (isVerticalOrientation() ? (h >= fm.stringWidth(band.getTaxon())) : cladeNameHasRoom(h)) {
                     g.setColor(getTreeColorSet().getSequenceColor());
                     final float mid = (yr[0] + yr[1]) / 2.0f;
                     drawCladeBandLabel(g, band.getTaxon(), right + CLADE_BAR_GAP, mid, fm, CLADE_LABEL_ANGLE.HORIZONTAL,
-                            false);
+                            false, h);
                     final int tw = fm.stringWidth(band.getTaxon());
                     final int th = fm.getHeight();
                     noteCladeBoxName(band.getTaxon(), isVerticalOrientation() // depth x along, tips y across
                             ? new Rectangle2D.Float(right + CLADE_BAR_GAP, mid - (tw / 2.0f), th, tw)
                             : new Rectangle2D.Float(right + CLADE_BAR_GAP, mid - (th / 2.0f), tw, th));
+                }
+                else {
+                    _clade_names_no_room.add(band.getTaxon());
+                    noteCladeMark(new Rectangle2D.Float(Math.round(left), Math.round(yr[0] - pad), w, h), band, level);
                 }
             }
         }
@@ -21107,7 +21361,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private void drawCladeBars(final Graphics2D g) {
         final float pad = getYdistance();
-        final Font font = getTreeFontSet().getLargeFont();
+        final Font font = cladeNameFont();
         final java.util.List<CladeLevel> levels = columnLevels();
         final float[] starts = cladeLevelStarts();
         for (int li = 0; li < levels.size(); ++li) {
@@ -21128,6 +21382,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final int h = Math.max(1, Math.round((yr[1] - yr[0]) + (2 * pad)));
                 g.setColor(band.getColor());
                 g.fillRect(Math.round(bar_x), y, CLADE_BAR_WIDTH, h); // rides R -> horizontal bar in a vertical orientation
+                noteCladeMark(new Rectangle2D.Float(Math.round(bar_x), y, CLADE_BAR_WIDTH, h), band, level);
                 // taxon label: at this level's own angle in a horizontal layout (an outer rank has few, long names
                 // worth reading straight; inner ones stay narrow), UPRIGHT in a vertical orientation
                 g.setFont(font);
@@ -21135,7 +21390,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 final FontMetrics fm = g.getFontMetrics();
                 final float label_x = bar_x + CLADE_BAR_WIDTH + 3;
                 final float mid_y = (yr[0] + yr[1]) / 2.0f;
-                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true);
+                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true, h);
             }
         }
     }
@@ -21149,7 +21404,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // less outward pad than the filled bars/boxes, so adjacent brackets keep a clear vertical gap
         // (one "]" per clade) instead of merging into a single continuous line
         final float pad = getYdistance() * 0.3f;
-        final Font font = getTreeFontSet().getLargeFont();
+        final Font font = cladeNameFont();
         final Stroke saved_stroke = g.getStroke();
         g.setStroke(new BasicStroke(CLADE_BRACKET_STROKE));
         g.setColor(getTreeColorSet().getSequenceColor());
@@ -21176,12 +21431,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 g.drawLine(x, y0, x, y1);
                 g.drawLine(x, y0, x - CLADE_BRACKET_TICK, y0);
                 g.drawLine(x, y1, x - CLADE_BRACKET_TICK, y1);
+                noteCladeMark(new Rectangle2D.Float(x - CLADE_BRACKET_TICK, y0, CLADE_BRACKET_TICK + 2, Math.max(1, y1 - y0)),
+                        band, level);
                 // taxon label: at this level's own angle (horizontal layout), UPRIGHT in a vertical orientation
                 g.setFont(font);
                 final FontMetrics fm = g.getFontMetrics();
                 final float label_x = spine_x + 4;
                 final float mid_y = (yr[0] + yr[1]) / 2.0f;
-                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true);
+                drawCladeBandLabel(g, band.getTaxon(), label_x, mid_y, fm, level.getLabelAngle(), true, y1 - y0);
             }
         }
         g.setStroke(saved_stroke);
@@ -21205,11 +21462,19 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     private void drawCladeBandLabel(final Graphics2D g, final String taxon, final float label_x, final float mid_y,
-                                    final FontMetrics fm, final CLADE_LABEL_ANGLE angle, final boolean claims) {
+                                    final FontMetrics fm, final CLADE_LABEL_ANGLE angle, final boolean claims,
+                                    final int extent) {
         final int tw = fm.stringWidth(taxon);
+        if (claims && !cladeNameHasRoom(extent)) {
+            _clade_names_no_room.add(taxon);
+            return;
+        }
         if (claims && !cladeBandNameClear(taxon, label_x, mid_y, fm, angle, tw)) {
             ++_band_names_refused;
             return;
+        }
+        if (claims) {
+            _clade_column_names_drawn.put(taxon, fm.getFont().getSize2D());
         }
         if (claims && nameInkWithheld("b" + taxon)) {
             return;
@@ -22329,6 +22594,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     card_wanted = true;
                     applyHover(null, false);
                     setCursor(NodeHoverText.hasLink(domain.domain()) ? HAND_CURSOR : ARROW_CURSOR);
+                } else if (!select_mode && shows(DisplayOption.NODE_DATA_POPUP) && (cladeMarkAt(e.getX(), e.getY()) != null)) {
+                    // a clade's mark: which clade it is -- its name may have had no room. (Shift held, the tree under a
+                    // shaded box is what is meant.)
+                    showCladeMarkPopup(e, cladeMarkAt(e.getX(), e.getY()));
+                    card_wanted = true;
+                    applyHover(null, false);
+                    setCursor(ARROW_CURSOR);
                 } else {
                     // over a branch with Shift held -> hand cursor + preview the clade a shift-click takes
                     final PhylogenyNode branch = select_mode ? findBranch(e.getX(), e.getY()) : null;
@@ -23086,7 +23358,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     paintAnnotationColumnDragMarker(g); // where a dragged column would land -- screen only
                 }
                 paintMsaTrack(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height); // MSA cells + ruler
-                paintCladeBands(g); // clade boxes/bars over the tree -- node coords set by the loop above
+                paintCladeBands(g, !to_pdf && !to_graphics_file); // clade boxes/bars over the tree -- node coords set by the loop above
                 paintAncestralPies(g, to_pdf, to_graphics_file); // per-node state pies, on top -- coords set above
                 paintTipImages(g); // tip images at the branch end (the label was shifted right to make room)
             }
@@ -23105,7 +23377,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (!to_pdf && !to_graphics_file) {
                     paintAnnotationColumnDragMarker(g); // logical coords; g carries R -> lands between the bands
                 }
-                paintCladeBands(g); // boxes ride R; bars/brackets draw the label upright (isVerticalOrientation branch)
+                paintCladeBands(g, !to_pdf && !to_graphics_file); // boxes ride R; bars/brackets draw the label upright (isVerticalOrientation branch)
                 paintAncestralPies(g, to_pdf, to_graphics_file); // pies ride R: the disc stays a disc, wedges rotate
                 paintTipImagesVertical(g); // tip images drawn UPRIGHT (not rotated under R) at the branch end
                 if (geologicAxisApplies()) {
@@ -23229,7 +23501,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // export draws the panel shifted to its crop, so it keeps the names where the screen has them)
             paintCladeBandsUnrooted(g, isFullCanvasExport(to_pdf, to_graphics_file)
                     ? new Rectangle(0, 0, graphics_file_width, graphics_file_height)
-                    : new Rectangle(0, 0, getWidth(), getHeight()));
+                    : new Rectangle(0, 0, getWidth(), getHeight()), !to_pdf && !to_graphics_file);
             if ((getControlPanel().getDynamicallyHideData() != null) && !to_pdf && !to_graphics_file) {
                 // the control panel's cue says what the SCREEN hides; an export paint at another size must not move it
                 getControlPanel().setDynamicHidingIsOn((_labels_hidden + _internal_labels_hidden) > 0);
@@ -23307,7 +23579,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 paintAnnotationColumnDragMarkerCircular(g, center_x, center_y); // screen only
             }
             // clade bands as polar sectors/arcs, over the tree (coords set above), like the rectangular wash
-            paintCladeBandsCircular(g, center_x, center_y, radius > 0 ? radius : 0);
+            paintCladeBandsCircular(g, center_x, center_y, radius > 0 ? radius : 0,
+                    isFullCanvasExport(to_pdf, to_graphics_file)
+                            ? new Rectangle(0, 0, graphics_file_width, graphics_file_height)
+                            : new Rectangle(0, 0, getWidth(), getHeight()), !to_pdf && !to_graphics_file);
             // the geologic band names, up the top spoke ON TOP of the tree (the annuli are drawn behind, above)
             paintGeologicRingLabelsCircular(g, center_x, center_y, radius > 0 ? radius : 0, to_pdf, to_graphics_file);
             // optional Ma age labels at the coarse-band boundary radii, up the spoke (gated on "Geologic Boundary Ages")
@@ -24011,7 +24286,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // in the paint's own order, the root's side first, so a larger clade keeps its name over the clades inside it;
     // the names in a bar or bracket column claim larger clade first. A found node's name is always drawn, and claims.
     // Which names are drawn does not depend on the view: an internal node the window does not show still claims its
-    // name's space (nameClear). Clade-box names keep their own rule (only where the box is a line tall).
+    // name's space (nameClear). Clade-box names keep their own rule (only where the box has room, cladeNameHasRoom).
     private final OrientedOccupancy _internal_name_occupancy = new OrientedOccupancy();
     private final OrientedOccupancy _band_name_occupancy     = new OrientedOccupancy();
     private int                     _internal_names_refused  = 0;

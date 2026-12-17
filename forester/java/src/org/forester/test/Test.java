@@ -354,6 +354,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Clade names (size, room, the mark's hover card): ");
+        if (org.forester.archaeopteryx.CladeNameSizeTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Rank palette (own colours, shared names, a figure's Color by off): ");
         if (org.forester.archaeopteryx.RankPaletteTest.test()) {
             System.out.println("OK.");

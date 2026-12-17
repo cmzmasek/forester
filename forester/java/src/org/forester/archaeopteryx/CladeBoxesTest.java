@@ -58,7 +58,7 @@ import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
  * on again, and with Size by -- in all five display types; each legend is clicked, dragged and reset on its own.
  * (Until 0.11.198 Color by took the one legend slot and wiped the boxes' legend for good.)</li>
  * <li><b>Names beside the boxes.</b> "Named beside each box" draws each clade's name past its box instead of a legend:
- * in the rectangular layout only where the box is a line tall (wide enough, root at top/bottom), so no two names
+ * in the rectangular layout only where the box has room for it (wide enough, root at top/bottom), so no two names
  * meet -- the crowded twin's six one-tip genera carry none, the coronavirus demo's one-tip genus does. Circular and
  * unrooted place the names largest clade first: unrooted moves a name outward where it would touch another, circular
  * leaves it out -- and only then (each name left out overlaps a drawn one). Names never sit on a tip label, never
@@ -360,9 +360,10 @@ public final class CladeBoxesTest {
 
     private static boolean namesBesideBoxes( final MainFrame mf, final TreePanel tp ) {
         boolean ok = true;
-        // circular names in the large font, as the other layouts name their boxes (and as the ring reserved them)
+        // circular names in the names' own font, two points over the labels (and as the ring reserved them)
         {
-            final java.awt.FontMetrics large = mf.getMainPanel().getTreeFontSet().getFontMetricsLarge();
+            final java.awt.FontMetrics large = tp.getFontMetrics( mf.getMainPanel().getTreeFontSet().getLargeFont()
+                    .deriveFont( mf.getMainPanel().getTreeFontSet().getLargeFont().getSize2D() + 2 ) );
             final java.awt.FontMetrics small = mf.getMainPanel().getTreeFontSet().getFontMetricsSmall();
             tp.setCladeBoxLabels( true );
             tp.setCladeBands( "genus", CLADE_VIS.BOXES );
@@ -371,7 +372,7 @@ public final class CladeBoxesTest {
             final int want = large.getAscent() + large.getDescent();
             ok &= ck( want != ( small.getAscent() + small.getDescent() ), "precondition: the two fonts differ" );
             for ( final Shape name : tp.cladeBoxNameShapesForTest() ) {
-                ok &= ck( Math.abs( thickness( name ) - want ) < 0.5, "circular: a box's name is in the large font ("
+                ok &= ck( Math.abs( thickness( name ) - want ) < 0.5, "circular: a box's name is in the names' font ("
                         + thickness( name ) + " px thick, the large font " + want + ")" );
             }
             ok &= ck( !tp.cladeBoxNameShapesForTest().isEmpty(), "circular: precondition: names drawn" );
@@ -1191,10 +1192,12 @@ public final class CladeBoxesTest {
             final List<String> left_out = tp.cladeBoxNamesLeftOutForTest();
             final Set<String> all = new HashSet<String>( drawn );
             all.addAll( left_out );
+            final List<String> no_room = tp.cladeNamesWithoutRoomForTest(); // their place is under the name's size
+            all.addAll( no_room );
             ok &= ck( new HashSet<String>( drawn ).containsAll( CROWDED_TALL ), layout[ 0 ]
                     + ": the large genera are always named (placed first); got " + drawn );
-            ok &= ck( all.equals( CROWDED_ALL ) && ( ( drawn.size() + left_out.size() ) == CROWDED_ALL.size() ),
-                      layout[ 0 ] + ": every box named or left out, once; got " + drawn + " / " + left_out );
+            ok &= ck( all.equals( CROWDED_ALL ) && ( ( drawn.size() + left_out.size() + no_room.size() ) == CROWDED_ALL.size() ),
+                      layout[ 0 ] + ": every box named or left out, once; got " + drawn + " / " + left_out + " / " + no_room );
             ok &= ck( disjoint( drawn( tp ) ), layout[ 0 ] + ": no two names meet" );
             int previous = Integer.MAX_VALUE;
             for ( final String taxon : drawn ) { // placed largest clade first, so a small clade never takes a large one's place
@@ -1210,13 +1213,7 @@ public final class CladeBoxesTest {
                                 + " was left out only because it would touch a drawn name"
                                 + ( ( layout == LAYOUTS[ 4 ] ) ? " or a label" : "" ) );
             }
-            if ( layout == LAYOUTS[ 3 ] ) {
-                ok &= ck( !left_out.isEmpty(), "circular: precondition: neighbouring one-tip genera leave a name out" );
-            }
-            else {
-                ok &= ck( tp.cladeBoxNamesMovedForTest() > 0, "unrooted: precondition: some names had to move "
-                        + "outward (" + tp.cladeBoxNamesMovedForTest() + ")" );
-            }
+            ok &= ck( !no_room.isEmpty(), layout[ 0 ] + ": precondition: the one-tip genera have no room for a name" );
         }
         // circular with LARGE node marks: each label starts past its mark, so the labels reach past the label measure
         // the ring is laid out by -- the names still ride past every label as drawn

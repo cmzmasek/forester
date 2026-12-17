@@ -2,7 +2,7 @@
 <phyloxml xmlns="http://www.phyloxml.org">
 <phylogeny rooted="true" rerootable="true">
   <name>Shaded clade boxes, crowded (demo)</name>
-  <description>The twin of the shaded-clade-boxes demo: 150 picornaviruses in 13 genera (a vipr:Genus field), 6 of them a single tip, some side by side, coloured by host (vipr:Host). Opens rectangular with Annotate Clades by Rank at genus as shaded boxes, each named beside its box -- except a box shorter than a line of text, whose name would sit on its neighbours&apos;: the 6 one-tip genera carry no name in any window under ~2,000 px tall. The circular and unrooted layouts place the names largest clade first: unrooted moves a name outward where it would touch another, circular leaves it out.</description>
+  <description>The twin of the shaded-clade-boxes demo: 150 picornaviruses in 13 genera (a vipr:Genus field), 6 of them a single tip, some side by side, coloured by host (vipr:Host). Opens rectangular with Annotate Clades by Rank at genus as shaded boxes, each named beside its box -- except a box too short for its name, which would sit on its neighbours&apos;: the 6 one-tip genera carry no name in any window under ~2,000 px tall; point at such a box and a card names it. Circular and unrooted leave out the names of the clades too narrow for them in the same way.</description>
   <clade>
     <branch_length>0.0</branch_length>
     <clade>

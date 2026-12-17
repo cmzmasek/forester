@@ -2087,11 +2087,11 @@ public final class DemoTreeGenerator {
                                             + "vipr:Genus field), 6 of them a single tip, some side by side, coloured by "
                                             + "host (vipr:Host). Opens "
                                             + "rectangular with Annotate Clades by Rank at genus as shaded boxes, each "
-                                            + "named beside its box -- except a box shorter than a line of text, whose "
-                                            + "name would sit on its neighbours': the 6 one-tip genera carry no name in "
-                                            + "any window under ~2,000 px tall. The circular and unrooted layouts place "
-                                            + "the names largest clade first: unrooted moves a name outward where it "
-                                            + "would touch another, circular leaves it out." );
+                                            + "named beside its box -- except a box too short for its name, which "
+                                            + "would sit on its neighbours': the 6 one-tip genera carry no name in "
+                                            + "any window under ~2,000 px tall; point at such a box and a card names it. "
+                                            + "Circular and unrooted leave out the names of the clades too narrow for "
+                                            + "them in the same way." );
         figure( phy, "v1;layout=RECTANGULAR;colorby=vipr:Host;clademode=BOXES;cladeskip=true;cladelevels=genus~VERTICAL;"
                 + "cladenames=labels" );
         return phy;
