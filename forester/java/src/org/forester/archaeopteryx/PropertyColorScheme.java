@@ -1228,6 +1228,20 @@ final class PropertyColorScheme {
         final boolean             _shape;
         final boolean             _high;          // a rank above species, neither sparse nor near-unique: sorts first
         boolean                   _kept;
+        // the group of each raw value met: a fold is four passes over the text, and a paint asks it of every tip
+        private final Map<String, String> _groups = new java.util.concurrent.ConcurrentHashMap<>();
+
+        /** What a property's value (trimmed) is grouped under: its display form's representative; "" folds to nothing. */
+        String groupOf( final String value ) {
+            String group = _groups.get( value );
+            if ( group == null ) {
+                final String display = visDisplayLabel( value, _cut );
+                final String r = _canon.get( display.toLowerCase( Locale.ROOT ) );
+                group = ( display.isEmpty() || ( r == null ) ) ? display : r;
+                _groups.put( value, group );
+            }
+            return group;
+        }
 
         VisCandidate( final String id,
                       final String ref,
@@ -1700,12 +1714,11 @@ final class PropertyColorScheme {
                             if ( c._canon == null ) {
                                 return v;
                             }
-                            final String display = visDisplayLabel( v, c._cut );
-                            if ( display.isEmpty() ) {
+                            final String group = c.groupOf( v );
+                            if ( group.isEmpty() ) {
                                 continue; // folds to nothing: no value, as the classifier counted it -- keep looking
                             }
-                            final String r = c._canon.get( display.toLowerCase( Locale.ROOT ) );
-                            return ( r != null ) ? r : display;
+                            return group;
                         }
                     }
                 }

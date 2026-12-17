@@ -66,6 +66,11 @@ final class BranchObstacles {
      *  (an internal node laid out at infinity, 2026-10-16: its fork arc was registered two billion chords at a
      *  time, each at infinity). The label grids apply the same bound. */
     static final float         MAX_EXTENT   = 1 << 24;
+    /** Passes of fewer lines than this, or with fewer to a cell, keep the cell size they were given. */
+    private final static int   CROWDED_LINES          = 10_000;
+    private final static int   CROWDED_LINES_PER_CELL = 64;
+    /** Pixels a line may lie beside the cell it is threaded through, by rounding, and more. */
+    private final static double CELL_SLACK = 0.01;
     private static final double TWO_PI      = 2.0 * Math.PI;
     /** The owner of a line that is nobody's own -- an arc. A number sits flush against its own LEG, which is why a
      *  leg is excluded for its owner; the fork arc at that leg's inner end is a line the number may reach past the
@@ -79,6 +84,8 @@ final class BranchObstacles {
     private float[] _y1;
     private long[]  _owner;     // the node whose branch the segment is part of
     private int     _seg_count;
+    private long    _lines_asked; // of this pass, over all its numbers
+    private int     _threaded;  // how many of them are in the grid: all, once a number was asked about
     private float   _cell = 32.0f;
 
     BranchObstacles() {
@@ -95,10 +102,14 @@ final class BranchObstacles {
 
     /** Starts a new pass. {@code cell_size} should be about the size of the numbers that will be tested. */
     void reset(final float cell_size) {
-        if (_grid.reset()) {
-            allocateSegments(); // an abnormal pass grew the tables; do not keep that memory for the panel's life
+        // an abnormal pass grew the tables; do not keep that memory for the panel's life. (Asked of the lines too: where
+        // no number is shown they never reach the grid.)
+        if (_grid.reset() || (_x0.length > SHRINK_ABOVE)) {
+            allocateSegments();
         }
         _seg_count = 0;
+        _threaded = 0;
+        _lines_asked = 0;
         _cell = Math.max(MIN_CELL, cell_size);
     }
 
@@ -128,7 +139,37 @@ final class BranchObstacles {
         _x1[seg] = x1;
         _y1[seg] = y1;
         _owner[seg] = owner;
-        linkAlong(seg, x0, y0, x1, y1);
+    }
+
+    /** Where a whole large tree lies on one window, hundreds of lines share a cell the size of a number, and a number
+     *  in its sparse corner asked them all: the cells of such a pass are a quarter as wide. Only where the lines are
+     *  SHORT: a long one is threaded through every cell it passes, so ten thousand long legs of one node, close together
+     *  at its end alone, would fill four times the cells for nothing (323 MB a paint). */
+    private void refineCells() {
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        double length = 0;
+        for (int i = 0; i < _seg_count; ++i) {
+            length += Math.abs(_x1[i] - _x0[i]) + Math.abs(_y1[i] - _y0[i]);
+            x0 = Math.min(x0, _x0[i]);
+            y0 = Math.min(y0, _y0[i]);
+            x1 = Math.max(x1, _x0[i]);
+            y1 = Math.max(y1, _y0[i]);
+        }
+        final double cells = (((double) (x1 - x0) / _cell) + 1) * (((double) (y1 - y0) / _cell) + 1);
+        if (((_seg_count / cells) > CROWDED_LINES_PER_CELL) && ((length / _seg_count) < _cell)) {
+            _cell /= 4;
+        }
+    }
+
+    /** Threads the lines registered since the last query. Not done as they are registered: most paints of a large tree
+     *  ask about no number at all. */
+    private void threadNewLines() {
+        if ((_threaded == 0) && (_seg_count > CROWDED_LINES)) {
+            refineCells();
+        }
+        for (; _threaded < _seg_count; ++_threaded) {
+            linkAlong(_threaded, _x0[_threaded], _y0[_threaded], _x1[_threaded], _y1[_threaded]);
+        }
     }
 
     /**
@@ -211,6 +252,7 @@ final class BranchObstacles {
      */
     boolean crosses(final long owner, final double mid_x, final double mid_y, final double m, final double half_w,
                     final double top, final double bottom, final double margin) {
+        threadNewLines();
         final double hw = half_w + margin;
         final double t = top - margin;
         final double b = bottom + margin;
@@ -225,22 +267,45 @@ final class BranchObstacles {
         final int col1 = (int) Math.floor((cx_dev + rot_w) / _cell);
         final int row0 = (int) Math.floor((cy_dev - rot_h) / _cell);
         final int row1 = (int) Math.floor((cy_dev + rot_h) / _cell);
+        // the cell under the box's centre first: a line there nearly always meets the box, while the corners of its
+        // bounds can hold thousands that only pass by
+        final int mid_col = (int) Math.floor(cx_dev / _cell), mid_row = (int) Math.floor(cy_dev / _cell);
+        if (crossesInCell(CellGrid.key(mid_col, mid_row), owner, mid_x, mid_y, cos, sin, hw, t, b)) {
+            return true;
+        }
+        // a cell of the bounds' corners that the turned box does not reach is passed over: no line meets the box there
+        final double reach = ((_cell / 2.0) * (Math.abs(cos) + Math.abs(sin))) + CELL_SLACK;
         for (int c = col0; c <= col1; ++c) {
             for (int r = row0; r <= row1; ++r) {
-                for (int n = _grid.head(CellGrid.key(c, r)); n >= 0; n = _grid.next(n)) {
-                    final int seg = _grid.item(n);
-                    if (_owner[seg] == owner) {
-                        continue;
-                    }
-                    // the segment in the box's own frame, then a clip against the axis-aligned box there
-                    final double dx0 = _x0[seg] - mid_x, dy0 = _y0[seg] - mid_y;
-                    final double dx1 = _x1[seg] - mid_x, dy1 = _y1[seg] - mid_y;
-                    final double u0 = (dx0 * cos) + (dy0 * sin), v0 = (dy0 * cos) - (dx0 * sin);
-                    final double u1 = (dx1 * cos) + (dy1 * sin), v1 = (dy1 * cos) - (dx1 * sin);
-                    if (segmentMeetsBox(u0, v0, u1, v1, -hw, t, hw, b)) {
-                        return true;
-                    }
+                final double dx = ((c + 0.5) * _cell) - mid_x, dy = ((r + 0.5) * _cell) - mid_y;
+                final double u = (dx * cos) + (dy * sin), v = (dy * cos) - (dx * sin);
+                if ((Math.abs(u) <= (hw + reach)) && (v >= (t - reach)) && (v <= (b + reach))
+                        && ((c != mid_col) || (r != mid_row))
+                        && crossesInCell(CellGrid.key(c, r), owner, mid_x, mid_y, cos, sin, hw, t, b)) {
+                    return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    /** {@link #crosses}, of the lines threaded through one cell: the box is {@code hw} either side of {@code (mid_x,
+     *  mid_y)} along (cos, sin), from {@code t} to {@code b} across it. */
+    private boolean crossesInCell(final long key, final long owner, final double mid_x, final double mid_y,
+                                  final double cos, final double sin, final double hw, final double t, final double b) {
+        for (int n = _grid.head(key); n >= 0; n = _grid.next(n)) {
+            final int seg = _grid.item(n);
+            if (_owner[seg] == owner) {
+                continue;
+            }
+            ++_lines_asked;
+            // the segment in the box's own frame, then a clip against the axis-aligned box there
+            final double dx0 = _x0[seg] - mid_x, dy0 = _y0[seg] - mid_y;
+            final double dx1 = _x1[seg] - mid_x, dy1 = _y1[seg] - mid_y;
+            final double u0 = (dx0 * cos) + (dy0 * sin), v0 = (dy0 * cos) - (dx0 * sin);
+            final double u1 = (dx1 * cos) + (dy1 * sin), v1 = (dy1 * cos) - (dx1 * sin);
+            if (segmentMeetsBox(u0, v0, u1, v1, -hw, t, hw, b)) {
+                return true;
             }
         }
         return false;
@@ -275,6 +340,21 @@ final class BranchObstacles {
         return t_in <= t_out;
     }
 
+    /** For tests: the (line, cell) entries made so far, without threading what no number has asked about. */
+    int cellsThreadedSoFarForTest() {
+        return _grid.nodeCount();
+    }
+
+    /** For tests: how many lines there is room for -- what a pass grew the arrays to, or what a reset gave back. */
+    int lineCapacityForTest() {
+        return _x0.length;
+    }
+
+    /** For tests: how many lines this pass's numbers were tested against -- the cost of asking. */
+    long linesAskedForTest() {
+        return _lines_asked;
+    }
+
     /** For tests: how many line pieces are registered this pass (an arc counts once per chord). */
     int segmentCountForTest() {
         return _seg_count;
@@ -282,11 +362,13 @@ final class BranchObstacles {
 
     /** For tests: how many (line, cell) entries this pass holds -- the cost of threading. */
     int cellEntryCountForTest() {
+        threadNewLines();
         return _grid.nodeCount();
     }
 
     /** For tests: the slot table's size -- what a pass grew it to, or what a reset gave back. */
     int slotTableSizeForTest() {
+        threadNewLines();
         return _grid.slotTableSize();
     }
 

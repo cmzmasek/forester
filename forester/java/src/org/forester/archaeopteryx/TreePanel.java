@@ -946,7 +946,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  navigation and would be intolerable on the hover/scroll repaint path. */
     private MsaConservation _msa_conservation = null;
     private float _urt_factor = 1;
-    private float _urt_factor_ov = 1;
     // the radial (circular/unrooted) layout is drawn in a SQUARE canvas of this side (px); it is the single knob for
     // radial size -- set to fit the viewport by showWhole, scaled by radial zoom -- decoupled from the rectangular
     // x/y-distance machinery. 0 = not yet initialised (lazy-fit on first use). See resetPreferredSize/setUpUrtFactor.
@@ -2330,6 +2329,32 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.draw(_arc);
     }
 
+    // What a radial paint to the screen can show (null: all of it, as for a file): a line wholly beside it costs as
+    // much to hand to the graphics as one in view, and zoomed in nearly every line of a large tree is.
+    private Rectangle _radial_visible       = null;
+    private int       _radial_lines_skipped = 0;
+
+    /** Whether any ink of a branch drawn from (x1, y1) to (x2, y2) can fall into view, the stroke's width allowed for. */
+    private boolean maySeeLine(final double x1, final double y1, final double x2, final double y2, final Graphics2D g) {
+        final Rectangle v = _radial_visible;
+        if (v == null) {
+            return true;
+        }
+        final double m = 2 + ((g.getStroke() instanceof BasicStroke) ? ((BasicStroke) g.getStroke()).getLineWidth() : 100);
+        if (((x1 < (v.x - m)) && (x2 < (v.x - m))) || ((y1 < (v.y - m)) && (y2 < (v.y - m)))
+                || ((x1 > (v.x + v.width + m)) && (x2 > (v.x + v.width + m)))
+                || ((y1 > (v.y + v.height + m)) && (y2 > (v.y + v.height + m)))) {
+            ++_radial_lines_skipped;
+            return false;
+        }
+        return true;
+    }
+
+    /** Test hook: the branches the last radial paint left out as out of view. */
+    final int radialLinesSkippedForTest() {
+        return _radial_lines_skipped;
+    }
+
     final private void drawLine(final double x1,
                                 final double y1,
                                 final double x2,
@@ -2552,10 +2577,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     final private float getUrtFactor() {
         return _urt_factor;
-    }
-
-    final private float getUrtFactorOv() {
-        return _urt_factor_ov;
     }
 
     /** Runs one node-menu entry on {@code node} -- once; no mode is entered (see {@link NodeMenuEntry}). */
@@ -4712,6 +4733,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!granted) {
             return;
         }
+        if ((_radial_visible != null) && !_radial_visible.intersects(claim_x - 4, claim_y - 4, rot_w + 8, rot_h + 8)) {
+            return; // out of view: it has its place, which a number in view may not take, but nothing to draw
+        }
         final boolean bw = (to_pdf || to_graphics_file) && getOptions().isExportBlackAndWhite();
         final boolean found = isInFoundNodes(node);
         final AffineTransform saved = g.getTransform();
@@ -6154,10 +6178,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setStroke(s);
     }
 
+    private static float strokeWidth(final Stroke stroke) {
+        return (stroke instanceof BasicStroke) ? ((BasicStroke) stroke).getLineWidth() : 0;
+    }
+
     final private void paintPhylogenyLite(final Graphics2D g) {
         if (_nodes_in_preorder != null) {
             placeOvRectangle(); // before the miniature, which is positioned from the box's width
-            if (!paintOverviewTreeFromImage(g)) {
+            if (!paintOverviewTreeFromImage(g, this::paintOverviewTree)) {
                 paintOverviewTree(g);
             }
             paintOvRectangle(g);
@@ -6374,6 +6402,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private boolean       _no_ov_image_for_test = false;
     private int           _ov_image_draws = 0;
     private static final int OV_IMAGE_PAD = 20;
+    private static final int OV_IMAGE_NUMS = 32; // room for what every layout's miniature is drawn from; its own follow
+    private int           _found_epoch    = 0;     // bumped whenever a found set changes, in place too (a shift-click)
+    private int           _order_epoch    = 0;     // bumped whenever the tree's nodes are to be gone through anew
 
     /** Test hook: true draws the overview's tree node by node in every paint -- the reference the image must match.
      *  The image is KEPT, so that switching back shows whether it had gone stale. */
@@ -6391,7 +6422,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * from has changed. False -- the caller then draws node by node -- when the image cannot stand in: a transform
      * that is not a plain scale and shift, or no room.
      */
-    private boolean paintOverviewTreeFromImage(final Graphics2D g) {
+    private boolean paintOverviewTreeFromImage(final Graphics2D g, final java.util.function.Consumer<Graphics2D> miniature,
+                                               final double... more_nums) {
         if (_no_ov_image_for_test) {
             return false;
         }
@@ -6418,14 +6450,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final Object[] refs = { _nodes_in_preorder, _phylogeny, f0, f1,
                 g.getRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING),
                 g.getRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL), getPhylogenyGraphicsType() };
-        final double[] nums = { _tree_epoch, scale, vr.width, vr.height, getWidth(), getHeight(), getOvXPosition(),
+        final double[] nums = java.util.Arrays.copyOf(new double[] { _tree_epoch, _order_epoch, _found_epoch,
+                _branch_length_mode.ordinal(), scale, vr.width, vr.height, getWidth(), getHeight(), getOvXPosition(),
                 getOvYPosition(), getOvYStart(), getOvMaxWidth(), getOvMaxHeight(), getOvXDistance(), getOvYDistance(),
                 getOvXcorrectionFactor(), root_dx, getControlPanel().isDrawPhylogram() ? 1 : 0,
                 isNonLinedUpCladogram() ? 1 : 0, breakLongBranchesActive() ? breakLongBranchCap() : -1,
                 getOptions().isReverseTipOrder() ? 1 : 0, (f0 == null) ? -1 : f0.size(), (f1 == null) ? -1 : f1.size(),
                 getTreeColorSet().getOvColor().getRGB(), getTreeColorSet().getFoundColor0().getRGB(),
                 getTreeColorSet().getFoundColor1().getRGB(), getTreeColorSet().getFoundColor0and1().getRGB(), collapsed,
-                _no_ov_lod_for_test ? 1 : 0 };
+                _no_ov_lod_for_test ? 1 : 0 }, OV_IMAGE_NUMS + more_nums.length);
+        System.arraycopy(more_nums, 0, nums, OV_IMAGE_NUMS, more_nums.length);
         boolean fresh = (_ov_image != null) && (_ov_image.getWidth() == pw) && (_ov_image.getHeight() == ph)
                 && java.util.Arrays.equals(nums, _ov_image_nums) && (refs.length == _ov_image_refs.length);
         for (int i = 0; fresh && (i < refs.length); ++i) {
@@ -6440,7 +6474,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 ig.setRenderingHints(g.getRenderingHints());
                 ig.scale(scale, scale);
                 ig.translate(-x0, -y0);
-                paintOverviewTree(ig);
+                miniature.accept(ig);
             } finally {
                 ig.dispose();
             }
@@ -9037,7 +9071,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     graphics_file_width, graphics_file_height);
             current_angle += arc_size;
             assignGraphicsForBranchWithColorForParentBranch(desc, false, g, to_pdf, to_graphics_file);
-            drawLine(x, y, new_x, new_y, g);
+            if (maySeeLine(x, y, new_x, new_y, g)) {
+                drawLine(x, y, new_x, new_y, g);
+            }
             _branch_obstacles.add(desc.getId(), x, y, new_x, new_y);
             // "Break Long Branches": mark a capped spoke with a break glyph, rotated to the branch direction, at 0.72
             // along it (clear of the support/length numbers at the midpoint)
@@ -9391,15 +9427,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 setUrtFactor(d / 2);
             }
         }
-        setUrtFactorOv(getUrtFactor());
     }
 
     final private void setUrtFactor(final float urt_factor) {
         _urt_factor = urt_factor;
-    }
-
-    final private void setUrtFactorOv(final float urt_factor_ov) {
-        _urt_factor_ov = urt_factor_ov;
     }
 
     /**
@@ -12495,6 +12526,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setColor((color != null) ? color : getTreeColorSet().getSequenceColor()); // neutral ink when size-only
         final int dot_x = (int) node.getXcoord() - (d / 2);
         final int dot_y = (int) node.getYcoord() - (d / 2);
+        if (isRadialLayout() && (_radial_visible != null) && !_radial_visible.intersects(dot_x - 2, dot_y - 2, d + 4, d + 4)) {
+            return; // out of view
+        }
         final DotImage image = _dots_from_images ? dotImage(g, g.getTransform(), g.getColor(), d) : null;
         if (image != null) {
             g.drawImage(image._image, dot_x, dot_y, d, d, null);
@@ -23240,7 +23274,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         final double inward_x = root_x + (Math.cos(angle) * parent_radius);
         final double inward_y = root_y + (Math.sin(angle) * parent_radius);
-        drawLine(c.getXcoord(), c.getYcoord(), inward_x, inward_y, g);
+        if (maySeeLine(c.getXcoord(), c.getYcoord(), inward_x, inward_y, g)) {
+            drawLine(c.getXcoord(), c.getYcoord(), inward_x, inward_y, g);
+        }
         _branch_obstacles.add(c.getId(), c.getXcoord(), c.getYcoord(), (float) inward_x, (float) inward_y);
         // "Break Long Branches": mark a capped radial leg with a break glyph, rotated to the spoke, at 0.72 along the
         // leg (clear of the support/length numbers centred at the midpoint)
@@ -23489,6 +23525,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                               final int graphics_file_x,
                               final int graphics_file_y) {
         final boolean to_screen = !to_pdf && !to_graphics_file;
+        _radial_visible = (to_screen && !_no_view_cull_for_test) ? g.getClipBounds() : null;
+        _radial_lines_skipped = 0;
         // One pass, one occupancy map: reset here, at the single entry every paint goes through (screen, PDF,
         // SVG/EPS and raster alike), so a mark is tested against what THIS pass has drawn and nothing else.
         final float cell = Math.max(getTreeFontSet().getFontMetricsSmall().getHeight(),
@@ -23963,12 +24001,21 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
             }
             if (getOptions().isShowOverview() && isOvOn() && !to_graphics_file && !to_pdf) {
-                g.setColor(getTreeColorSet().getOvColor());
-                paintUnrootedLite(_phylogeny.getRoot(),
-                        angle,
-                        angle + (2 * Math.PI),
-                        g,
-                        (getUrtFactorOv() / (getVisibleRect().width / getOvMaxWidth())));
+                // the figure at the scale of the box that marks the view in it (placeOvRectangle): the whole canvas in
+                // the overview's box. (It was drawn at the zoom's own scale, and grew out of its box as one zoomed in.)
+                final float ov_factor = (float) (getUrtFactor()
+                        * Math.min(getOvMaxWidth() / getWidth(), getOvMaxHeight() / getHeight()));
+                final Stroke stroke = g.getStroke();
+                final java.util.function.Consumer<Graphics2D> miniature = mg -> {
+                    mg.setStroke(stroke);
+                    mg.setColor(getTreeColorSet().getOvColor());
+                    paintUnrootedLite(_phylogeny.getRoot(), angle, angle + (2 * Math.PI), mg, ov_factor);
+                };
+                placeOvRectangle(); // the image is keyed by its size, too
+                if (!paintOverviewTreeFromImage(g, miniature, angle, ov_factor,
+                        breakLongBranchesActiveUnrooted() ? breakLongBranchCap() : -1, strokeWidth(stroke))) {
+                    miniature.accept(g);
+                }
                 paintOvRectangle(g);
             }
         } else if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) {
@@ -24068,15 +24115,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _at = g.getTransform();
                 g.scale(x_scale, y_scale);
                 placeOvRectangle(); // before the miniature, whose label reach is scaled by the box's width
-                paintCircularLite(_phylogeny,
-                        x_pos + radius_ov,
-                        y_pos + radius_ov,
-                        // cap the (thumbnail-scaled) label reach like the main circle -- at the labels' share of the
-                        // radius -- so a long-label tree's overview thumbnail still draws a real circle
-                        (int) (radius_ov - Math.min(
-                                getLongestExtNodeInfo() / (getVisibleRect().width / getOvRectangle().getWidth()),
-                                radius_ov * (1.0 - treeWidthShare()))),
-                        g);
+                final int ov_x = x_pos + radius_ov, ov_y = y_pos + radius_ov;
+                // cap the (thumbnail-scaled) label reach like the main circle -- at the labels' share of the
+                // radius -- so a long-label tree's overview thumbnail still draws a real circle
+                final int ov_radius = (int) (radius_ov - Math.min(
+                        getLongestExtNodeInfo() / (getVisibleRect().width / getOvRectangle().getWidth()),
+                        radius_ov * (1.0 - treeWidthShare())));
+                final Stroke stroke = g.getStroke();
+                final java.util.function.Consumer<Graphics2D> miniature = mg -> {
+                    mg.setStroke(stroke);
+                    paintCircularLite(_phylogeny, ov_x, ov_y, ov_radius, mg);
+                };
+                if (!paintOverviewTreeFromImage(g, miniature, getStartingAngle(), ov_radius, radius_ov,
+                        isCircularPhylogram() ? circularRadialNormaliser() : -1,
+                        breakLongBranchesActiveCircular() ? breakLongBranchCap() : -1, strokeWidth(stroke))) {
+                    miniature.accept(g);
+                }
                 g.setTransform(_at);
                 paintOvRectangle(g);
             }
@@ -24851,6 +24905,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (!isShowInternalDataForThisTab()) {
             return; // nothing would be drawn: do not queue, sort and walk thousands of nodes for it
         }
+        if (ForesterUtil.isEmpty(node.getName()) && !node.getNodeData().isHasTaxonomy()
+                && !node.getNodeData().isHasSequence() && !node.getNodeData().isHasProperties()) {
+            return; // nor for a node that carries none of what a label is made of, as most of a large tree's do
+        }
         if (_queued_internal_count == _queued_internal_nodes.length) {
             _queued_internal_nodes = java.util.Arrays.copyOf(_queued_internal_nodes, _queued_internal_count * 2);
             _queued_internal_angles = java.util.Arrays.copyOf(_queued_internal_angles, _queued_internal_count * 2);
@@ -25485,6 +25543,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** After changing found set 0: refresh its count label, and reset the search-0 state when it became empty
      *  (searchReset0 only nulls the set, so the "Found: N" label must be set to 0 here first). */
     private void refreshFoundNodes0Bookkeeping() {
+        ++_found_epoch;
         final Set<Long> found = getFoundNodes0();
         final int n = (found == null) ? 0 : found.size();
         getControlPanel().setSearchFoundCountsOnLabel0(n);
@@ -25513,6 +25572,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _search_hit_index = -1;
         }
         _found_nodes_0 = found_nodes;
+        ++_found_epoch;
         refreshSearchHitNavigation(); // single chokepoint for every found-set-0 REPLACEMENT (search, reset, undo, ...)
     }
 
@@ -25521,6 +25581,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _search_hit_index = -1;
         }
         _found_nodes_1 = found_nodes;
+        ++_found_epoch;
         refreshSearchHitNavigation();
     }
 
@@ -25545,6 +25606,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final void setNodeInPreorderToNull() {
+        ++_order_epoch;
         _nodes_in_preorder = null;
         dropSupportLabelMemo();
         // a tree-structure change (navigation, collapse, delete, ...) invalidates a branch-hover preview whose

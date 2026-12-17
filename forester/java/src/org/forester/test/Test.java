@@ -856,6 +856,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A large tree zoomed in, circular and unrooted: what is out of view is left out, the overview kept: ");
+        if (org.forester.archaeopteryx.RadialLargeTreeTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("A zoom step reads each whole-tree fact once and forgets it: ");
         if (org.forester.archaeopteryx.ZoomStepTest.test()) {
             System.out.println("OK.");

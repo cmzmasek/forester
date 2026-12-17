@@ -47,8 +47,53 @@ public final class BranchObstaclesTest {
         nonBehaviour( ok );
         linearCost( ok );
         indexEqualsEveryLine( ok );
+        crowded( ok );
         givesBackMemory( ok );
+        givesBackLinesNobodyAskedAbout( ok );
+        longLegsOfOneNode( ok );
         return ok[ 0 ];
+    }
+
+    /** A whole large tree on one window: thousands of short lines to a number's box. Every answer is the one that testing
+     *  every line gives, in an order that asks few of them; and lines no number asked about cost no cell. */
+    private static void crowded( final boolean[] ok ) {
+        final java.util.Random rnd = new java.util.Random( 11 );
+        final BranchObstacles o = new BranchObstacles();
+        o.reset( 28 );
+        final int n = 60000;
+        final float[][] lines = new float[ n ][];
+        for( int i = 0; i < n; ++i ) {
+            // short, all about one direction, thinning out to one side: beside the crowd there is room for a number
+            final float x = (float) ( 300 * Math.sqrt( rnd.nextDouble() ) ), y = (float) ( 300 * rnd.nextDouble() );
+            lines[ i ] = new float[] { x, y, x + ( rnd.nextFloat() * 4 ), y + rnd.nextFloat() };
+            o.add( i, lines[ i ][ 0 ], lines[ i ][ 1 ], lines[ i ][ 2 ], lines[ i ][ 3 ] );
+        }
+        check( ok, o.cellsThreadedSoFarForTest() == 0, "lines are threaded when a number asks, not before" );
+        int met = 0, clear = 0, wrong = 0;
+        for( int q = 0; q < 1500; ++q ) {
+            final long owner = rnd.nextInt( n );
+            final double x = ( rnd.nextDouble() * 400 ) - 60, y = ( rnd.nextDouble() * 400 ) - 50, m = rnd.nextDouble() * 6.3;
+            final double hw = 1 + ( rnd.nextDouble() * 20 ), top = 2 - ( rnd.nextDouble() * 14 ), bottom = top + 1 + ( rnd.nextDouble() * 11 );
+            boolean any = false;
+            for( int i = 0; ( i < n ) && !any; ++i ) {
+                if ( i != owner ) {
+                    final double dx0 = lines[ i ][ 0 ] - x, dy0 = lines[ i ][ 1 ] - y, dx1 = lines[ i ][ 2 ] - x, dy1 = lines[ i ][ 3 ] - y;
+                    final double c = Math.cos( m ), s = Math.sin( m );
+                    any = BranchObstacles.segmentMeetsBox( ( dx0 * c ) + ( dy0 * s ), ( dy0 * c ) - ( dx0 * s ),
+                            ( dx1 * c ) + ( dy1 * s ), ( dy1 * c ) - ( dx1 * s ), -( hw + 2 ), top - 2, hw + 2, bottom + 2 );
+                }
+            }
+            met += any ? 1 : 0;
+            clear += any ? 0 : 1;
+            wrong += o.crosses( owner, x, y, m, hw, top, bottom, 2 ) != any ? 1 : 0;
+        }
+        check( ok, ( met > 500 ) && ( clear > 100 ), "precondition: numbers on lines and numbers beside them: " + met + ", " + clear );
+        check( ok, wrong == 0, wrong + " of 1500 answers differ from testing every line" );
+        check( ok, o.linesAskedForTest() < ( 1500L * 6 ), "few lines are asked about a number: "
+                + ( o.linesAskedForTest() / 1500.0 ) + " on average, of " + n );
+        // a line registered after the first question is found as well
+        o.add( 7, 5000, 5000, 5050, 5050 );
+        check( ok, o.crosses( 8, 5025, 5025, 0, 5, -3, 3, 0 ), "a line registered after a question is met by the next" );
     }
 
     /** A line costs cells in proportion to its LENGTH, not to the area of its bounds: the 10,000 px diagonal leg a
@@ -155,6 +200,44 @@ public final class BranchObstaclesTest {
         check( ok, o.cellEntryCountForTest() == 0, "...and the pass starts empty" );
         o.add( 1, 0, 0, 100, 0 );
         check( ok, o.crosses( 2, 50, 0, 0, 10, -3, 3, 0 ), "...and the grid works on from the small table" );
+    }
+
+    /** The lines' own memory is given back too, in a pass whose lines no number asked about (they reach no cell). */
+    private static void givesBackLinesNobodyAskedAbout( final boolean[] ok ) {
+        final BranchObstacles o = new BranchObstacles();
+        o.reset( 8 );
+        for( int i = 0; i < 5000; ++i ) {
+            o.add( i, i * 8, 0, ( i * 8 ) + 4, 0 );
+        }
+        o.reset( 8 );
+        check( ok, o.lineCapacityForTest() >= 5000, "a normal pass keeps its arrays, got " + o.lineCapacityForTest() );
+        for( int i = 0; i < 300000; ++i ) {
+            o.add( i, i * 8, 0, ( i * 8 ) + 4, 0 );
+        }
+        check( ok, ( o.lineCapacityForTest() >= 300000 ) && ( o.cellsThreadedSoFarForTest() == 0 ),
+               "precondition: 300,000 lines kept, none threaded" );
+        o.reset( 8 );
+        check( ok, o.lineCapacityForTest() == 256, "an abnormal pass's lines are given back, got room for " + o.lineCapacityForTest() );
+        o.add( 1, 0, 0, 100, 0 );
+        check( ok, o.crosses( 2, 50, 0, 0, 10, -3, 3, 0 ), "...and the next pass works on from there" );
+    }
+
+    /** Many long legs of ONE node, as a polytomy is drawn: close together at its end alone, they take no more cells
+     *  than as many legs just under the number at which crowding is looked for at all. */
+    private static void longLegsOfOneNode( final boolean[] ok ) {
+        final int[] per_leg = new int[ 2 ];
+        for( int k = 0; k < 2; ++k ) {
+            final int legs = k == 0 ? 10000 : 10002;
+            final BranchObstacles o = new BranchObstacles();
+            o.reset( 28 );
+            for( int i = 0; i < legs; ++i ) {
+                final double a = ( 2 * Math.PI * i ) / legs;
+                o.add( i, 2000, 2000, (float) ( 2000 + ( 1500 * Math.cos( a ) ) ), (float) ( 2000 + ( 1500 * Math.sin( a ) ) ) );
+            }
+            per_leg[ k ] = o.cellEntryCountForTest() / legs;
+        }
+        check( ok, ( per_leg[ 0 ] > 40 ) && ( per_leg[ 1 ] <= ( per_leg[ 0 ] + 1 ) ), "a leg of 1,500 px takes as many cells "
+                + "among 10,002 as among 10,000: " + per_leg[ 1 ] + ", " + per_leg[ 0 ] );
     }
 
     /** Liang-Barsky against [0,10]x[0,10]: every way a segment can relate to a box. */

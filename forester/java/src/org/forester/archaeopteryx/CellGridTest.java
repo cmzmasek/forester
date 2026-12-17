@@ -39,7 +39,7 @@ public final class CellGridTest {
     }
 
     public static boolean test() {
-        boolean ok = true;
+        boolean ok = spread();
         final CellGrid g = new CellGrid();
         // three items, item 1 spanning cells (0,0) (1,0) (0,1); item 0 in (0,0); item 2 in (1,0)
         g.link( CellGrid.key( 0, 0 ), 0 );
@@ -88,6 +88,22 @@ public final class CellGridTest {
         ok &= check( g.reset() && ( g.slotTableSize() <= 1024 ) && items( g, 0, 0 ).isEmpty(),
                      "a reset after a pass past the threshold gives the memory back: " + g.slotTableSize() );
         return ok;
+    }
+
+    /** The cells of a large zoomed canvas -- a block, its diagonals, long rows -- spread over the table. */
+    private static boolean spread() {
+        final CellGrid g = new CellGrid();
+        for( int c = 0; c < 600; ++c ) {
+            for( int r = 0; r < 600; ++r ) {
+                g.link( CellGrid.key( c, r ), 1 );
+            }
+        }
+        for( int c = 0; c < 20000; ++c ) {
+            g.link( CellGrid.key( c, c ^ 4096 ), 2 );
+            g.link( CellGrid.key( -c, 700 ), 3 );
+        }
+        return check( g.longestProbeForTest() < 100, "no cell is far from where it is looked for first: "
+                + g.longestProbeForTest() + " slots" );
     }
 
     /** The items listed in cell (col, row), in ascending order. */

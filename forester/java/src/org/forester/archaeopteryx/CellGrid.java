@@ -124,10 +124,17 @@ final class CellGrid {
         _slot_head[slot] = _node_count++;
     }
 
+    /** Where a key is looked for first: the HIGH bits of the product -- its low bits are those of (column xor row)
+     *  alone, which every cell of a diagonal shares, and a tree zoomed in a circle (a million cells) spent most of its
+     *  paint probing past them. */
+    private static int firstSlot(final long cell_key, final int mask) {
+        return (int) ((cell_key * 0x9E3779B97F4A7C15L) >>> 40) & mask;
+    }
+
     /** Linear probing; the table is kept under half full, so a free slot always exists. */
     private int findSlot(final long cell_key) {
         final int mask = _slot_key.length - 1;
-        int i = ((int) (cell_key ^ (cell_key >>> 32)) * 0x9E3779B1) & mask;
+        int i = firstSlot(cell_key, mask);
         while ((_slot_key[i] != EMPTY_KEY) && (_slot_key[i] != cell_key)) {
             i = (i + 1) & mask;
         }
@@ -147,6 +154,18 @@ final class CellGrid {
                 _slot_head[slot] = old_heads[i];
             }
         }
+    }
+
+    /** For tests: the most slots any cell of this pass is looked for in before it is found. */
+    int longestProbeForTest() {
+        final int mask = _slot_key.length - 1;
+        int longest = 0;
+        for (int i = 0; i < _slot_key.length; ++i) {
+            if (_slot_key[i] != EMPTY_KEY) {
+                longest = Math.max(longest, ((i - firstSlot(_slot_key[i], mask)) & mask) + 1);
+            }
+        }
+        return longest;
     }
 
     /** How many (item, cell) entries this pass holds -- the cost of threading. */
