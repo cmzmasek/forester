@@ -354,7 +354,7 @@ public final class ViewRefreshTest {
     }
 
     /** One wheel notch at the middle of the view, as the toolkit delivers it (negative rotation = away = zoom in). */
-    private static void wheel( final TreePanel tp, final int modifiers, final int rotation ) {
+    static void wheel( final TreePanel tp, final int modifiers, final int rotation ) {
         final Rectangle vr = tp.getVisibleRect();
         tp.mouseWheelMoved( new MouseWheelEvent( tp, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), modifiers,
                                                  vr.x + ( vr.width / 2 ), vr.y + ( vr.height / 2 ), 0, false,
@@ -362,7 +362,7 @@ public final class ViewRefreshTest {
     }
 
     /** A key press through the panel's own key listeners (the app's hand-dispatched shortcuts). */
-    private static void key( final TreePanel tp, final int modifiers, final int code ) {
+    static void key( final TreePanel tp, final int modifiers, final int code ) {
         final KeyEvent e = new KeyEvent( tp, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), modifiers, code,
                                          KeyEvent.CHAR_UNDEFINED );
         for( final KeyListener kl : tp.getKeyListeners() ) {

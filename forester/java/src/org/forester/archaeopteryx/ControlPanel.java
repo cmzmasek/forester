@@ -407,26 +407,23 @@ final class ControlPanel extends JPanel implements ActionListener {
                     if (isRadialLayout()) {
                         tp.rotateRadial(true);
                     } else {
-                        zoomInScreenX(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
-                                AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
-                        displayedViewChanged();
+                        zoomStep(() -> zoomInScreenX(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
+                                AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR));
                     }
                 } else if (e.getSource() == _zoom_in_y) {
-                    zoomInScreenY(AptxConstants.BUTTON_ZOOM_IN_FACTOR, AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
-                    displayedViewChanged();
+                    zoomStep(() -> zoomInScreenY(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
+                            AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR));
                 } else if (e.getSource() == _zoom_out_x) {
                     // In a radial layout X- becomes "rotate counter-clockwise" (see _zoom_in_x above).
                     if (isRadialLayout()) {
                         tp.rotateRadial(false);
                     } else {
-                        zoomOutScreenX(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
-                                AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
-                        displayedViewChanged();
+                        zoomStep(() -> zoomOutScreenX(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
+                                AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR));
                     }
                 } else if (e.getSource() == _zoom_out_y) {
-                    zoomOutScreenY(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
-                            AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    displayedViewChanged();
+                    zoomStep(() -> zoomOutScreenY(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
+                            AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR));
                 } else if (e.getSource() == _show_whole) {
                     displayedPhylogenyMightHaveChanged(true);
                     showWhole();
@@ -4136,6 +4133,14 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JScrollBar breadthScrollBar() {
         return isVerticalOrientation() ? getMainPanel().getCurrentScrollPane().getHorizontalScrollBar()
                 : getMainPanel().getCurrentScrollPane().getVerticalScrollBar();
+    }
+
+    /** One zoom, as the buttons and keys ask for it: the zoom, then what follows the view. */
+    void zoomStep(final Runnable zoom) {
+        getMainPanel().getCurrentTreePanel().asOneZoomStep(() -> {
+            zoom.run();
+            displayedViewChanged();
+        });
     }
 
     // Screen-oriented zoom: the buttons/keyboard/wheel are labeled by SCREEN direction (X = horizontal, Y =

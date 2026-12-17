@@ -491,17 +491,25 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private int               _nodes_skipped_unseen;  // by the last rectangular paint: laid out, not drawn
     /** How far (px) beyond its subtree's rows a node may draw: a label, a number, a node mark, a collapsed wedge. */
     private static final int  UNSEEN_MARGIN           = 200;
+    /** ...and how much farther along the rows a tip's label may run in this paint: 0 with the root at the left. */
+    private int               _unseen_label_reach     = 0;
+    /** The viewport as it is on screen (not turned back into logical coordinates), beside {@link #_paint_visible}. */
+    private Rectangle         _paint_visible_device   = null;
 
     /**
      * Whether everything of {@code node} and its descendants lies above or below the viewport: its subtree takes the
      * rows within {@code _y_distance * rowWeight} either side of the node (how paintNodeRectangular lays the children
-     * out), and nothing of a node is drawn farther than {@link #UNSEEN_MARGIN} from its rows.
+     * out), and nothing of a node is drawn farther than {@link #UNSEEN_MARGIN} from its rows -- in a vertical
+     * orientation a tip's label runs along the rows, so its length is added there. Two things whose text may reach
+     * farther still are asked separately: a collapsed clade is never skipped in a vertical orientation (the node
+     * loop), and an internal node's name is drawn wherever its own box meets the view
+     * ({@link #claimInternalNameUnseen}).
      */
     private boolean nodeBandOutOfView(final PhylogenyNode node) {
         if ((_unseen_for_test != null) && _unseen_band_for_test) {
             return _unseen_for_test.contains(node.getId());
         }
-        final double half = (_y_distance * rowWeight(node)) + UNSEEN_MARGIN;
+        final double half = (_y_distance * rowWeight(node)) + UNSEEN_MARGIN + _unseen_label_reach;
         final double y = node.getYcoord();
         return ((y + half) < _paint_visible.getMinY()) || ((y - half) > _paint_visible.getMaxY());
     }
@@ -1134,7 +1142,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             resetPreferredSize();
             updateOvSizes();
             repaint();
-        } else if (e.isShiftDown() && e.isAltDown()) {
+        } else {
+            asOneZoomStep(() -> zoomOrRotateByWheel(e, notches));
+        }
+        requestFocus();
+        requestFocusInWindow();
+        requestFocus();
+    }
+
+    private void zoomOrRotateByWheel(final MouseWheelEvent e, final int notches) {
+        if (e.isShiftDown() && e.isAltDown()) {
             // horizontal-on-screen zoom (flips to the tip-spread in a vertical orientation)
             if (notches < 0) {
                 for (int i = 0; i < (-notches); ++i) {
@@ -1202,9 +1219,83 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
             }
         }
-        requestFocus();
-        requestFocusInWindow();
-        requestFocus();
+    }
+
+    /** What one zoom step has already read off the whole tree; null outside one ({@link #asOneZoomStep}). */
+    private ZoomStepFacts _zoom_step;
+    private int _zoom_step_scans_for_test;
+    private boolean _no_zoom_step_memory_for_test;
+
+    /** The whole-tree facts the scroll extent and the overview ask for, each read at most once in a zoom step. */
+    private static final class ZoomStepFacts {
+        private Double  _height;
+        private Integer _max_depth;
+        private Integer _extra_steps;
+        private Integer _max_tip_half_box;
+        private boolean _rows_refreshed;
+    }
+
+    /**
+     * Runs a zoom step: something that moves the VIEW and cannot change the tree, its data or what is collapsed. One
+     * wheel notch asks for the scroll extent and the overview's scale up to nine times (before and after each scroll
+     * bar moves, for both axes), and each asking walked the whole tree: its height, its rows, its depth, its tips' marks -- 60 to 170 ms
+     * a notch at 250,000 tips (2026-12-17). Here each is read once and remembered UNTIL THE STEP ENDS, not longer, so
+     * no edit, collapse or Undo has anything to invalidate. Several notches in one event are one step.
+     */
+    final void asOneZoomStep(final Runnable step) {
+        if (_no_zoom_step_memory_for_test) {
+            step.run();
+            return;
+        }
+        _zoom_step = new ZoomStepFacts();
+        try {
+            step.run();
+        } finally {
+            _zoom_step = null;
+        }
+    }
+
+    /** The facts of the zoom step under way; fresh ones, kept by nobody, outside a step. */
+    private ZoomStepFacts zoomStepFacts() {
+        return (_zoom_step == null) ? new ZoomStepFacts() : _zoom_step;
+    }
+
+    /** {@link #treeHeight(Phylogeny)} of the tree shown; read once in a zoom step. */
+    private double shownTreeHeight() {
+        final ZoomStepFacts f = zoomStepFacts();
+        if (f._height == null) {
+            ++_zoom_step_scans_for_test;
+            f._height = treeHeight(_phylogeny);
+        }
+        return f._height;
+    }
+
+    /** {@link PhylogenyMethods#calculateMaxDepth} of the tree shown; read once in a zoom step. */
+    private int shownTreeMaxDepth() {
+        final ZoomStepFacts f = zoomStepFacts();
+        if (f._max_depth == null) {
+            ++_zoom_step_scans_for_test;
+            f._max_depth = PhylogenyMethods.calculateMaxDepth(_phylogeny);
+        }
+        return f._max_depth;
+    }
+
+    /** Test hook: how often the height, the rows, the depth, the cladogram's extra steps and the largest tip mark were
+     *  read off the whole tree. */
+    final int zoomStepScansForTest() {
+        return _zoom_step_scans_for_test;
+    }
+
+    /** Test hook: zoom steps that remember nothing, the reference the remembering ones must equal. */
+    final void setNoZoomStepMemoryForTest(final boolean none) {
+        _no_zoom_step_memory_for_test = none;
+    }
+
+    /** Test hook: what a zoom step sets: the scroll extent, the distances and the overview's scale. */
+    final String zoomStateForTest() {
+        return getPreferredSize().width + "x" + getPreferredSize().height + " " + getXdistance() + " " + getYdistance()
+                + " " + getXcorrectionFactor() + " ov " + isOvOn() + " " + getOvXDistance() + " " + getOvYDistance() + " "
+                + getOvXcorrectionFactor() + " at " + getVisibleRect().x + "," + getVisibleRect().y;
     }
 
     @Override
@@ -1504,6 +1595,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 || getControlPanel().isDrawPhylogram() || isNonLinedUpCladogram()) {
             return 0;
         }
+        final ZoomStepFacts facts = zoomStepFacts();
+        if (facts._extra_steps != null) {
+            return facts._extra_steps;
+        }
+        ++_zoom_step_scans_for_test;
         int max = 0;
         final java.util.ArrayDeque<PhylogenyNode> nodes = new java.util.ArrayDeque<>();
         final java.util.ArrayDeque<Integer> steps = new java.util.ArrayDeque<>();
@@ -1524,6 +1620,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 steps.push(here);
             }
         }
+        facts._extra_steps = max;
         return max;
     }
 
@@ -1621,7 +1718,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  makes corr large while the uncapped height stays huge -> a hugely oversized scroll extent -> clipping). */
     private double displayedTreeHeight() {
         double h = breakLongBranchesActive() ? breakCappedHeight()
-                : treeHeight(getPhylogeny());
+                : shownTreeHeight();
         // a subtree's root branch is drawn as a fixed stub (see displayedRootBranchLength), so its length is NOT part
         // of the depth -- exclude it (BOTH calculateHeight AND breakCappedHeight fold in the (capped) root branch) or
         // the extent over-reserves depth by a stub-sized empty margin
@@ -2830,42 +2927,44 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 }
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_UP) {
-                getMainPanel().getControlPanel().zoomInScreenY(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> cp.zoomInScreenY(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
+                        AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR));
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_DOWN) {
-                getMainPanel().getControlPanel().zoomOutScreenY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> cp.zoomOutScreenY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
+                        AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR));
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_LEFT) {
-                getMainPanel().getControlPanel().zoomOutScreenX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> cp.zoomOutScreenX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
+                        AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR));
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_RIGHT) {
-                getMainPanel().getControlPanel().zoomInScreenX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> cp.zoomInScreenX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
+                        AptxConstants.WHEEL_ZOOM_IN_FACTOR));
                 handled = true;
             } else if ((e.getKeyCode() == KeyEvent.VK_SUBTRACT) || (e.getKeyCode() == KeyEvent.VK_MINUS)) {
                 // a radial layout has ONE uniform zoom, so scale it ONCE (zoomOutX) -- calling zoomOutY too would
                 // double it (same reason the wheel plain-zoom is gated); the rectangular layout zooms both axes
-                if (!isRadialLayout()) {
-                    getMainPanel().getControlPanel().zoomOutY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR);
-                }
-                getMainPanel().getControlPanel().zoomOutX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> {
+                    if (!isRadialLayout()) {
+                        cp.zoomOutY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR);
+                    }
+                    cp.zoomOutX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR, AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
+                });
                 handled = true;
             } else if (plusPressed(e.getKeyCode())) {
-                getMainPanel().getControlPanel().zoomInX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                        AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                if (!isRadialLayout()) {
-                    getMainPanel().getControlPanel().zoomInY(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                }
-                getMainPanel().getControlPanel().displayedViewChanged();
+                final ControlPanel cp = getMainPanel().getControlPanel();
+                cp.zoomStep(() -> {
+                    cp.zoomInX(AptxConstants.WHEEL_ZOOM_IN_FACTOR, AptxConstants.WHEEL_ZOOM_IN_FACTOR);
+                    if (!isRadialLayout()) {
+                        cp.zoomInY(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
+                    }
+                });
                 handled = true;
             }
         } else {
@@ -3765,6 +3864,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private final Map<PhylogenyNode, Double> _collapsed_row_extra = new java.util.IdentityHashMap<>();
 
     private void refreshCollapsedRowWeights() {
+        final ZoomStepFacts facts = zoomStepFacts();
+        if (facts._rows_refreshed) {
+            return; // a zoom collapses nothing
+        }
+        facts._rows_refreshed = true;
+        ++_zoom_step_scans_for_test;
         _collapsed_row_extra.clear();
         for (final PhylogenyNode clade : displayedCollapsedClades()) {
             final double extra = CollapsedClade.rowWeight(clade.getAllExternalDescendants().size()) - 1;
@@ -4243,10 +4348,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return sb.toString();
     }
 
-    final private void paintConfidenceValues(final Graphics2D g,
-                                             final PhylogenyNode node,
-                                             final boolean to_pdf,
-                                             final boolean to_graphics_file) {
+    private float _support_label_w = 0; // the width of the label supportLabel() returned last
+
+    /** A node's support label (empty: none to show), and its width in the small font in {@link #_support_label_w}:
+     *  built once and remembered while the node loop runs ({@link #_conf_label_memo}). */
+    private String supportLabel(final PhylogenyNode node) {
         // "Min. confidence shown" is a fraction of the tree's detected support scale (computed once per paint in
         // _confidence_scale_max), so the same setting means the same thing on 0-1 posterior and 0-100 bootstrap.
         // Limitation: the scale is a single per-tree ceiling, so a node carrying confidences on TWO different
@@ -4285,6 +4391,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _conf_width_memo[memo_i] = conf_label_w;
             }
         }
+        _support_label_w = conf_label_w;
+        return conf_label;
+    }
+
+    final private void paintConfidenceValues(final Graphics2D g,
+                                             final PhylogenyNode node,
+                                             final boolean to_pdf,
+                                             final boolean to_graphics_file) {
+        final FontMetrics small_metrics = getTreeFontSet().getFontMetricsSmall();
+        final int memo_i = _paint_index;
+        final String conf_label = supportLabel(node);
+        final float conf_label_w = _support_label_w;
         if (!conf_label.isEmpty()) {
             final float parent_x = node.getParent().getXcoord();
             float x = node.getXcoord();
@@ -4342,15 +4460,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (node.isRoot()) {
             return;
         }
-        String support = "";
-        if (isShowConfidenceValuesForNode(node)) {
-            final List<Confidence> confidences = node.getBranchData().getConfidences();
-            Collections.sort(confidences);
-            final double min_confidence = getOptions().getMinConfidenceFraction() * _confidence_scale_max;
-            support = confidenceLabel(confidences, getOptions().isShowMadConfidence(), min_confidence,
-                    getOptions().isShowConfidenceStddev(),
-                    getOptions().getNumberOfDigitsAfterCommaForConfidenceValues());
-        }
+        final String support = isShowConfidenceValuesForNode(node) ? supportLabel(node) : "";
+        final float support_w = support.isEmpty() ? 0 : _support_label_w;
         final String length = shouldWriteBranchLength(node)
                 ? FORMATTER_BRANCH_LENGTH.format(node.getDistanceToParent()) : "";
         if (support.isEmpty() && length.isEmpty()) {
@@ -4359,8 +4470,6 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final Point2D.Double mid = new Point2D.Double((node.getParent().getXcoord() + node.getXcoord()) / 2.0,
                 node.getYcoord());
         _orientation_R.transform(mid, mid); // midpoint of the (vertically drawn) incoming branch
-        final AffineTransform saved = g.getTransform();
-        g.setTransform(_orientation_base_transform);
         g.setFont(getTreeFontSet().getSmallFont());
         final boolean bw = (to_pdf || to_graphics_file) && getOptions().isExportBlackAndWhite();
         final boolean found = isInFoundNodes(node);
@@ -4369,12 +4478,21 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // Drawn in the BASE frame (the numbers stay horizontal beside a branch that runs down the screen), so the
         // box claimed here is in device coordinates like every other -- the one occupancy map covers both.
         final String whole = support.isEmpty() ? length : (length.isEmpty() ? support : (support + " " + length));
-        if (!claimNumberSpace(node, x, baseline - getTreeFontSet().getSmallMaxAscent(),
-                getTreeFontSet().getFontMetricsSmall().stringWidth(whole),
-                getTreeFontSet().getFontMetricsSmall().getHeight())) {
-            g.setTransform(saved);
+        final float whole_w = length.isEmpty() ? support_w : getTreeFontSet().getFontMetricsSmall().stringWidth(whole);
+        final int whole_h = getTreeFontSet().getFontMetricsSmall().getHeight();
+        final float top = baseline - getTreeFontSet().getSmallMaxAscent();
+        if (!(_claim_memo_on ? rememberedNumberClaim(_paint_index, x, top, whole_w, whole_h)
+                : claimNumberSpace(node, x, top, whole_w, whole_h))) {
             return;
         }
+        // claimed wherever the view is, drawn only when it can be seen (as paintConfidenceValues)
+        if ((_paint_visible_device != null) && !_paint_visible_device.intersects(x - 2, top - whole_h,
+                whole_w + 10, 3.0 * whole_h)) {
+            return;
+        }
+        ++_conf_strings_drawn;
+        final AffineTransform saved = g.getTransform();
+        g.setTransform(_orientation_base_transform);
         if (!support.isEmpty()) {
             g.setColor(dimNonMatch(inkColor(to_pdf, to_graphics_file, getTreeColorSet().getConfidenceColor()), found, bw));
             TreePanel.drawString(support, x, baseline, g);
@@ -4550,7 +4668,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  (its own italic/colour) then the node-data string. Tips are skipped (their 45deg/90deg label is drawn
      *  elsewhere); a long label extends leftward toward the neighbouring subtree, as accepted. */
     private void paintInternalLabelLeftVertical(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
-                                                final boolean to_graphics_file, final boolean measure_only) {
+                                                final boolean to_graphics_file, final boolean only_if_seen) {
         if (node.isRoot() || !isShowInternalDataForThisTab()) {
             return;
         }
@@ -4596,8 +4714,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             g.setTransform(saved);
             return;
         }
-        if (measure_only || nameInkWithheld(name_key)) {
-            if (measure_only) {
+        final boolean unseen = only_if_seen && ((_paint_visible_device == null)
+                || !_paint_visible_device.intersects(start_x - name_fm.getHeight(), name_top - name_fm.getHeight(),
+                        total + (2.0 * name_fm.getHeight()), (name_bottom - name_top) + (2.0 * name_fm.getHeight())));
+        if (unseen || nameInkWithheld(name_key)) {
+            if (unseen) {
                 unrecordName(name_key);
             }
             g.setTransform(saved);
@@ -5051,13 +5172,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  the ones an export of the same layout draws. */
     private void claimInternalNameUnseen(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
                                          final boolean to_graphics_file) {
-        if (node.isExternal() || node.isCollapse() || node.isRoot() || !isShowInternalDataForThisTab()
-                || !autoHideCrowdedData()) {
+        if (node.isExternal() || node.isCollapse() || node.isRoot() || !isShowInternalDataForThisTab()) {
             return;
         }
         if (isVerticalOrientation()) {
+            // its name runs along the rows, left of the branch, as far as it is long: drawn where it meets the view
             paintInternalLabelLeftVertical(g, node, to_pdf, to_graphics_file, true);
-        } else if (usesAboveBranchInternalLabel(node)) {
+            return;
+        }
+        if (!autoHideCrowdedData()) {
+            return;
+        }
+        if (usesAboveBranchInternalLabel(node)) {
             paintInternalLabelAboveBranch(g, node, isInFoundNodes(node), to_pdf, to_graphics_file,
                     effectiveNodeHalfBoxSize(node), true);
         }
@@ -8681,11 +8807,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((_phylogeny == null) || (getControlPanel() == null) || !shows(DisplayOption.USE_STYLE)) {
             return def;
         }
-        int max = def;
-        for (final PhylogenyNode t : _phylogeny.getExternalNodes()) {
-            max = Math.max(max, effectiveNodeHalfBoxSize(t));
+        final ZoomStepFacts facts = zoomStepFacts(); // a zoom changes no mark's size
+        if (facts._max_tip_half_box == null) {
+            ++_zoom_step_scans_for_test;
+            int max = def;
+            for (final PhylogenyNode t : _phylogeny.getExternalNodes()) {
+                max = Math.max(max, effectiveNodeHalfBoxSize(t));
+            }
+            facts._max_tip_half_box = max;
         }
-        return max;
+        return facts._max_tip_half_box;
     }
 
     /** The italic-derived variant of {@code base}, cached so repeated paints don't re-allocate the Font. */
@@ -9662,7 +9793,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             setXdistance(xdist);
             setYdistance(ydist);
             setOvXDistance(ov_xdist);
-            double height = treeHeight(_phylogeny);
+            double height = shownTreeHeight();
             // "Break Long Branches": derive the depth scale from the CAPPED height so the informative part reclaims the
             // width a broken outlier branch would otherwise consume (the branch itself is drawn capped, both here for
             // the scale and in calculateBranchLengthToParent for its x). With no branch over the cap this equals the
@@ -23263,12 +23394,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 paintTimeAxisGridLines(g, to_pdf, to_graphics_file, graphics_file_y, tree_frame_height);
             }
             _paint_visible = (!to_graphics_file && !to_pdf && !_no_view_cull_for_test) ? logicalVisibleRect() : null;
+            _paint_visible_device = (_paint_visible != null) ? getVisibleRect() : null;
+            _unseen_label_reach = vertical ? Math.max(getLongestExtNodeInfo(), _length_of_longest_text_only) : 0;
             _conf_strings_drawn = 0;
             _conf_labels_built = 0;
             // Subtrees outside the viewport are laid out but not drawn -- only where nothing else of an unseen node
-            // matters to what IS seen: the plain rectangular type, root at the left, and neither branch-length numbers
+            // matters to what IS seen: the plain rectangular type, and neither branch-length numbers
             // nor support symbols shown (both claim space, as the support values do, and are left to the full loop).
-            final boolean skip_unseen = (_paint_visible != null) && !vertical
+            final boolean skip_unseen = (_paint_visible != null)
                     && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
                     && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
                     && (getOptions().getSupportVisualization() == Options.SUPPORT_VISUALIZATION.NONE)
@@ -23276,8 +23409,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean hide = shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1);
             _nodes_skipped_unseen = 0;
             // LEVEL OF DETAIL (screen only): where the tips are far closer than a pixel, a subtree thinner than one
-            // pixel row is drawn as ONE line from its root to its deepest tip instead of every branch in it.
-            final boolean lod = (_paint_visible != null) && !vertical && !_no_lod_for_test
+            // pixel row is drawn as ONE line from its root to its deepest tip instead of every branch in it. (With the
+            // root at the top or bottom a row is a pixel COLUMN: the quarter turn keeps every length.)
+            final boolean lod = (_paint_visible != null) && !_no_lod_for_test
                     && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
                     && ((2.0 * _y_distance) < LOD_MAX_ROW_SPACING)
                     && (getOptions().getSupportVisualization() != Options.SUPPORT_VISUALIZATION.COLOR_BRANCHES)
@@ -23307,7 +23441,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             int lod_inside_until = 0;
             // The support values' claims are remembered from paint to paint -- where nothing else claims into the
             // numbers' map (no branch-length values) and no test records the marks' depths.
-            startNumberClaimMemo(!to_pdf && !to_graphics_file && !vertical && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
+            startNumberClaimMemo(!to_pdf && !to_graphics_file && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
                     && !_record_mark_depths && !_no_claim_memo_for_test);
             try {
                 for (int i = 0; i < _nodes_in_preorder.length; ++i) {
@@ -23324,7 +23458,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                         }
                         _lod_no_branches = i < lod_inside_until;
                     }
-                    final boolean out_of_view = skip_unseen && nodeBandOutOfView(element);
+                    final boolean out_of_view = skip_unseen && !(vertical && element.isCollapse())
+                            && nodeBandOutOfView(element);
                     if (out_of_view) {
                         ++_nodes_skipped_unseen;
                     }
@@ -23343,6 +23478,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _lod_no_branches = false;
                 _paint_index = -1;
                 _paint_visible = null;
+                _paint_visible_device = null;
             }
             if (!vertical) {
                 // These tree-riding overlays are DEFERRED in the vertical orientation (increment 1): they hardcode a
@@ -24090,7 +24226,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     .roundToInt(getXdistance() * (getPhylogeny().getRoot().getNumberOfExternalNodes() + 2));
         } else {
             w = TreePanel.MOVE + depthLabelReserve() + rightMarginExtraWidth() + ForesterUtil
-                    .roundToInt(getXdistance() * (PhylogenyMethods.calculateMaxDepth(getPhylogeny()) + 1));
+                    .roundToInt(getXdistance() * (shownTreeMaxDepth() + 1));
         }
         return new int[] { w, h };
     }
@@ -25460,7 +25596,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             if (!isNonLinedUpCladogram()) {
                 ov_xdist = ((getOvMaxWidth() - l) / (ext_nodes + cladogramExtraSteps()));
             } else {
-                ov_xdist = ((getOvMaxWidth() - l) / (PhylogenyMethods.calculateMaxDepth(_phylogeny)));
+                ov_xdist = ((getOvMaxWidth() - l) / shownTreeMaxDepth());
             }
             float ydist = (float) ((getOvMaxWidth() / (ext_nodes * 2.0)));
             if (ov_xdist < 0.0) {
@@ -25470,7 +25606,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 ydist = 0.0f;
             }
             setOvXDistance(ov_xdist);
-            double height = treeHeight(_phylogeny);
+            double height = shownTreeHeight();
             // keep the overview x-scale consistent with the capped main view (see calcParametersForPainting)
             if (breakLongBranchesActive() && (breakCappedHeight() > 0)) {
                 height = breakCappedHeight();

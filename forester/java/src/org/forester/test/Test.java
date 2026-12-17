@@ -840,6 +840,22 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Large tree, root at the top or bottom (skipping the unseen, support values, level of detail): ");
+        if (org.forester.archaeopteryx.VerticalLargeTreeTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("A zoom step reads each whole-tree fact once and forgets it: ");
+        if (org.forester.archaeopteryx.ZoomStepTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("A zoom or a rotation re-derives nothing the tree alone yields: ");
         if (org.forester.archaeopteryx.ViewRefreshTest.test()) {
             System.out.println("OK.");
