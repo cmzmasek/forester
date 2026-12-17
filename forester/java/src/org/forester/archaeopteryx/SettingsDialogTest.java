@@ -51,6 +51,54 @@ import org.forester.phylogeny.data.NodeVisualData.NodeShape;
  */
 public final class SettingsDialogTest {
 
+    /** The dialog is sized as often as a plain one that is packed and given a minimum: it measured its tab row by going
+     *  up to 4000 px and back, and the window system now and then reported one of those sizes late (2026-12-16: 5 of 320
+     *  openings were wrong for it). */
+    private static boolean sizedOnce( final MainFrame mf ) throws Exception {
+        final int plain = resizes( () -> {
+            final javax.swing.JDialog d = new javax.swing.JDialog( SwingUtilities.getWindowAncestor( mf ), "plain" );
+            final javax.swing.JPanel p = new javax.swing.JPanel();
+            p.setPreferredSize( new java.awt.Dimension( 900, 700 ) );
+            d.add( p );
+            d.pack();
+            d.setMinimumSize( new java.awt.Dimension( d.getWidth(), 300 ) );
+            d.setLocationRelativeTo( mf );
+            return d;
+        } );
+        final int settings = resizes( () -> new SettingsDialog( mf ) );
+        if ( ( plain < 1 ) || ( settings > plain ) ) {
+            System.out.println( "  [SettingsDialogTest] the dialog is resized " + settings + " times while it is built, a plain one "
+                    + plain );
+            return TestFail.here();
+        }
+        return true;
+    }
+
+    /** How often the window system or the program resizes the dialog while it is built and just after. */
+    private static int resizes( final java.util.function.Supplier<javax.swing.JDialog> dialog ) throws Exception {
+        final javax.swing.JDialog[] d = { null };
+        final java.util.List<Object> resized = java.util.Collections.synchronizedList( new ArrayList<>() );
+        final java.awt.event.AWTEventListener l = e -> {
+            if ( e.getID() == java.awt.event.ComponentEvent.COMPONENT_RESIZED ) {
+                resized.add( e.getSource() );
+            }
+        };
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener( l, java.awt.AWTEvent.COMPONENT_EVENT_MASK );
+        try {
+            SwingUtilities.invokeAndWait( () -> d[ 0 ] = dialog.get() );
+            Thread.sleep( 300 );
+            SwingUtilities.invokeAndWait( () -> d[ 0 ].dispose() );
+        }
+        finally {
+            java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener( l );
+        }
+        int n = 0;
+        for( final Object o : resized.toArray() ) {
+            n += ( o == d[ 0 ] ) ? 1 : 0;
+        }
+        return n;
+    }
+
     public static boolean test() {
         if ( !prettyEnumNameOk() ) {
             return false;
@@ -70,6 +118,7 @@ public final class SettingsDialogTest {
             SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
                     .createInstance( new Phylogeny[] { phy }, conf, "settings test" ) );
             final boolean[] ok = { true };
+            ok[ 0 ] &= sizedOnce( mf[ 0 ] );
             SwingUtilities.invokeAndWait( () -> {
                 // the menu bar must carry a "Settings" launcher and no longer the old "Options"/"Type" menus
                 final JMenuBar bar = mf[ 0 ].getJMenuBar();
@@ -93,6 +142,10 @@ public final class SettingsDialogTest {
                 final SettingsDialog dlg = new SettingsDialog( mf[ 0 ] );
                 if ( !dlg.tabsOnOneRowForTest() ) {
                     System.out.println( "  [SettingsDialogTest] the tab titles must fit on ONE row as opened" );
+                    ok[ 0 ] = TestFail.here();
+                }
+                if ( !dlg.isMinimumSizeSet() || ( dlg.getMinimumSize().width < 900 ) ) { // or a drag wraps the tabs again
+                    System.out.println( "  [SettingsDialogTest] the width it opens with is its minimum, got " + dlg.getMinimumSize() );
                     ok[ 0 ] = TestFail.here();
                 }
                 final java.awt.Rectangle usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()

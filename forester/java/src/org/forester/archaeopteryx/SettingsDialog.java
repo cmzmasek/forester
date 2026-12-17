@@ -126,23 +126,24 @@ final class SettingsDialog extends JDialog {
         setLayout( new BorderLayout() );
         add( tabs, BorderLayout.CENTER );
         add( south, BorderLayout.SOUTH );
+        // The content is narrow: packed to it alone, the tab titles wrap onto a second row. So the tabs ask for the width
+        // of ONE row, MEASURED (a fixed 900 px wrapped again at the user's larger UI font once the ninth tab arrived),
+        // and the window is sized ONCE, by pack(). It used to be resized up to 4000 px and back to measure the row, and
+        // the window system now and then reported one of those sizes late: a dialog 1680 px wide, or two rows of tabs
+        // (2026-12-16). The minimum WIDTH keeps it from being dragged back into the wrapped state; height stays free
+        // (each tab scrolls).
+        final Dimension content = tabs.getPreferredSize();
+        tabs.setPreferredSize( new Dimension( Math.max( Math.max( 900, singleRowWidth( tabs ) ), content.width ),
+                                              content.height ) );
         pack();
-        // pack() sizes to the (narrow) tab CONTENT, which wraps the tab-header row onto two rows and feels cramped;
-        // widen the default so all tabs sit on a SINGLE row with room to spare, MEASURED (a fixed 900 px wrapped again
-        // at the user's larger UI font once the ninth tab arrived) but never shrinking a naturally-wider pack. The
-        // minimum WIDTH keeps it from being dragged back into the wrapped state; height stays free (each tab scrolls).
-        final int packed_width = getWidth(); // BEFORE measuring: singleRowWidth resizes the dialog to measure
-        final int min_width = Math.max( Math.max( 900, singleRowWidth( tabs ) ), packed_width );
-        setSize( min_width, getHeight() );
-        setMinimumSize( new Dimension( min_width, 300 ) );
+        setMinimumSize( new Dimension( getWidth(), 300 ) );
         setLocationRelativeTo( mf );
     }
 
-    /** The dialog width at which every tab title sits on ONE row (the tab run measured wide, plus a margin). */
-    private int singleRowWidth( final JTabbedPane tabs ) {
-        final int h = getHeight();
-        setSize( 4000, h ); // lay the tabs out with unlimited room, so they form one run to measure
-        validate();
+    /** The width at which every tab title sits on ONE row (the tab run laid out wide, plus a margin); measured on the tabs
+     *  before the dialog has a window, see the constructor. */
+    private static int singleRowWidth( final JTabbedPane tabs ) {
+        tabs.setSize( 4000, 300 ); // unlimited room, so they form one run to measure
         int right = 0;
         for ( int i = 0; i < tabs.getTabCount(); ++i ) {
             final Rectangle r = tabs.getBoundsAt( i );
@@ -150,8 +151,7 @@ final class SettingsDialog extends JDialog {
                 right = Math.max( right, r.x + r.width );
             }
         }
-        final int chrome = getWidth() - tabs.getWidth(); // dialog border/insets around the tab pane
-        return ( right > 0 ) ? right + chrome + 24 : 0;
+        return ( right > 0 ) ? right + 24 : 0;
     }
 
     /** For tests: whether the tab titles currently fit on one row. */
