@@ -872,6 +872,22 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A wheel turned by part of a notch zooms or rotates by that part: ");
+        if (org.forester.archaeopteryx.WheelTurnTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Pinch to zoom: ");
+        if (org.forester.archaeopteryx.PinchZoomTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("A zoom or a rotation re-derives nothing the tree alone yields: ");
         if (org.forester.archaeopteryx.ViewRefreshTest.test()) {
             System.out.println("OK.");

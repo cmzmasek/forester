@@ -1082,6 +1082,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         addMouseListener(mouse_listener);
         addMouseMotionListener(mouse_listener);
         addMouseWheelListener(this);
+        _pinch_zoom = PinchZoom.install(this);
         // Register for tooltips so getToolTipText(MouseEvent) is consulted -- that is the alignment residue
         // readout. It returns null everywhere except over the alignment, so the canvas shows no other tooltip.
         javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
@@ -1142,81 +1143,116 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             updateOvSizes();
             repaint();
         } else {
-            asOneZoomStep(() -> zoomOrRotateByWheel(e, notches));
+            final double turn = wheelTurn(e);
+            asOneZoomStep(() -> zoomOrRotateByWheel(e, turn));
         }
         requestFocus();
         requestFocusInWindow();
         requestFocus();
     }
 
-    private void zoomOrRotateByWheel(final MouseWheelEvent e, final int notches) {
-        if (e.isShiftDown() && e.isAltDown()) {
+    /**
+     * The wheel's turn, in notches: whole ones from a wheel that clicks, FRACTIONS of one from a trackpad or a wheel
+     * that turns freely ({@code getPreciseWheelRotation}; the whole-notch count Java derives from those is 0 for most
+     * events and 1 now and then, which is what made such a device zoom in jumps). A fraction zooms or turns by that
+     * fraction of a notch, so the picture follows the fingers.
+     */
+    static double wheelTurn(final MouseWheelEvent e) {
+        final double precise = e.getPreciseWheelRotation();
+        // nothing sensible above a few notches an event: a device reporting pixels would arrive here as a leap
+        return Double.isFinite(precise) ? Math.max(-MAX_WHEEL_TURN, Math.min(MAX_WHEEL_TURN, precise)) : e.getWheelRotation();
+    }
+
+    static final double MAX_WHEEL_TURN = 10;
+
+    /** The factor of {@code part} of a notch: the notch's own to that power (for a whole notch the factor itself, to
+     *  the digit: {@code pow(x, 1)} is x). */
+    static float wheelFactor(final float notch_factor, final double part) {
+        return (float) Math.pow(notch_factor, part);
+    }
+
+    private final boolean _pinch_zoom;
+
+    /** Test hook: whether pinches are listened for (a Mac whose JVM exports Apple's gesture package). */
+    boolean pinchZoomInstalledForTest() {
+        return _pinch_zoom;
+    }
+
+    /** The most one pinch event may zoom, either way. */
+    static final double MAX_PINCH = 0.5;
+
+    /**
+     * A pinch on the trackpad: {@code magnification} is the part the fingers moved since the last event (0.01 = one
+     * percent further apart, negative = together). Zooms by that factor -- both axes in a rectangular layout, the one
+     * diameter in a radial one -- through the wheel's own step, so everything a wheel zoom keeps, a pinch keeps.
+     */
+    void zoomByPinch(final double magnification) {
+        if (!Double.isFinite(magnification) || (magnification == 0)) {
+            return;
+        }
+        hideNodeDataPopup();
+        final double factor = 1 + Math.max(-MAX_PINCH, Math.min(MAX_PINCH, magnification));
+        // in notches of the wheel: negative = in
+        final double turn = -Math.log(factor) / Math.log(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
+        asOneZoomStep(() -> zoomOrRotateByWheel(false, false, turn));
+    }
+
+    private void zoomOrRotateByWheel(final MouseWheelEvent e, final double turn) {
+        zoomOrRotateByWheel(e.isShiftDown(), e.isAltDown(), turn);
+    }
+
+    private void zoomOrRotateByWheel(final boolean shift, final boolean alt, final double turn) {
+        final boolean in = turn < 0;
+        double left = Math.abs(turn);
+        while (left > 1e-6) { // whole notches one by one, as ever; then what is left of one
+            final double part = Math.min(1, left);
+            left -= part;
+            wheelStep(shift, alt, in, part);
+        }
+    }
+
+    private void wheelStep(final boolean shift, final boolean alt, final boolean in, final double part) {
+        final float zoom = wheelFactor(in ? AptxConstants.WHEEL_ZOOM_IN_FACTOR : AptxConstants.WHEEL_ZOOM_OUT_FACTOR, part);
+        final float out_x = wheelFactor(AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR, part);
+        final float in_x = wheelFactor(AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR, part);
+        if (shift && alt) {
             // horizontal-on-screen zoom (flips to the tip-spread in a vertical orientation)
-            if (notches < 0) {
-                for (int i = 0; i < (-notches); ++i) {
-                    getControlPanel().zoomInScreenX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                            AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                    getControlPanel().displayedViewChanged();
-                }
+            if (in) {
+                getControlPanel().zoomInScreenX(zoom, zoom);
             } else {
-                for (int i = 0; i < notches; ++i) {
-                    getControlPanel().zoomOutScreenX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                            AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    getControlPanel().displayedViewChanged();
-                }
+                getControlPanel().zoomOutScreenX(zoom, out_x);
             }
-        } else if (e.isShiftDown()) {
+            getControlPanel().displayedViewChanged();
+        } else if (shift) {
             if ((getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED)
                     || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR)) {
-                if (notches < 0) {
-                    for (int i = 0; i < (-notches); ++i) {
-                        rotateRadial(true);
-                    }
-                } else {
-                    for (int i = 0; i < notches; ++i) {
-                        rotateRadial(false);
-                    }
-                }
+                rotateRadial(in, part);
             } else {
                 // vertical-on-screen zoom (flips to the depth axis in a vertical orientation)
-                if (notches < 0) {
-                    for (int i = 0; i < (-notches); ++i) {
-                        getControlPanel().zoomInScreenY(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                                AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR);
-                        getControlPanel().displayedViewChanged();
-                    }
+                if (in) {
+                    getControlPanel().zoomInScreenY(zoom, in_x);
                 } else {
-                    for (int i = 0; i < notches; ++i) {
-                        getControlPanel().zoomOutScreenY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                                AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                        getControlPanel().displayedViewChanged();
-                    }
+                    getControlPanel().zoomOutScreenY(zoom, out_x);
                 }
+                getControlPanel().displayedViewChanged();
             }
         } else {
             // a radial layout has ONE uniform zoom (the square canvas), so a plain wheel notch scales it ONCE via
             // zoomInX/zoomOutX -- calling zoomInY/zoomOutY too would double it; the rectangular layout zooms both axes.
             final boolean radial = (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR)
                     || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED);
-            if (notches < 0) {
-                for (int i = 0; i < (-notches); ++i) {
-                    getControlPanel().zoomInX(AptxConstants.WHEEL_ZOOM_IN_FACTOR,
-                            AptxConstants.WHEEL_ZOOM_IN_X_CORRECTION_FACTOR);
-                    if (!radial) {
-                        getControlPanel().zoomInY(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
-                    }
-                    getControlPanel().displayedViewChanged();
+            if (in) {
+                getControlPanel().zoomInX(zoom, in_x);
+                if (!radial) {
+                    getControlPanel().zoomInY(zoom);
                 }
             } else {
-                for (int i = 0; i < notches; ++i) {
-                    if (!radial) {
-                        getControlPanel().zoomOutY(AptxConstants.WHEEL_ZOOM_OUT_FACTOR);
-                    }
-                    getControlPanel().zoomOutX(AptxConstants.WHEEL_ZOOM_OUT_FACTOR,
-                            AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR);
-                    getControlPanel().displayedViewChanged();
+                if (!radial) {
+                    getControlPanel().zoomOutY(zoom);
                 }
+                getControlPanel().zoomOutX(zoom, out_x);
             }
+            getControlPanel().displayedViewChanged();
         }
     }
 
@@ -12464,14 +12500,20 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  buttons (which become rotate controls in a radial layout, since X/Y zoom both drive the one radial diameter).
      *  A no-op outside a radial layout. */
     void rotateRadial(final boolean clockwise) {
+        rotateRadial(clockwise, 1);
+    }
+
+    /** The same, by {@code part} of a step (a wheel turned by part of a notch). */
+    void rotateRadial(final boolean clockwise, final double part) {
         if (!isRadialLayout()) {
             return;
         }
+        final double by = ANGLE_ROTATION_UNIT * part;
         if (clockwise) {
-            setStartingAngle((getStartingAngle() % TWO_PI) + ANGLE_ROTATION_UNIT);
+            setStartingAngle((getStartingAngle() % TWO_PI) + by);
         }
         else {
-            setStartingAngle((getStartingAngle() % TWO_PI) - ANGLE_ROTATION_UNIT);
+            setStartingAngle((getStartingAngle() % TWO_PI) - by);
             if (getStartingAngle() < 0) {
                 setStartingAngle(TWO_PI + getStartingAngle());
             }
@@ -23260,15 +23302,25 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      *  size. Both layouts follow: the circular radius is half the (square) preferred size, the unrooted spread is
      *  scaled by an urt-factor derived from it (see setUpUrtFactor). */
     final void multiplyRadialDiameter(final float f) {
-        long d = Math.round(radialDiameter() * (double) f);
+        // The diameter is whole pixels, and a wheel turned by a hundredth of a notch asks for a thousandth more: rounded
+        // each time, 600 px stayed 600 for ever (a trackpad's zoom did nothing at all). So the part of a pixel a step
+        // could not show is kept for the next one -- as long as the diameter is still the one that step left.
+        final int now = radialDiameter();
+        double d = ((now == _radial_diameter_of_exact) ? _radial_diameter_exact : now) * (double) f;
         if (d < MIN_RADIAL_DIAMETER) {
             d = MIN_RADIAL_DIAMETER;
         }
         if (d > MAX_RADIAL_DIAMETER) {
             d = MAX_RADIAL_DIAMETER;
         }
-        _radial_diameter = (int) d;
+        _radial_diameter = (int) Math.round(d);
+        _radial_diameter_exact = d;
+        _radial_diameter_of_exact = _radial_diameter;
     }
+
+    /** The radial diameter a zoom asked for, fractions of a pixel and all, and the whole-pixel diameter it became. */
+    private double _radial_diameter_exact;
+    private int _radial_diameter_of_exact = -1;
 
     /** Mark the radial canvas for a lazy re-fit on the next paint (used when switching TO a radial layout). */
     final void invalidateRadialDiameter() {
