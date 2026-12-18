@@ -188,6 +188,8 @@ public final class DemoTreeGenerator {
         writeText( dir, "clock-plot-one-date.nex", clockPlotNexus( true ) );
         write( dir, "root-to-tip.xml", rootToTipTree( false ) );
         write( dir, "root-to-tip-tip-undated.xml", rootToTipTree( true ) );
+        write( dir, "best-clock-root.xml", bestClockRootTree( false ) );
+        write( dir, "best-clock-root-none.xml", bestClockRootTree( true ) );
         writeText( dir, "treetime-nexus.nex", treeTimeNexus( true ) );
         writeText( dir, "treetime-divergence.nex", treeTimeNexus( false ) );
         writeText( dir, "treetime-tree.nwk", treeTimeNewick() );
@@ -660,6 +662,40 @@ public final class DemoTreeGenerator {
                                             + "plot, and no Time | Div, since the tree states no time."
                                             + ( undated_tip ? " Tip S-3 carries no date, so the plot is refused." : "" ) );
         phy.setDistanceUnit( "substitutions/site" );
+        return phy;
+    }
+
+    /**
+     * "Best clock root": {@link #rootToTipTree} with its root in the WRONG place -- on the branch of its youngest
+     * tip, S-4 -- so that its clock plot's line is poor, and Tools > Best Clock Root has somewhere better to go (the
+     * numbers are pinned in ClockRootTest and DemoTreesTest).
+     * <p>
+     * {@code none}: the twin the search REFUSES -- the same tips, dates and shape, but every clade's own branch
+     * short (0.0005) and every tip's branch LONGER the EARLIER it was sampled (0.002 + 0.004 per year before 2025):
+     * the earliest tips are the most diverged, so wherever the line fits best it falls, and there is no clock root to
+     * move to.
+     */
+    private static Phylogeny bestClockRootTree( final boolean none ) {
+        final Phylogeny phy = rootToTipTree( false );
+        if ( none ) {
+            for( final org.forester.phylogeny.iterators.PhylogenyNodeIterator it = phy.iteratorPreorder(); it.hasNext(); ) {
+                final PhylogenyNode n = it.next();
+                if ( n.isRoot() ) {
+                    continue;
+                }
+                n.setDistanceToParent( n.isInternal() ? 0.0005 : Double.parseDouble(
+                        plain( 0.002 + ( ( 2025 - n.getNodeData().getDate().getValue().doubleValue() ) * 0.004 ) ) ) );
+            }
+        }
+        final PhylogenyNode s4 = phy.getNode( "S-4" );
+        phy.reRoot( s4, Double.parseDouble( plain( s4.getDistanceToParent() / 2 ) ) );
+        phy.recalculateNumberOfExternalDescendants( true );
+        phy.setName( none ? "Best clock root: none (demo)" : "Best clock root (demo)" );
+        phy.setDescription( "A divergence tree (branch lengths in substitutions/site) whose 16 tips carry a sampling date, "
+                + "rooted on the branch of one tip, S-4."
+                + ( none ? " Its earliest tips are its most diverged: Tools > Best Clock Root finds no root at which "
+                        + "divergence grows with time, says so and changes nothing."
+                        : " Its clock plot's line is poor; Tools > Best Clock Root puts the root where that line fits best." ) );
         return phy;
     }
 

@@ -301,6 +301,8 @@ public final class DemoTreesTest {
         ok &= clockPlotPairOk( "clock-plot.nex", "clock-plot-one-date.nex" );
         // the root-to-tip kind: a divergence tree whose tips alone are dated, and its twin with one tip undated
         ok &= rootToTipPairOk( "root-to-tip.xml", "root-to-tip-tip-undated.xml" );
+        // the best clock root: a tree rooted in the wrong place, and its twin with no clock root to move to
+        ok &= bestClockRootPairOk( "best-clock-root.xml", "best-clock-root-none.xml" );
         ok &= treeTimePairOk( "treetime-nexus.nex", "treetime-divergence.nex" );
         ok &= treeTimeNewickOk( "treetime-tree.nwk" );
         ok &= mrBayesConsensusOk( "mrbayes-consensus.con.tre" );
@@ -2701,6 +2703,44 @@ public final class DemoTreesTest {
         final BranchLengthLayout.TimeLengths twin_time = BranchLengthLayout.TimeLengths.onScreen( twin );
         if ( !BranchLengthLayout.isApplicable( twin, twin_time ) || ClockPlot.isOffered( twin, twin_time ) ) {
             note( twin_name + ": offered Time | Div, refused the clock plot" );
+            return false;
+        }
+        return true;
+    }
+
+    /** The best-clock-root pair, read as File > Open reads it: both have the root-to-tip clock plot over 16 tips and
+     *  are rooted on S-4's branch; the demo's line falls (rate -0.00178, R2 0.06) and Best Clock Root has a place for
+     *  the root where it rises (on the branch above the clade of Q, rate 0.00396, R2 0.976) -- the numbers the README
+     *  row quotes; the twin's line falls too (rate -0.00446) and the search finds no root at which it rises. */
+    private static boolean bestClockRootPairOk( final String file_name, final String twin_name ) {
+        final Phylogeny phy = loadAsOpened( file_name );
+        final Phylogeny twin = loadAsOpened( twin_name );
+        if ( ( phy == null ) || ( twin == null ) ) {
+            return false;
+        }
+        for( final Phylogeny p : new Phylogeny[] { phy, twin } ) {
+            final PhylogenyNode s4 = p.getNode( "S-4" );
+            if ( ( p.getNumberOfExternalNodes() != 16 ) || ( s4.getParent() != p.getRoot() ) || ( p.getRoot().getNumberOfDescendants() != 2 )
+                    || ( ClockPlot.kind( p, BranchLengthLayout.TimeLengths.onScreen( p ) ) != ClockPlot.Kind.ROOT_TO_TIP )
+                    || ( Rerooting.refusal( p ) != null ) ) {
+                note( p.getName() + ": 16 dated tips, rooted on S-4's branch, the root-to-tip clock plot, re-rootable" );
+                return false;
+            }
+        }
+        final ClockRoot.Result best = ClockRoot.search( phy, BranchLengthLayout.TimeLengths.onScreen( phy ) );
+        if ( !best.ok() || best._already_best || ( Math.abs( best._current._rate + 0.00178 ) > 0.000005 )
+                || ( Math.abs( best._current._r2 - 0.06 ) > 0.005 ) || ( Math.abs( best._line._rate - 0.00396 ) > 0.000005 )
+                || ( Math.abs( best._line._r2 - 0.976 ) > 0.0005 ) || !"Q".equals( best._node.getName() )
+                || ( best._node.getNumberOfExternalNodes() != 4 ) ) {
+            note( file_name + ": from rate -0.00178 (R2 0.06) to 0.00396 (R2 0.976), on the branch above Q; got "
+                    + ( best.ok() ? best._current._rate + " " + best._current._r2 + " -> " + best._line._rate + " " + best._line._r2 + " above "
+                            + best._node.getName() : best._reason.toString() ) );
+            return false;
+        }
+        final ClockRoot.Result none = ClockRoot.search( twin, BranchLengthLayout.TimeLengths.onScreen( twin ) );
+        if ( none.ok() || ( none._reason != ClockRoot.Reason.RATE ) || ( Math.abs( none._current._rate + 0.00446 ) > 0.000005 ) ) {
+            note( twin_name + ": no root at which divergence grows with time (its own rate -0.00446); got "
+                    + ( none.ok() ? "a root, rate " + none._line._rate : none._reason + " " + none._current._rate ) );
             return false;
         }
         return true;

@@ -1444,12 +1444,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // this also covers mutations that were NOT checkpointed, so a later Redo can never install a tree
         // unrelated to the current one. (The undo stack is left intact -- worst case an undo reverts one such
         // uncheckpointed edit too, which is recoverable via redo, rather than corrupting the tree.)
+        if (edited) {
+            // an edit may change what a point is (a date) or wears (a node style, a branch colour) -- BEFORE the menus
+            // are synced below: Tools > Best Clock Root asks whether the tree has a clock plot, an answer kept by epoch
+            ++_clock_plot_epoch;
+        }
         if (edited && !_restoring_snapshot && (_history != null)) {
             _history.clearRedo();
             notifyEditMenu();
-        }
-        if (edited) {
-            ++_clock_plot_epoch; // an edit may change what a point is (a date) or wears (a node style, a branch colour)
         }
     }
 
@@ -22852,6 +22854,94 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setArrowCursor();
         setEdited(true);
         repaint();
+    }
+
+    /** How many tips the panel holds to be inside collapsed clades, as last worked out. */
+    int collapsedTipCountForTest() {
+        return _collapsed_external_nodeid_set.size();
+    }
+
+    /** The depth the aligned labels, the columns and the axis stand on, as last worked out. */
+    double maxDistanceToRootForTest() {
+        return getMaxDistanceToRoot();
+    }
+
+    /** Why Tools > Best Clock Root is not offered on the current tree, or null where it is: the tree must not be
+     *  re-rooted ({@link Rerooting#refusal}), or it has no root-to-tip clock plot. */
+    String bestClockRootRefusal() {
+        final String why = rerootRefusal();
+        if (why != null) {
+            return why;
+        }
+        return (isClockPlotOffered() && !isBranchLengthToggleApplicable()) ? null : ClockRoot.Reason.KIND._note;
+    }
+
+    // What came of the search, where nothing is re-rooted.
+    private void sayAboutClockRoot(final String note) {
+        if (_reroot_message_for_test != null) {
+            _reroot_message_for_test.accept(note);
+        } else {
+            JOptionPane.showMessageDialog(this, note, "Best Clock Root", JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    /** Tools > Best Clock Root: puts the root where the clock plot's line fits best ({@link ClockRoot#search}, joint
+     *  with Archaeopteryx.js). Where there is no such place, or the root is there already, says so and changes
+     *  nothing. */
+    final void bestClockRoot() {
+        if ((_phylogeny == null) || (_phylogeny.getNumberOfExternalNodes() < 2)) {
+            return;
+        }
+        if (isCurrentTreeIsSubtree() || refuseReroot()) {
+            return; // a subtree view is never re-rooted (the menu says so before it gets here)
+        }
+        final ClockRoot.Result best = ClockRoot.search(wholeTree(), timeLengths());
+        if (!best.ok()) {
+            sayAboutClockRoot(best._reason._note);
+            return;
+        }
+        if (best._already_best) {
+            sayAboutClockRoot(ClockRoot.ALREADY_BEST);
+            return;
+        }
+        final long target_id = best._node.getId();
+        final double distance = best._distance;
+        if (!confirmRerootDespiteNodeData(copy -> copy.reRoot(copy.getNode(target_id), distance))) {
+            return;
+        }
+        pushUndoCheckpoint("Best Clock Root");
+        setWaitCursor();
+        PhylogenyMethods.removeMadConfidences(_phylogeny); // a different rooting; MAD support is stale
+        // The search looks at every branch, also inside a collapsed clade. Every node between the new root and the
+        // old one is turned round by the move: one left collapsed would fold up the tips that were in the open and
+        // show the ones it hid. Those clades are opened.
+        boolean opened = false;
+        for (PhylogenyNode up = best._node.getParent(); (up != null) && !up.isRoot(); up = up.getParent()) {
+            if (up.isCollapse()) {
+                TreePanelUtil.collapseSubtree(up, false);
+                opened = true;
+            }
+        }
+        _phylogeny.reRoot(best._node, distance);
+        _phylogeny.recalculateNumberOfExternalDescendants(true);
+        if (opened) {
+            updateSetOfCollapsedExternalNodes();
+        }
+        appendProvenance(TreePanelUtil.rootingProvenanceSentence(
+                TreePanelUtil.clockRootingMethod(best._line._rate, best._line._r2), _phylogeny.getName(),
+                _phylogeny.getNumberOfExternalNodes()));
+        resetNodeIdToDistToLeafMap();
+        setNodeInPreorderToNull();
+        resetPreferredSize();
+        getMainPanel().adjustJScrollPane();
+        setArrowCursor();
+        setEdited(true);
+        // the tree's depth changed with its root: the aligned labels, the columns and the axis stand on it
+        getControlPanel().displayedPhylogenyMightHaveChanged(true);
+        repaint();
+        if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) {
+            getControlPanel().showWhole();
+        }
     }
 
     final void mouseClicked(final MouseEvent e) {

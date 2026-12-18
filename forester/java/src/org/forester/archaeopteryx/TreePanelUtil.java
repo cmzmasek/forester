@@ -2853,6 +2853,14 @@ public class TreePanelUtil {
     /** The Tools &rarr; Midpoint-Root method, as named in its provenance sentence. */
     final static String MIDPOINT_ROOTING = "midpoint rooting method (Farris 1972)";
 
+    /** The Tools &rarr; Best Clock Root method, as named in its provenance sentence, with the line it found: e.g.
+     *  <i>best clock root method (least squares of root-to-tip divergence against tip dates; rate 0.0105, R2 0.63)</i>.
+     *  R2 is left out where there is none. */
+    final static String clockRootingMethod( final double rate, final Double r2 ) {
+        return "best clock root method (least squares of root-to-tip divergence against tip dates; rate "
+                + ClockPlot.number( rate, 3 ) + ( ( r2 == null ) ? "" : ", R2 " + ClockPlot.number( r2.doubleValue(), 3 ) ) + ")";
+    }
+
     /**
      * Provenance sentence for a rooting algorithm ({@link #MAD_ROOTING}, {@link #MIDPOINT_ROOTING}), e.g. <i>Used
      * the midpoint rooting method (Farris 1972) to root tree named "mammals" with 42 tips.</i> Pure/testable; the

@@ -2401,6 +2401,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Best clock root: ");
+        if (org.forester.archaeopteryx.ClockRootTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Sub/super tree buttons: ");
         if (org.forester.archaeopteryx.SubSuperTreeButtonsTest.test()) {
             System.out.println("OK.");

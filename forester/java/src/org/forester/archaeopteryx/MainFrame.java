@@ -317,6 +317,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     // tools menu:
     JMenuItem _midpoint_root_item;
     JMenuItem _mad_root_item;
+    JMenuItem _best_clock_root_item;
     JMenuItem _color_rank_jmi;
     JMenuItem _node_style_selected_jmi;
     JMenuItem _clade_bands_jmi;
@@ -542,6 +543,11 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 return;
             }
             midpointRoot();
+        } else if (o == _best_clock_root_item) {
+            if (isSubtreeDisplayed()) {
+                return;
+            }
+            bestClockRoot();
         } else if (o == _mad_root_item) {
             if (isSubtreeDisplayed()) {
                 return;
@@ -1757,6 +1763,17 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 item.setEnabled(why == null);
                 item.setToolTipText((why == null) ? _rooting_item_tooltips.get(item) : why);
             }
+        }
+        // Best Clock Root needs a root-to-tip clock plot on top (greyed with that reason; Archaeopteryx.js leaves its
+        // entry out instead)
+        if (_best_clock_root_item != null) {
+            if (!_rooting_item_tooltips.containsKey(_best_clock_root_item)) {
+                _rooting_item_tooltips.put(_best_clock_root_item, _best_clock_root_item.getToolTipText());
+            }
+            final String no_clock = (tp != null) ? tp.bestClockRootRefusal() : null;
+            _best_clock_root_item.setEnabled(no_clock == null);
+            _best_clock_root_item.setToolTipText(
+                    (no_clock == null) ? _rooting_item_tooltips.get(_best_clock_root_item) : no_clock);
         }
     }
 
@@ -3441,6 +3458,12 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     void midpointRoot() {
         if (_mainpanel.getCurrentTreePanel() != null) {
             _mainpanel.getCurrentTreePanel().midpointRoot();
+        }
+    }
+
+    void bestClockRoot() {
+        if (_mainpanel.getCurrentTreePanel() != null) {
+            _mainpanel.getCurrentTreePanel().bestClockRoot();
         }
     }
 

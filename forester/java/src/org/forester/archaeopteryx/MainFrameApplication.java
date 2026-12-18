@@ -1980,6 +1980,9 @@ public final class MainFrameApplication extends MainFrame {
         customizeJMenuItem(_mad_root_item);
         _tools_menu.add(_midpoint_root_item = new JMenuItem("Midpoint-Root"));
         customizeJMenuItem(_midpoint_root_item);
+        _tools_menu.add(_best_clock_root_item = new JMenuItem("Best Clock Root"));
+        _best_clock_root_item.setToolTipText("Put the root where the clock plot's line fits best; requires dated tips and branch lengths");
+        customizeJMenuItem(_best_clock_root_item);
         _tools_menu.addSeparator();
         // Pruning
         _tools_menu.add(_delete_selected_nodes_item = new JMenuItem("Delete Selected Tips"));
