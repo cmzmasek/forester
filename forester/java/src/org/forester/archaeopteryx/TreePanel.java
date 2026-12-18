@@ -22750,6 +22750,52 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return _phy_has_branch_lengths;
     }
 
+    /** Every collapsed clade on view (its top node; one inside another is not listed), with the nodes it holds --
+     *  taken BEFORE a tool moves the root, for {@link #openCladesTheRootTurned}. */
+    private Map<PhylogenyNode, List<PhylogenyNode>> collapsedClades() {
+        final Map<PhylogenyNode, List<PhylogenyNode>> clades = new java.util.IdentityHashMap<>();
+        collectCollapsedClades(_phylogeny.getRoot(), clades);
+        return clades;
+    }
+
+    private static void collectCollapsedClades(final PhylogenyNode n, final Map<PhylogenyNode, List<PhylogenyNode>> clades) {
+        if (n.isInternal() && n.isCollapse() && !n.isRoot()) {
+            final List<PhylogenyNode> held = new ArrayList<>();
+            for (final PhylogenyNodeIterator it = new org.forester.phylogeny.iterators.PreorderTreeIterator(n); it.hasNext();) {
+                held.add(it.next());
+            }
+            clades.put(n, held);
+            return;
+        }
+        for (int i = 0; i < n.getNumberOfDescendants(); ++i) {
+            collectCollapsedClades(n.getChildNode(i), clades);
+        }
+    }
+
+    /** After a tool moved the root: a collapsed clade the new root lies in was turned round by the move -- left
+     *  collapsed it would fold up tips that were in the open and show the ones it hid -- so it is opened, as Uncollapse
+     *  would have opened it before the move. A clade the move left as it was stays collapsed. */
+    private void openCladesTheRootTurned(final Map<PhylogenyNode, List<PhylogenyNode>> before) {
+        boolean opened = false;
+        for (final Map.Entry<PhylogenyNode, List<PhylogenyNode>> e : before.entrySet()) {
+            final Set<PhylogenyNode> now = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            for (final PhylogenyNodeIterator it = new org.forester.phylogeny.iterators.PreorderTreeIterator(e.getKey()); it.hasNext();) {
+                now.add(it.next());
+            }
+            if ((now.size() != e.getValue().size()) || !now.containsAll(e.getValue())) {
+                for (final PhylogenyNode n : e.getValue()) {
+                    n.setCollapse(false);
+                }
+                opened = true;
+            }
+        }
+        if (opened) {
+            updateSetOfCollapsedExternalNodes();
+            // the tool counted the rows while the clade was still marked collapsed: one row for all of it
+            _phylogeny.recalculateNumberOfExternalDescendants(true);
+        }
+    }
+
     final void midpointRoot() {
         if ((_phylogeny == null) || (_phylogeny.getNumberOfExternalNodes() < 2)) {
             return;
@@ -22760,14 +22806,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         pushUndoCheckpoint("Midpoint-Root");
         setNodeInPreorderToNull();
         setWaitCursor();
+        final Map<PhylogenyNode, List<PhylogenyNode>> collapsed = collapsedClades();
         if (PhylogenyMethods.midpointRoot(_phylogeny)) {
             appendProvenance(TreePanelUtil.rootingProvenanceSentence(TreePanelUtil.MIDPOINT_ROOTING,
                     _phylogeny.getName(), _phylogeny.getNumberOfExternalNodes()));
         }
         PhylogenyMethods.removeMadConfidences(_phylogeny); // a different rooting; MAD support is stale
+        openCladesTheRootTurned(collapsed);
         resetNodeIdToDistToLeafMap();
         setArrowCursor();
         setEdited(true);
+        // the tree's depth changed with its root: the aligned labels, the columns and the axis stand on it
+        getControlPanel().displayedPhylogenyMightHaveChanged(true);
         repaint();
     }
 
@@ -22846,13 +22896,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         pushUndoCheckpoint("MAD-Root");
         setNodeInPreorderToNull();
         setWaitCursor();
+        final Map<PhylogenyNode, List<PhylogenyNode>> collapsed = collapsedClades();
         if (PhylogenyMethods.madRoot(_phylogeny)) {
             appendProvenance(TreePanelUtil.rootingProvenanceSentence(TreePanelUtil.MAD_ROOTING, _phylogeny.getName(),
                     _phylogeny.getNumberOfExternalNodes()));
         }
+        openCladesTheRootTurned(collapsed);
         resetNodeIdToDistToLeafMap();
         setArrowCursor();
         setEdited(true);
+        // the tree's depth changed with its root: the aligned labels, the columns and the axis stand on it
+        getControlPanel().displayedPhylogenyMightHaveChanged(true);
         repaint();
     }
 
@@ -24512,6 +24566,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         resetPreferredSize();
         getMainPanel().adjustJScrollPane();
         setEdited(true);
+        // the tree's depth changed with its root: the aligned labels, the columns and the axis stand on it
+        getControlPanel().displayedPhylogenyMightHaveChanged(true);
         repaint();
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.CIRCULAR) {
             getControlPanel().showWhole();

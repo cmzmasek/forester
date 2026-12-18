@@ -59,12 +59,94 @@ public final class RootingGuardsTest {
             return true; // GUI integration test; needs a display toolkit
         }
         try {
-            return lockedTree() && timeTreeFollowsTheTab() && nodeDataWarning() && rootFreeView();
+            return lockedTree() && timeTreeFollowsTheTab() && nodeDataWarning() && rootFreeView() && whatStandsOnTheRootFollows();
         }
         catch ( final Throwable e ) {
             e.printStackTrace();
             return false;
         }
+    }
+
+    /** A tool that moves the root: the depth everything aligned stands on is the new root's at once, and a collapsed
+     *  clade the new root lies in is opened (left collapsed it would hide tips that were in the open and show the ones
+     *  it hid), while a collapsed clade the move leaves alone stays collapsed. Midpoint-Root and MAD-Root; Root/Reroot
+     *  for the depth (it starts from a node on view, never inside a collapsed clade). */
+    private static boolean whatStandsOnTheRootFollows() throws Exception {
+        // the longest path is C -- F (9 + 1 + 1 + 1 + 1 + 2 = 15): the midpoint is 7.5 from C, on C's branch, inside x
+        final String nh = "((A:1,(B:1,(C:9,D:5)y:1)x:1)w:1,(E:1,F:2)z:1)";
+        for( final String tool : new String[] { "midpoint", "mad", "node" } ) {
+            final MainFrame mf = open( nhx( nh ) );
+            final boolean[] ok = { true };
+            SwingUtilities.invokeAndWait( () -> {
+                try {
+                    final TreePanel tp = mf.getMainPanel().getCurrentTreePanel();
+                    tp.setRerootDialogsForTest( m -> {
+                    }, w -> true );
+                    final Phylogeny phy = tp.getPhylogeny();
+                    if ( !tool.equals( "node" ) ) {
+                        tp.collapse( phy.getNode( "x" ) );
+                        tp.collapse( phy.getNode( "z" ) );
+                        if ( ( tp.collapsedTipCountForTest() != 5 ) || ( PropertyColorScheme.visibleExternalNodes( phy ).size() != 1 ) ) {
+                            ok[ 0 ] = TestFail.here( "x and z collapsed: A alone in the open: " + tp.collapsedTipCountForTest() + " " + PropertyColorScheme.visibleExternalNodes( phy ).size() );
+                        }
+                    }
+                    final double before = tp.maxDistanceToRootForTest();
+                    final PhylogenyNode x = phy.getNode( "x" );
+                    final int x_tips = x.getAllExternalDescendants().size();
+                    if ( tool.equals( "midpoint" ) ) {
+                        tp.midpointRoot();
+                    }
+                    else if ( tool.equals( "mad" ) ) {
+                        tp.madRoot();
+                    }
+                    else {
+                        tp.reRoot( phy.getNode( "C" ) );
+                    }
+                    final double depth = org.forester.phylogeny.PhylogenyMethods.calculateMaxDistanceToRoot( phy );
+                    if ( ( Math.abs( depth - before ) < 0.5 ) || ( Math.abs( tp.maxDistanceToRootForTest() - depth ) > 1e-9 ) ) {
+                        ok[ 0 ] = TestFail.here( tool + ": the depth follows the root at once: " + tp.maxDistanceToRootForTest() + ", the tree's "
+                                + depth + " (was " + before + ")" );
+                    }
+                    if ( !tool.equals( "node" ) ) {
+                        // the precondition: the root went INTO x (the tips under x are others now)
+                        if ( phy.getNode( "x" ).getAllExternalDescendants().size() == x_tips ) {
+                            ok[ 0 ] = TestFail.here( tool + ": the new root lies inside x" );
+                        }
+                        final java.util.Set<String> seen = new java.util.TreeSet<>();
+                        boolean marked = false;
+                        for( final PhylogenyNode n : PropertyColorScheme.visibleExternalNodes( phy ) ) {
+                            seen.add( n.getName() );
+                            marked |= n.isExternal() && n.isCollapse();
+                        }
+                        if ( !seen.containsAll( List.of( "A", "B", "C", "D" ) ) || marked || phy.getNode( "x" ).isCollapse()
+                                || phy.getNode( "y" ).isCollapse() ) {
+                            ok[ 0 ] = TestFail.here( tool + ": x is opened, A is still on view and no tip in the open is marked: " + seen );
+                        }
+                        // the rows the layout gives the tree: A, B, C, D and the wedge of z
+                        if ( ( phy.getRoot().getNumberOfExternalNodes() != 5 ) || ( phy.getNode( "x" ).getNumberOfExternalNodes() != 3 )
+                                || ( phy.getNode( "z" ).getNumberOfExternalNodes() != 1 ) ) {
+                            ok[ 0 ] = TestFail.here( tool + ": the opened clade has its rows: " + phy.getRoot().getNumberOfExternalNodes()
+                                    + " in all, " + phy.getNode( "x" ).getNumberOfExternalNodes() + " under x" );
+                        }
+                        if ( !phy.getNode( "z" ).isCollapse() || !phy.getNode( "E" ).isCollapse() || ( tp.collapsedTipCountForTest() != 2 )
+                                || seen.contains( "E" ) ) {
+                            ok[ 0 ] = TestFail.here( tool + ": z, which the move left alone, stays collapsed: " + tp.collapsedTipCountForTest() );
+                        }
+                    }
+                }
+                catch ( final Exception e ) {
+                    e.printStackTrace();
+                    ok[ 0 ] = false;
+                }
+                finally {
+                    mf.dispose();
+                }
+            } );
+            if ( !ok[ 0 ] ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean lockedTree() throws Exception {
