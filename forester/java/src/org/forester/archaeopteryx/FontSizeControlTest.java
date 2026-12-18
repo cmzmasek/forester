@@ -93,6 +93,41 @@ public final class FontSizeControlTest {
                     ok[ 0 ] = false;
                     System.out.println( "  slider did not apply the size: " + tfs.getUserFontSize() );
                 }
+                // WHILE the slider is dragged the size follows it, every size passed (Christian, 2026-12-18) -- the
+                // tree's own font and the layout, not only the label; the release at the end applies nothing twice
+                final javax.swing.JSlider slider = cp.fontSizeSliderForTest();
+                slider.setValueIsAdjusting( true );
+                final int applies = cp.fontSizeAppliesForTest();
+                for( final int size : new int[] { 10, 11, 13, 16 } ) {
+                    slider.setValue( size );
+                    if ( !slider.getValueIsAdjusting() || ( tfs.getUserFontSize() != size ) || ( tfs.getLargeFont().getSize() != size ) ) {
+                        ok[ 0 ] = false;
+                        System.out.println( "  dragged to " + size + ", the tree's font is " + tfs.getUserFontSize() + " / "
+                                + tfs.getLargeFont().getSize() );
+                    }
+                }
+                slider.setValueIsAdjusting( false );
+                if ( ( tfs.getUserFontSize() != 16 ) || ( cp.fontSizeAppliesForTest() != ( applies + 4 ) ) ) {
+                    ok[ 0 ] = false;
+                    System.out.println( "  the release applies nothing again: " + ( cp.fontSizeAppliesForTest() - applies ) + " applies for 4 sizes" );
+                }
+                // and a click on the track after it (no drag) applies as before, the same size too (a re-fit)
+                cp.setFontSizeSliderValue( 9 );
+                cp.setFontSizeSliderValue( 16 );
+                if ( ( tfs.getUserFontSize() != 16 ) || ( cp.fontSizeAppliesForTest() != ( applies + 6 ) ) ) {
+                    ok[ 0 ] = false;
+                    System.out.println( "  a later click on the size the drag ended on is applied: " + ( cp.fontSizeAppliesForTest() - applies ) );
+                }
+                // a size clicked, changed elsewhere, and clicked again is applied again: only a drag's own release is skipped
+                cp.setFontSizeSliderValue( 12 );
+                tfs.setUserFontSize( 20 );
+                cp.updateFontSizeSlider();
+                cp.setFontSizeSliderValue( 12 );
+                if ( ( cp.getFontSizeSliderValue() != 12 ) || ( tfs.getUserFontSize() != 12 ) ) {
+                    ok[ 0 ] = false;
+                    System.out.println( "  a size clicked a second time is applied: " + tfs.getUserFontSize() );
+                }
+                cp.setFontSizeSliderValue( 9 );
                 // ---- the NODE-SIZE slider, directly below: same shape, on Options.defaultNodeShapeSize ----
                 mf[ 0 ].getOptions().setDefaultNodeShapeSize( (short) 7 );
                 cp.updateNodeSizeSlider();
@@ -130,7 +165,7 @@ public final class FontSizeControlTest {
     }
 
     public static void main( final String[] args ) {
-        System.out.println( test() ? "OK" : "FAILED" );
+        System.out.println( test() ? "FontSizeControl: OK." : "FontSizeControl: FAILED." );
     }
 
     private FontSizeControlTest() {

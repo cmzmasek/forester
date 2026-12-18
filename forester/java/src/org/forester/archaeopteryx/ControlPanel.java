@@ -1023,16 +1023,21 @@ final class ControlPanel extends JPanel implements ActionListener {
         setVisibilityOfDomainStrucureControls();
     }
 
-    /** Applies the slider value as the user font size (on release / discrete change); keeps the label live. */
+    /** Applies the slider value as the user font size AT ONCE, also while the slider is being dragged (Christian,
+     *  2026-12-18): the tree follows the knob, one layout per size passed. */
     private void fontSizeSliderChanged() {
         if (_font_slider_is_being_set) {
             return;
         }
         final int size = _font_size_slider.getValue();
-        _font_size_label.setText(fontSizeLabelText(size)); // live feedback while dragging
-        if (_font_size_slider.getValueIsAdjusting()) {
-            return; // defer the (re)layout until the drag settles
+        _font_size_label.setText(fontSizeLabelText(size));
+        final boolean dragging = _font_size_slider.getValueIsAdjusting();
+        if (!dragging && (_font_size_applied_in_drag == size)) {
+            _font_size_applied_in_drag = -1;
+            return; // the release that ends a drag: this size is on screen already
         }
+        _font_size_applied_in_drag = dragging ? size : -1;
+        ++_font_size_applies;
         getMainPanel().getTreeFontSet().setUserFontSize(size);
         displayedPhylogenyMightHaveChanged(true);
     }
@@ -1200,6 +1205,19 @@ final class ControlPanel extends JPanel implements ActionListener {
     }
 
     /** For tests: the current slider value (-1 if the slider is not built). */
+    /** The size the font slider applied last while it was being dragged; -1 once the drag has ended. */
+    private int _font_size_applied_in_drag = -1;
+    private int _font_size_applies = 0;
+
+    /** Test hooks: the font slider itself, and how often it has applied a size. */
+    JSlider fontSizeSliderForTest() {
+        return _font_size_slider;
+    }
+
+    int fontSizeAppliesForTest() {
+        return _font_size_applies;
+    }
+
     int getFontSizeSliderValue() {
         return (_font_size_slider == null) ? -1 : _font_size_slider.getValue();
     }
@@ -1329,7 +1347,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case SHOW_DOMAIN_ARCHITECTURES:
                 _show_domain_architectures = new JCheckBox(title);
                 _show_domain_architectures.setToolTipText(
-                        "Draw each tip's protein-domain architecture as a track beside the tree. Use d- / d+ to set the track's width, and hover a domain to read it");
+                        "Draw each tip's protein-domain architecture as a track beside the tree. Use the two buttons under Domain Architectures to set the track's width, and hover a domain to read it");
                 addJCheckBox(_show_domain_architectures, ch_panel);
                 add(ch_panel);
                 break;
@@ -3709,20 +3727,24 @@ final class ControlPanel extends JPanel implements ActionListener {
         bold(_domain_display_label);
         add(_domain_display_label);
         add(_domain_display_label);
-        _zoom_in_domain_structure = new TypomaticJButton("d+");
-        _zoom_out_domain_structure = new TypomaticJButton("d-");
+        // drawn glyphs, not "d+" / "d-": a protein with its domains, stretched or squeezed (ControlButtonIcon)
+        _zoom_in_domain_structure = new TypomaticJButton();
+        _zoom_out_domain_structure = new TypomaticJButton();
+        _zoom_in_domain_structure.setIcon(controlIcon(ControlButtonIcon.Kind.DOMAINS_WIDER));
+        _zoom_out_domain_structure.setIcon(controlIcon(ControlButtonIcon.Kind.DOMAINS_NARROWER));
         _decr_domain_structure_evalue_thr = new JButton("-");
         _incr_domain_structure_evalue_thr = new JButton("+");
-        _zoom_in_domain_structure.setPreferredSize(new Dimension(10, 10));
-        _zoom_out_domain_structure.setPreferredSize(new Dimension(10, 10));
+        // as tall as the zoom row's buttons: at the old 10 px a glyph was cut off top and bottom
+        _zoom_in_domain_structure.setPreferredSize(new Dimension(10, ZOOM_BUTTON_HEIGHT));
+        _zoom_out_domain_structure.setPreferredSize(new Dimension(10, ZOOM_BUTTON_HEIGHT));
         _decr_domain_structure_evalue_thr.setPreferredSize(new Dimension(10, 10));
         _incr_domain_structure_evalue_thr.setPreferredSize(new Dimension(10, 10));
         _incr_domain_structure_evalue_thr.setToolTipText("Increase the E-value threshold by a factor of 10");
         _decr_domain_structure_evalue_thr.setToolTipText("Decrease the E-value threshold by a factor of 10");
-        _zoom_in_domain_structure.setToolTipText(
+        describe(_zoom_in_domain_structure,
                 "Widen the protein-domain track, so the architectures are drawn larger. The width comes out of the "
                 + "same budget as everything else beside the tree, so widening it takes room from the alignment");
-        _zoom_out_domain_structure.setToolTipText(
+        describe(_zoom_out_domain_structure,
                 "Narrow the protein-domain track, handing the width it gives up back to the alignment");
         _domain_structure_evalue_thr_tf = new JTextField(3);
         _domain_structure_evalue_thr_tf.setEditable(false);

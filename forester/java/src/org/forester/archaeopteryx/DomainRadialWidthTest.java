@@ -90,6 +90,19 @@ public final class DomainRadialWidthTest {
                 check( ok, layout + ": the radial width starts at the cap, got " + start + " vs " + cap,
                        Math.abs( start - cap ) < 0.01 );
                 final float f0 = factor( tp );
+                // the two buttons are drawn glyphs with their words in the tooltip, no "d+" / "d-" (Christian, 2026-12-18)
+                final javax.swing.JButton in = cp.zoomInDomainButtonForTest(), out = cp.zoomOutDomainButtonForTest();
+                check( ok, layout + ": the wider button wears the WIDER glyph and no text",
+                       ( in.getIcon() instanceof ControlButtonIcon ) && ( ( (ControlButtonIcon) in.getIcon() ).getKind() == ControlButtonIcon.Kind.DOMAINS_WIDER )
+                               && ( ( in.getText() == null ) || in.getText().isEmpty() ) && in.getToolTipText().startsWith( "Widen" )
+                               && in.getToolTipText().equals( in.getAccessibleContext().getAccessibleName() ) );
+                check( ok, layout + ": the narrower button wears the NARROWER glyph and no text",
+                       ( out.getIcon() instanceof ControlButtonIcon ) && ( ( (ControlButtonIcon) out.getIcon() ).getKind() == ControlButtonIcon.Kind.DOMAINS_NARROWER )
+                               && ( ( out.getText() == null ) || out.getText().isEmpty() ) && out.getToolTipText().startsWith( "Narrow" ) );
+                check( ok, layout + ": each button is tall enough for its glyph, got " + in.getHeight() + " / " + out.getHeight()
+                        + " for " + in.getIcon().getIconHeight(),
+                       in.isShowing() && ( in.getHeight() >= ( in.getIcon().getIconHeight() + 4 ) )
+                               && ( out.getHeight() >= ( out.getIcon().getIconHeight() + 4 ) ) );
                 // d+ grows the DRAWN scale by 1.2, three presses in a row
                 press( cp, cp.zoomInDomainButtonForTest() );
                 check( ok, layout + ": one d+ must grow the drawn scale by 1.2, got " + factor( tp ) + " from " + f0,

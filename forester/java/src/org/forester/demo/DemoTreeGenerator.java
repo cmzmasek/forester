@@ -3486,7 +3486,7 @@ public final class DemoTreeGenerator {
                              + "first, while the labels, the clade bands and the legend column are never shaved -- "
                              + "half a legend still covers what it was meant to stand clear of. Switch OFF "
                              + "\"Shorten Labels\" to see the labels compete at full length -- it is on by "
-                             + "default, so they open abbreviated. The domain zoom (d- / d+) trades against the "
+                             + "default, so they open abbreviated. The domain track's two width buttons trade against the "
                              + "alignment through the same budget. Works in every "
                              + "display type: the rectangular layouts divide the depth WIDTH, the circular one the "
                              + "tip-ring RADIUS, the unrooted one its fan spread." );

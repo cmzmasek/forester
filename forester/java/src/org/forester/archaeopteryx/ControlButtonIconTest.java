@@ -194,6 +194,32 @@ public final class ControlButtonIconTest {
             return fail( "a disabled glyph should still be visible, got " + ink( faded ) + " px of ink" );
         }
 
+        // ---- the domain-track pair: one architecture, stretched and squeezed, over arrows that say which way ----
+        final BufferedImage wider = imgs[ ControlButtonIcon.Kind.DOMAINS_WIDER.ordinal() ];
+        final BufferedImage narrower = imgs[ ControlButtonIcon.Kind.DOMAINS_NARROWER.ordinal() ];
+        final int split = (int) Math.round( SIZE * 0.58 ); // the architecture above, the arrows below
+        final int[] wide_top = coreSpan( wider, 0, split );
+        final int[] narrow_top = coreSpan( narrower, 0, split );
+        if ( ( wide_top == null ) || ( narrow_top == null ) || ( ( wide_top[ 1 ] - wide_top[ 0 ] ) < ( ( 3 * ( narrow_top[ 1 ] - narrow_top[ 0 ] ) ) / 2 ) ) ) {
+            return fail( "the WIDER architecture must be drawn clearly wider than the NARROWER one" );
+        }
+        if ( ( Math.abs( ( wide_top[ 0 ] + wide_top[ 1 ] ) - ( SIZE - 1 ) ) > 2 ) || ( Math.abs( ( narrow_top[ 0 ] + narrow_top[ 1 ] ) - ( SIZE - 1 ) ) > 2 ) ) {
+            return fail( "both architectures are centred on the glyph" );
+        }
+        // the arrows: heads at the EDGES for wider, at the MIDDLE for narrower. A head is where its arrow is
+        // TALLEST: the column holding the most ink (alpha summed: at 13 px a head is too small for core counts) lies
+        // in the outer half of the arrow's own span for wider, in the inner half for narrower -- both arrows.
+        final int half = SIZE / 2;
+        final double wide_l = headAt( wider, split, SIZE, 0, half ), wide_r = headAt( wider, split, SIZE, SIZE - half, SIZE );
+        final double narrow_l = headAt( narrower, split, SIZE, 0, half ), narrow_r = headAt( narrower, split, SIZE, SIZE - half, SIZE );
+        if ( !( wide_l < 0 ) || !( wide_r > 0 ) || !( narrow_l > 0 ) || !( narrow_r < 0 ) ) {
+            return fail( "the arrows point apart for WIDER and together for NARROWER (heads at " + wide_l + " / " + wide_r
+                    + " and " + narrow_l + " / " + narrow_r + " columns from the middle of their arrows)" );
+        }
+        if ( ( coreInk( wider, split, SIZE, 0, SIZE ) < ( ( SIZE * SIZE ) / 48 ) ) || ( coreInk( wider, 0, split, 0, SIZE ) < ( ( SIZE * SIZE ) / 24 ) ) ) {
+            return fail( "the domain glyph draws both its arrows and its domains" );
+        }
+
         // ---- whole-tree is up-one-level plus the bar it stops against --------------------------------
         final BufferedImage whole = imgs[ ControlButtonIcon.Kind.WHOLE_TREE.ordinal() ];
         final BufferedImage one = imgs[ ControlButtonIcon.Kind.UP_ONE_LEVEL.ordinal() ];
@@ -257,6 +283,54 @@ public final class ControlButtonIconTest {
 
     private static boolean none( final BufferedImage img, final int x, final int y ) {
         return ( ( img.getRGB( x, y ) >> 24 ) & 0xff ) <= 40;
+    }
+
+    /** The first and last column holding core ink in the rows [from_y, to_y), or null for none. */
+    private static int[] coreSpan( final BufferedImage img, final int from_y, final int to_y ) {
+        int min = Integer.MAX_VALUE, max = -1;
+        for ( int y = from_y; y < to_y; y++ ) {
+            for ( int x = 0; x < img.getWidth(); x++ ) {
+                if ( core( img, x, y ) ) {
+                    min = Math.min( min, x );
+                    max = Math.max( max, x );
+                }
+            }
+        }
+        return ( max < 0 ) ? null : new int[] { min, max };
+    }
+
+    /**
+     * Where the tallest column (most ink, alpha summed) of the ink in the rows [from_y, to_y) and the columns
+     * [from_x, to_x) lies, in columns from the middle of that ink's own span: negative = left of it. NaN for no ink.
+     */
+    private static double headAt( final BufferedImage img, final int from_y, final int to_y, final int from_x, final int to_x ) {
+        int first = -1, last = -1, tallest = -1, most = 0;
+        for ( int x = from_x; x < to_x; x++ ) {
+            int column = 0;
+            for ( int y = from_y; y < to_y; y++ ) {
+                column += img.getRGB( x, y ) >>> 24;
+            }
+            if ( column > 64 ) {
+                first = ( first < 0 ) ? x : first;
+                last = x;
+            }
+            if ( column > most ) {
+                most = column;
+                tallest = x;
+            }
+        }
+        return ( first < 0 ) ? Double.NaN : ( tallest - ( ( first + last ) / 2.0 ) );
+    }
+
+    /** Core ink in the rows [from_y, to_y) and the columns [from_x, to_x). */
+    private static int coreInk( final BufferedImage img, final int from_y, final int to_y, final int from_x, final int to_x ) {
+        int n = 0;
+        for ( int y = Math.max( 0, from_y ); y < Math.min( img.getHeight(), to_y ); y++ ) {
+            for ( int x = Math.max( 0, from_x ); x < Math.min( img.getWidth(), to_x ); x++ ) {
+                n += core( img, x, y ) ? 1 : 0;
+            }
+        }
+        return n;
     }
 
     /** Width over height of the glyph's ink bounding box. */

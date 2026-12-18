@@ -81,7 +81,11 @@ final class ControlButtonIcon implements Icon {
         /** Hide the control panel (it goes off to the left). */
         HIDE_PANEL,
         /** Bring the hidden control panel back. */
-        SHOW_PANEL
+        SHOW_PANEL,
+        /** Draw the domain architectures wider (the old "d+"). */
+        DOMAINS_WIDER,
+        /** Draw the domain architectures narrower (the old "d-"). */
+        DOMAINS_NARROWER
     }
 
     private final Kind _kind;
@@ -154,6 +158,12 @@ final class ControlButtonIcon implements Icon {
                     break;
                 case UNCOLLAPSE_ALL:
                     paintUncollapse( g2, x, y );
+                    break;
+                case DOMAINS_WIDER:
+                    paintDomains( g2, x, y, true );
+                    break;
+                case DOMAINS_NARROWER:
+                    paintDomains( g2, x, y, false );
                     break;
                 default:
                     // every Kind gets its own case, so a new one fails loudly here instead of silently
@@ -296,6 +306,38 @@ final class ControlButtonIcon implements Icon {
         }
         else {
             g2.draw( new Line2D.Double( sx + ( _size * 0.04 ), sy, sx + ( _size * 0.04 ) + bar, sy ) );
+        }
+    }
+
+    /**
+     * The domain-track width pair (the old "d+" / "d-"): a protein as the track draws it -- a thin backbone carrying
+     * two solid domain boxes, a long one and a short one -- over a pair of arrows. WIDER: the architecture stretched
+     * across the glyph, the arrows pushing apart. NARROWER: the same architecture squeezed into the middle, the
+     * arrows pushing together. The architecture's own width says it; the arrows say which way the press goes.
+     */
+    private void paintDomains( final Graphics2D g2, final int x, final int y, final boolean wider ) {
+        final double cx = x + ( _size / 2.0 );
+        final double ay = y + ( _size * 0.32 );          // the backbone
+        final double half = _size * ( wider ? 0.47 : 0.25 );
+        final double box_h = _size * 0.34;
+        final double corner = _size * 0.12;
+        g2.setStroke( new BasicStroke( Math.max( 1.0f, _size * 0.065f ), BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND ) );
+        g2.draw( new Line2D.Double( cx - half, ay, cx + half, ay ) );
+        // two domains, in the same proportions at either width: a long one left of the middle, a short one right
+        g2.fill( new java.awt.geom.RoundRectangle2D.Double( cx - ( half * 0.80 ), ay - ( box_h / 2 ), half * 0.84, box_h, corner, corner ) );
+        g2.fill( new java.awt.geom.RoundRectangle2D.Double( cx + ( half * 0.30 ), ay - ( box_h / 2 ), half * 0.46, box_h, corner, corner ) );
+        final double by = y + ( _size * 0.79 );          // the arrows: heads large enough to tell their way at 13 px
+        final double head = _size * 0.28;
+        final double far = _size * 0.48;
+        final double near = _size * 0.05;
+        g2.setStroke( new BasicStroke( Math.max( 1.0f, _size * 0.075f ), BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND ) );
+        if ( wider ) {
+            fitArrow( g2, cx - near, by, cx - far, by, head );
+            fitArrow( g2, cx + near, by, cx + far, by, head );
+        }
+        else {
+            fitArrow( g2, cx - far, by, cx - near, by, head );
+            fitArrow( g2, cx + far, by, cx + near, by, head );
         }
     }
 
