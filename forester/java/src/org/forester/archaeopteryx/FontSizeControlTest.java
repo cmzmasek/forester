@@ -154,14 +154,104 @@ public final class FontSizeControlTest {
                     ok[ 0 ] = false;
                     System.out.println( "  ...without changing it: " + mf[ 0 ].getOptions().getDefaultNodeShapeSize() );
                 }
-                mf[ 0 ].dispose();
             } );
+            ok[ 0 ] &= slowDragWaits( mf[ 0 ] );
+            SwingUtilities.invokeAndWait( () -> mf[ 0 ].dispose() );
             return ok[ 0 ];
         }
         catch ( final Throwable e ) {
             e.printStackTrace();
             return false;
         }
+    }
+
+    /**
+     * The bound in time (Christian, 2026-12-18, "the time bound, about 150 ms a step"): once a step of a drag took
+     * longer than the limit, the rest of THAT drag moves the label only and the tree follows on release; a step at the
+     * limit does not count, and the next drag tries again. Driven by a clock of its own, one event-thread step per
+     * slider step, as a drag's mouse events are (the timing comes in after the step's paint).
+     */
+    private static boolean slowDragWaits( final MainFrame mf ) throws Exception {
+        final boolean[] ok = { true };
+        final ControlPanel cp = mf.getMainPanel().getControlPanel();
+        final TreeFontSet tfs = mf.getMainPanel().getTreeFontSet();
+        final javax.swing.JSlider slider = cp.fontSizeSliderForTest();
+        final long[] now = { 0 }, per_read = { 0 };
+        final int limit = ControlPanel.FONT_DRAG_STEP_LIMIT_MS;
+        // every reading of the clock is per_read later than the one before: a step (two readings) takes per_read
+        SwingUtilities.invokeAndWait( () -> { cp.setFontStepClockForTest( () -> now[ 0 ] += per_read[ 0 ] ); cp.setFontSizeSliderValue( 9 ); } );
+        // 1. steps AT the limit: the tree follows all the way
+        per_read[ 0 ] = limit * 1000000L;
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( true ) );
+        for( final int size : new int[] { 10, 11, 12 } ) {
+            SwingUtilities.invokeAndWait( () -> slider.setValue( size ) );
+            SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == size ) && !cp.fontDragWaitsForTest(),
+                                                              "a step of exactly the limit keeps the tree following, at " + size + " got " + tfs.getUserFontSize() ) );
+        }
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( false ) );
+        // 2. a step a millisecond over it: that step is applied, the next ones move the label only
+        per_read[ 0 ] = ( limit + 1 ) * 1000000L;
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( true ) );
+        SwingUtilities.invokeAndWait( () -> slider.setValue( 14 ) );
+        SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == 14 ) && cp.fontDragWaitsForTest(), "the slow step itself is applied, and the drag then waits" ) );
+        final int applies = cp.fontSizeAppliesForTest();
+        for( final int size : new int[] { 15, 17, 20 } ) {
+            SwingUtilities.invokeAndWait( () -> slider.setValue( size ) );
+            SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == 14 ) && ( cp.getFontSizeSliderValue() == size ) && ( cp.fontSizeAppliesForTest() == applies ),
+                                                              "after a slow step the tree waits, at " + size + " got " + tfs.getUserFontSize() ) );
+        }
+        // ... and the release brings the tree to where the knob was let go
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( false ) );
+        SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == 20 ) && ( tfs.getLargeFont().getSize() == 20 ) && !cp.fontDragWaitsForTest()
+                && ( cp.fontSizeAppliesForTest() == ( applies + 1 ) ), "the release applies the size the knob was let go on, once: " + tfs.getUserFontSize() ) );
+        // 3. the next drag tries again: its first step is applied although the last drag was slow
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( true ) );
+        SwingUtilities.invokeAndWait( () -> slider.setValue( 16 ) );
+        SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( tfs.getUserFontSize() == 16, "a new drag follows again, got " + tfs.getUserFontSize() ) );
+        // 4. waiting, then let go ON the size already shown: nothing is applied again, and nothing is left waiting
+        SwingUtilities.invokeAndWait( () -> slider.setValue( 18 ) );
+        SwingUtilities.invokeAndWait( () -> slider.setValue( 16 ) );
+        final int before = cp.fontSizeAppliesForTest();
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( false ) );
+        SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == 16 ) && ( cp.fontSizeAppliesForTest() == before ) && !cp.fontDragWaitsForTest(),
+                                                          "let go on the size on screen: nothing to apply" ) );
+        // 5. a slow step's timing that comes in after its drag ended is not held against the next drag
+        SwingUtilities.invokeAndWait( () -> { slider.setValueIsAdjusting( true ); slider.setValue( 11 ); slider.setValueIsAdjusting( false );
+            slider.setValueIsAdjusting( true ); } );
+        SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( !cp.fontDragWaitsForTest(), "a timing from the drag before does not stop this one" ) );
+        // 6. clicks (no drag) are applied however slow they are
+        SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( false ) );
+        for( final int size : new int[] { 13, 19 } ) {
+            SwingUtilities.invokeAndWait( () -> cp.setFontSizeSliderValue( size ) );
+            SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( tfs.getUserFontSize() == size, "a click is applied whatever it costs, got " + tfs.getUserFontSize() ) );
+        }
+        // 7. the bound in tips (Christian, same day): a tree with MORE tips than the bound is never followed, however
+        // fast its steps; one with exactly as many is. The fixture has 4 tips.
+        per_read[ 0 ] = 0;
+        // (read from the panel: a constant is compiled INTO this class, where a changed one would never show)
+        ok[ 0 ] &= check( ( cp.fontDragMaxTipsForTest() == 20000 ) && ( limit == 150 ), "the bounds are 20,000 tips and 150 ms, got "
+                + cp.fontDragMaxTipsForTest() + " / " + limit );
+        for( final int bound : new int[] { 3, 4 } ) {
+            final boolean follows = bound >= 4;
+            SwingUtilities.invokeAndWait( () -> { cp.setFontDragMaxTipsForTest( bound ); cp.setFontSizeSliderValue( 9 ); slider.setValueIsAdjusting( true ); } );
+            for( final int size : new int[] { 12, 15 } ) {
+                SwingUtilities.invokeAndWait( () -> slider.setValue( size ) );
+                SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( ( tfs.getUserFontSize() == ( follows ? size : 9 ) ) && ( cp.getFontSizeSliderValue() == size ),
+                                                                  "4 tips, a bound of " + bound + ": at " + size + " the tree has " + tfs.getUserFontSize() ) );
+            }
+            SwingUtilities.invokeAndWait( () -> slider.setValueIsAdjusting( false ) );
+            SwingUtilities.invokeAndWait( () -> ok[ 0 ] &= check( tfs.getUserFontSize() == 15, "the release applies whatever the bound, got " + tfs.getUserFontSize() ) );
+        }
+        SwingUtilities.invokeAndWait( () -> { cp.setFontDragMaxTipsForTest( 0 ); cp.setFontStepClockForTest( null ); } );
+        ok[ 0 ] &= check( cp.fontDragMaxTipsForTest() == 20000, "the shipped bound is back" );
+        return ok[ 0 ];
+    }
+
+    private static boolean check( final boolean condition, final String message ) {
+        if ( !condition ) {
+            System.out.println( "  " + message );
+        }
+        return condition;
     }
 
     public static void main( final String[] args ) {

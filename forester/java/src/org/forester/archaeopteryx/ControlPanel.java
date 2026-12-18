@@ -1024,7 +1024,12 @@ final class ControlPanel extends JPanel implements ActionListener {
     }
 
     /** Applies the slider value as the user font size AT ONCE, also while the slider is being dragged (Christian,
-     *  2026-12-18): the tree follows the knob, one layout per size passed. */
+     *  2026-12-18): the tree follows the knob, one layout per size passed -- until one step of a drag (the layout and
+     *  the paint after it) takes longer than {@link #FONT_DRAG_STEP_LIMIT_MS}: the rest of THAT drag then moves the
+     *  label only and the tree follows on release, as it used to (a 250,000-tip tree with metadata needs 0.7 s a
+     *  step). A bound in time, because the cost depends on the layout and the metadata as much as on the size -- and
+     *  a bound in tips above it ({@link #FONT_DRAG_MAX_TIPS}; Christian, same day: "many users will have lower spec
+     *  machines"), past which no step is tried at all: the time bound costs one slow step per drag to find out. */
     private void fontSizeSliderChanged() {
         if (_font_slider_is_being_set) {
             return;
@@ -1032,14 +1037,34 @@ final class ControlPanel extends JPanel implements ActionListener {
         final int size = _font_size_slider.getValue();
         _font_size_label.setText(fontSizeLabelText(size));
         final boolean dragging = _font_size_slider.getValueIsAdjusting();
-        if (!dragging && (_font_size_applied_in_drag == size)) {
-            _font_size_applied_in_drag = -1;
-            return; // the release that ends a drag: this size is on screen already
+        if (!dragging) {
+            ++_font_drag; // whatever the last drag found out is forgotten: the next one tries again
+            _font_drag_waits = false;
+            if (_font_size_applied_in_drag == size) {
+                _font_size_applied_in_drag = -1;
+                return; // the release that ends a drag: this size is on screen already
+            }
+        }
+        else if (_font_drag_waits || (getMainPanel().getTreeFontSet().getUserFontSize() == size) || fontDragTreeTooLarge()) {
+            // a step of this drag was slow, or the tree is past the size at which none is tried: the tree follows
+            // on release. Or nothing to do: pressing the knob is a change event of its own, at the size the tree has
+            return;
         }
         _font_size_applied_in_drag = dragging ? size : -1;
         ++_font_size_applies;
+        final long start = _font_step_clock.getAsLong();
         getMainPanel().getTreeFontSet().setUserFontSize(size);
         displayedPhylogenyMightHaveChanged(true);
+        if (dragging) {
+            // The paint this step asked for is ahead of this in the event queue, so by the time this runs the step
+            // -- layout and paint -- is over and can be timed whole.
+            final int drag = _font_drag;
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if ((drag == _font_drag) && (((_font_step_clock.getAsLong() - start) / 1000000L) > FONT_DRAG_STEP_LIMIT_MS)) {
+                    _font_drag_waits = true;
+                }
+            });
+        }
     }
 
     /**
@@ -1208,6 +1233,42 @@ final class ControlPanel extends JPanel implements ActionListener {
     /** The size the font slider applied last while it was being dragged; -1 once the drag has ended. */
     private int _font_size_applied_in_drag = -1;
     private int _font_size_applies = 0;
+
+    /** The longest one step of a font-slider drag may take, layout and paint, for the tree to keep following. */
+    static final int FONT_DRAG_STEP_LIMIT_MS = 150;
+    /** The most tips the tree shown may have for a font-slider drag to be followed at all. */
+    static final int FONT_DRAG_MAX_TIPS = 20000;
+    private int _font_drag_max_tips = FONT_DRAG_MAX_TIPS;
+
+    private boolean fontDragTreeTooLarge() {
+        final TreePanel tp = getMainPanel().getCurrentTreePanel();
+        return (tp != null) && (tp.getPhylogeny() != null) && (tp.getPhylogeny().getNumberOfExternalNodes() > _font_drag_max_tips);
+    }
+
+    /** Test hook: the tip bound of the font-slider drag (0 or less = the shipped one). */
+    void setFontDragMaxTipsForTest(final int tips) {
+        _font_drag_max_tips = (tips > 0) ? tips : FONT_DRAG_MAX_TIPS;
+    }
+
+    int fontDragMaxTipsForTest() {
+        return _font_drag_max_tips;
+    }
+
+    /** Counts the drags (each release starts a new one), so a timing that comes in late is not held against the next. */
+    private int _font_drag = 0;
+    /** A step of the drag under way took too long: the tree waits for the release. */
+    private boolean _font_drag_waits = false;
+    /** The clock the steps are timed by, in nanoseconds. */
+    private java.util.function.LongSupplier _font_step_clock = System::nanoTime;
+
+    /** Test hooks: the clock the drag's steps are timed by, and whether the drag under way waits for its release. */
+    void setFontStepClockForTest(final java.util.function.LongSupplier clock) {
+        _font_step_clock = (clock != null) ? clock : System::nanoTime;
+    }
+
+    boolean fontDragWaitsForTest() {
+        return _font_drag_waits;
+    }
 
     /** Test hooks: the font slider itself, and how often it has applied a size. */
     JSlider fontSizeSliderForTest() {
