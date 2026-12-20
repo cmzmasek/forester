@@ -872,6 +872,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("The scale bar has a band under a root-left tree and a backing in the window: ");
+        if (org.forester.archaeopteryx.ScaleBarBandTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("A wheel turned by part of a notch zooms or rotates by that part: ");
         if (org.forester.archaeopteryx.WheelTurnTest.test()) {
             System.out.println("OK.");

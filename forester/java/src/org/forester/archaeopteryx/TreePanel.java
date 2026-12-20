@@ -7145,6 +7145,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int y2 = y1 - 8;
         final int y3 = y1 - 4;
         g.setFont(getTreeFontSet().getSmallFont());
+        if (!to_pdf && !to_graphics_file) {
+            final FontMetrics fm = g.getFontMetrics();
+            final int label_right = displayScaleLabel() != null ? x1 + 2 + fm.stringWidth(displayScaleLabel()) : x1;
+            final int top = y3 - 2 - fm.getAscent() - 1;
+            paintScaleBacking(g, new Rectangle(x1 - SCALE_BAR_BACKING_PAD, top,
+                    ((int) Math.ceil(Math.max(x2, label_right)) - x1) + (2 * SCALE_BAR_BACKING_PAD) + 1,
+                    (y1 + SCALE_BAR_BACKING_PAD + 1) - top));
+        }
         g.setColor(scaleInkColor(to_pdf, to_graphics_file));
         final Stroke s = g.getStroke();
         g.setStroke(STROKE_1);
@@ -7155,6 +7163,101 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             g.drawString(displayScaleLabel(), (x1 + 2), y3 - 2);
         }
         g.setStroke(s);
+    }
+
+    /** The background's colour behind the scale bar in the WINDOW (never in a file), so that what is scrolled under
+     *  the bar -- it is held at the window's bottom left -- does not show through it (as Archaeopteryx.js backs its
+     *  floating bar; Christian, 2026-12-20). */
+    private void paintScaleBacking(final Graphics2D g, final Rectangle r) {
+        _scale_backing = r;
+        // a tree seen whole has nothing scrolled under its bar: what stands there (a tip of a root-top tree, a
+        // radial label) stays overprinted, as it always was, rather than painted out
+        if (_no_scale_backing_for_test || isSeenWhole()) {
+            return;
+        }
+        g.setColor(getTreeColorSet().getBackgroundColor());
+        g.fill(r);
+    }
+
+    private final static int SCALE_BAR_BACKING_PAD     = 3;
+    // from the bottom the bar is drawn at up to its label's baseline (12 below the ticks, 4 to the line, 2 above it)
+    private final static int SCALE_BAR_LABEL_BASELINE  = 18;
+    private Rectangle        _scale_backing            = null;
+    private boolean          _no_scale_backing_for_test = false;
+
+    /** Test hook: the backing of the scale bar as the last screen paint drew it, null where that paint drew no bar. */
+    Rectangle scaleBarBackingForTest() {
+        return _scale_backing == null ? null : new Rectangle(_scale_backing);
+    }
+
+    /** Test hook: draw the scale bar without its backing (what was there before), the layout untouched. */
+    void setNoScaleBackingForTest(final boolean none) {
+        _no_scale_backing_for_test = none;
+    }
+
+    /** True where the whole panel is in the window: nothing is scrolled out of view. */
+    private boolean isSeenWhole() {
+        final Rectangle vr = getVisibleRect();
+        return (vr.width >= getWidth()) && (vr.height >= getHeight());
+    }
+
+    /** Whether THIS panel's tab draws a phylogram. The control panel answers for the tab in FRONT, and a tab behind
+     *  is laid out too (ControlPanel.showWholeAll): the scale bar's band is that tab's own. */
+    private boolean ownTabDrawsPhylogram() {
+        final int i = getMainPanel().getTreePanels().indexOf(this);
+        final Options.PHYLOGENY_DISPLAY_TYPE t = i < 0 ? null : getControlPanel().treeDisplayTypeAt(i);
+        if (t == null) {
+            return getControlPanel().isDrawPhylogram();
+        }
+        return (t == Options.PHYLOGENY_DISPLAY_TYPE.ALIGNED_PHYLOGRAM)
+                || (t == Options.PHYLOGENY_DISPLAY_TYPE.UNALIGNED_PHYLOGRAM);
+    }
+
+    /** True where the rectangular layouts draw the scale bar: asked for, a phylogram with a scale, and no time axis
+     *  (which takes the bar's place). ONE rule for the paint and for the band the bar stands in. */
+    private boolean rectangularScaleBarShown() {
+        return getOptions().isShowScale() && !isRadialLayout() && ownTabDrawsPhylogram()
+                && (displayScaleDistance() > 0.0) && !geologicAxisApplies() && !calendarAxisApplies();
+    }
+
+    /** The scale bar's reach (px) above the bottom it is drawn at: its label's top and a gap. */
+    private int scaleBarReach() {
+        return SCALE_BAR_LABEL_BASELINE + getFontMetrics(getTreeFontSet().getSmallFont()).getAscent()
+                + SCALE_BAR_BACKING_PAD;
+    }
+
+    /**
+     * Breadth (px) kept under the last row of a ROOT-LEFT tree for the scale bar, so the bar -- below the root, at
+     * the window's bottom left once the tree is taller than the window -- never stands on a branch or a tip of the
+     * tree seen whole, and its backing covers nothing when the view is at the tree's bottom (the band
+     * Archaeopteryx.js keeps under its last row; Christian, 2026-12-20). The bar is drawn just above the scale-axis
+     * band, beside the alignment's ruler and conservation bands and the export's tree-name band, so the band is
+     * only what the bar reaches past those. In the breadth budget (calcParametersForPainting) AND the breadth extent
+     * (treeBreadthExtent), on screen and in a file alike.
+     * <p>
+     * 0 where no bar is drawn, and in root top/bottom: the bar there is upright, as long as the zoom makes it, and
+     * the depth fit already keeps {@link #MOVE} under the tree.
+     */
+    private int scaleBarBottomReserve() {
+        if (isVerticalOrientation() || !rectangularScaleBarShown()) {
+            return 0;
+        }
+        return Math.max(0, scaleBarReach() - msaRulerReserve() - msaConservationReserve() - treeNameExportReserve());
+    }
+
+    /** Test hook: the band {@link #scaleBarBottomReserve} keeps now. */
+    int scaleBarBottomReserveForTest() {
+        return scaleBarBottomReserve();
+    }
+
+    /** True where showing or hiding the scale bar changes the layout (it has a band of its own there), so that the
+     *  switch has to fit the tree anew. */
+    boolean scaleBarTakesBand() {
+        if (isRadialLayout() || isVerticalOrientation() || !ownTabDrawsPhylogram()
+                || (displayScaleDistance() <= 0.0) || geologicAxisApplies() || calendarAxisApplies()) {
+            return false;
+        }
+        return (scaleBarReach() - msaRulerReserve() - msaConservationReserve() - treeNameExportReserve()) > 0;
     }
 
     /** The scale bar for a vertical (root-top/bottom) orientation: the depth axis runs vertically, so the bar is
@@ -7168,6 +7271,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int x_tick = x1 + 8;
         final int x_bar = x1 + 4;
         g.setFont(getTreeFontSet().getSmallFont());
+        if (!to_pdf && !to_graphics_file) {
+            final FontMetrics fm = g.getFontMetrics();
+            final int label_w = displayScaleLabel() != null ? 3 + fm.stringWidth(displayScaleLabel()) : 0;
+            final int label_y = (y_bottom + y_top) / 2;
+            final int top = Math.min(y_top, label_y - fm.getAscent()) - SCALE_BAR_BACKING_PAD;
+            final int bottom = Math.max(y_bottom, label_y + fm.getDescent()) + SCALE_BAR_BACKING_PAD + 1;
+            paintScaleBacking(g, new Rectangle(x1 - SCALE_BAR_BACKING_PAD, top,
+                    (x_tick - x1) + label_w + (2 * SCALE_BAR_BACKING_PAD) + 1, bottom - top));
+        }
         g.setColor(scaleInkColor(to_pdf, to_graphics_file));
         final Stroke s = g.getStroke();
         g.setStroke(STROKE_1);
@@ -10403,7 +10515,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // settled, so the legends are measured at the size they are drawn).
             _legend_strip = legendStripPlan();
             final int axis_reserve = verticalScaleAxisReserve() + scaleAxisBottomReserve() + msaRulerReserve()
-                    + msaConservationReserve() + treeNameExportReserve() + legendStripHeight();
+                    + msaConservationReserve() + treeNameExportReserve() + scaleBarBottomReserve()
+                    + legendStripHeight();
             float ydist = (float) ((y - TreePanel.MOVE - (2 * verticalBreadthPad()) - top_reserve - breadth_label
                     - axis_reserve) / (breadth_rows * 2.0));
             if (xdist < 0.0) {
@@ -24314,6 +24427,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _found_halo_bounds.clear();
             _has_visible_found_halo = false;
         }
+        _scale_backing = null; // set again where this paint, a screen's, draws the scale bar
         // Color the background
         if (!to_pdf) {
             final Rectangle r = getVisibleRect();
@@ -24555,8 +24669,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // stays -- it reads correctly for the un-broken (ingroup) part and is sized from the drawn extent (see
             // displayScaleDistance); use displayScaleDistance() for the >0 gate so a capped tree still shows it.
             final boolean break_active = breakLongBranchesActive();
-            final boolean scale_shown = !time_axis && getOptions().isShowScale()
-                    && getControlPanel().isDrawPhylogram() && (displayScaleDistance() > 0.0);
+            final boolean scale_shown = rectangularScaleBarShown();
             final boolean axis_shown = !time_axis && !break_active && getOptions().isShowScaleAxis()
                     && getControlPanel().isDrawPhylogram() && (getScaleDistance() > 0.0);
             // the horizontal axis owns a reserved bottom band; lift the (viewport-fixed) scale bar clear above it (the
@@ -25225,6 +25338,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 + scaleAxisBottomReserve() // horizontal-orientation bottom axis band (0 in vertical; mutually exclusive)
                 + msaRulerReserve() // the MSA column ruler's bottom band (root-left only; 0 otherwise)
                 + msaConservationReserve() // ...and the conservation/consensus band just above it
+                + scaleBarBottomReserve() // the scale bar's band under the last row (root-left only)
                 + ForesterUtil.roundToInt(getYdistance() * rowWeight(getPhylogeny().getRoot()) * 2);
     }
 

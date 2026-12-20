@@ -620,7 +620,9 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         } else if (o == _parse_beast_style_extended_nexus_tags_cbmi) {
             updateOptions(getOptions());
         } else if (o == _show_scale_cbmi) {
+            final List<TreePanel> whole = getMainPanel().treesSeenWhole();
             updateOptions(getOptions());
+            scaleBarSwitched(whole);
         } else if (o == _show_tree_name_cbmi) {
             updateOptions(getOptions());
         } else if (o == _show_scale_grid_cbmi) {
@@ -941,7 +943,11 @@ public abstract class MainFrame extends JPanel implements ActionListener {
      */
     public void applyTreeDisplayPreferences(final String base_font_family, final int base_font_size,
                                             final boolean show_scale) {
+        final List<TreePanel> whole = getMainPanel().treesSeenWhole();
         getOptions().setShowScale(show_scale);
+        if (_show_scale_cbmi != null) {
+            _show_scale_cbmi.setSelected(show_scale); // or the next menu action takes the bar away again
+        }
         if ((base_font_family != null) && (base_font_size > 0)) {
             final Font base_font = new Font(base_font_family, Font.PLAIN, base_font_size);
             getOptions().setBaseFont(base_font);
@@ -954,7 +960,31 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             tp.resetPreferredSize();
             tp.updateOvSizes();
         }
+        scaleBarSwitched(whole); // the bar's band under a root-left tree
         repaint();
+    }
+
+    /**
+     * The scale bar was switched on or off, for every tab of the window. Under a root-left tree the bar has a band
+     * of its own below the last row: a tree that was seen whole ({@code whole}, taken BEFORE the switch) is fitted
+     * to the window again, one in a tab behind when that is next selected; a zoomed one keeps its zoom and its
+     * place, only its scroll extent follows.
+     */
+    private void scaleBarSwitched(final List<TreePanel> whole) {
+        final List<TreePanel> fit = new ArrayList<>();
+        for (final TreePanel tp : getMainPanel().getTreePanels()) {
+            if ((tp == null) || !tp.scaleBarTakesBand()) {
+                continue;
+            }
+            if (whole.contains(tp)) {
+                fit.add(tp);
+            } else {
+                tp.resetPreferredSize();
+                tp.revalidate();
+                tp.repaint();
+            }
+        }
+        getMainPanel().fitTrees(fit);
     }
 
     private void deleteSelectedNodes(final boolean delete) {
