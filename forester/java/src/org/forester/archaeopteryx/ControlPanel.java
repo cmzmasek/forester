@@ -405,25 +405,25 @@ final class ControlPanel extends JPanel implements ActionListener {
                     // In a radial layout X+ becomes "rotate clockwise" (X/Y zoom both drive the one radial diameter,
                     // so the second axis is free); otherwise it is the horizontal zoom-in.
                     if (isRadialLayout()) {
-                        tp.rotateRadial(true);
+                        buttonMove(e, true, part -> tp.rotateRadial(true, part));
                     } else {
-                        zoomStep(() -> zoomInScreenX(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
-                                AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR));
+                        buttonZoom(e, (f, xc) -> zoomInScreenX(f, xc), AptxConstants.BUTTON_ZOOM_IN_FACTOR,
+                                AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
                     }
                 } else if (e.getSource() == _zoom_in_y) {
-                    zoomStep(() -> zoomInScreenY(AptxConstants.BUTTON_ZOOM_IN_FACTOR,
-                            AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR));
+                    buttonZoom(e, (f, xc) -> zoomInScreenY(f, xc), AptxConstants.BUTTON_ZOOM_IN_FACTOR,
+                            AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
                 } else if (e.getSource() == _zoom_out_x) {
                     // In a radial layout X- becomes "rotate counter-clockwise" (see _zoom_in_x above).
                     if (isRadialLayout()) {
-                        tp.rotateRadial(false);
+                        buttonMove(e, true, part -> tp.rotateRadial(false, part));
                     } else {
-                        zoomStep(() -> zoomOutScreenX(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
-                                AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR));
+                        buttonZoom(e, (f, xc) -> zoomOutScreenX(f, xc), AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
+                                AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
                     }
                 } else if (e.getSource() == _zoom_out_y) {
-                    zoomStep(() -> zoomOutScreenY(AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
-                            AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR));
+                    buttonZoom(e, (f, xc) -> zoomOutScreenY(f, xc), AptxConstants.BUTTON_ZOOM_OUT_FACTOR,
+                            AptxConstants.BUTTON_ZOOM_OUT_X_CORRECTION_FACTOR);
                 } else if (e.getSource() == _show_whole) {
                     displayedPhylogenyMightHaveChanged(true);
                     showWhole();
@@ -1647,6 +1647,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     }
 
     void displayedPhylogenyMightHaveChanged(final boolean recalc_longest_ext_node_info) {
+        finishSmoothMove();
         refreshDisplayed(recalc_longest_ext_node_info, true);
     }
 
@@ -4037,6 +4038,7 @@ final class ControlPanel extends JPanel implements ActionListener {
                 || _mainpanel.getCurrentTreePanel().getPhylogeny().isEmpty()) {
             return;
         }
+        finishSmoothMove();
         getCurrentTreePanel().setFitOwed(false); // this is it
         getCurrentTreePanel().updateSetOfCollapsedExternalNodes();
         displayedPhylogenyMightHaveChanged(true);
@@ -4218,8 +4220,60 @@ final class ControlPanel extends JPanel implements ActionListener {
                 : getMainPanel().getCurrentScrollPane().getVerticalScrollBar();
     }
 
+    /** Whatever changes the tree or fits the view first ends a zoom or rotation still being shown in frames. */
+    private void finishSmoothMove() {
+        if ((_mainpanel != null) && (_mainpanel.getCurrentTreePanel() != null)) {
+            _mainpanel.getCurrentTreePanel().finishSmoothMove();
+        }
+    }
+
+    /** A zoom by a factor and the depth axis's correction factor. */
+    private interface ZoomBy {
+
+        void zoom(float factor, float x_correction_factor);
+    }
+
+    /** A zoom button's step: the factor's part for a part of the step ({@code pow(f, 1)} is f, to the digit). */
+    static final double RADIAL_BUTTON_ZOOM_POWER = 0.7;
+
+    private void buttonZoom(final ActionEvent e, final ZoomBy zoom, final float factor, final float x_correction_factor) {
+        // A radial tree grows both ways with its one diameter, a rectangular one along the button's axis only, so
+        // the same factor looked faster there. The radial step is the factor to the power RADIAL_BUTTON_ZOOM_POWER:
+        // the root (0.5: as much more area a step as in rectangular) was "a TINY bit too slow" (Christian,
+        // 2026-12-19), the factor itself too fast (2026-12-18).
+        final double f = isRadialLayout() ? Math.pow(factor, RADIAL_BUTTON_ZOOM_POWER) : factor;
+        buttonMove(e, false, part -> {
+            zoom.zoom((float) Math.pow(f, part), (float) Math.pow(x_correction_factor, part));
+            displayedViewChanged();
+        });
+    }
+
+    /**
+     * A zoom or rotate button's step, in in-between frames when the user pressed it ({@link TreePanel#moveView}): a
+     * press slows into its end; the steps of a button held down, one every {@link TreePanel#SMOOTH_REPEAT_MS}, each
+     * take that long at one speed, so the tree glides.
+     */
+    private void buttonMove(final ActionEvent e, final boolean rotation, final TreePanel.ViewMove move) {
+        final TypomaticJButton button = (e.getSource() instanceof TypomaticJButton) ? (TypomaticJButton) e.getSource() : null;
+        final boolean repeat = (button != null) && button.isFiringRepeat();
+        final TreePanel tp = getMainPanel().getCurrentTreePanel();
+        if (!repeat && (button != null) && tp.heldMoveUnderWay()) {
+            // While the button's chain of steps runs, an action that is not a repeat is its release -- the step under
+            // way runs to its end, and that is all -- or the look and feel's extra one when the button lost the
+            // keyboard focus to the tree (see TypomaticJButton.isHeldDown): neither is another step.
+            if (!button.isHeldDown()) {
+                tp.endHeldMove();
+            }
+            return;
+        }
+        tp.moveView(move, rotation, repeat || ((button != null) && button.isHandlingMouse()),
+                    repeat ? TreePanel.SMOOTH_REPEAT_MS : TreePanel.SMOOTH_MS, repeat,
+                    repeat ? button::isHeldDown : null);
+    }
+
     /** One zoom, as the buttons and keys ask for it: the zoom, then what follows the view. */
     void zoomStep(final Runnable zoom) {
+        getMainPanel().getCurrentTreePanel().finishSmoothMove();
         getMainPanel().getCurrentTreePanel().asOneZoomStep(() -> {
             zoom.run();
             displayedViewChanged();

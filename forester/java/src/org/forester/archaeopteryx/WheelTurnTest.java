@@ -87,11 +87,45 @@ public final class WheelTurnTest {
         final TreePanel tp = mf.getMainPanel().getCurrentTreePanel();
         final ControlPanel cp = tp.getControlPanel();
         // ---- the turn an event stands for ----
-        check( ok, "a whole notch is a turn of 1", TreePanel.wheelTurn( wheel( tp, 0, -1, -1.0 ) ) == -1.0 );
-        check( ok, "a quarter is a quarter, whatever the whole-notch count", TreePanel.wheelTurn( wheel( tp, 0, 0, 0.25 ) ) == 0.25 );
-        check( ok, "a wild turn is capped at " + TreePanel.MAX_WHEEL_TURN, ( TreePanel.wheelTurn( wheel( tp, 0, 500, 500.0 ) ) == 10 )
-                && ( TreePanel.wheelTurn( wheel( tp, 0, -500, -500.0 ) ) == -10 ) );
-        check( ok, "a turn that is no number falls back on the whole notches", TreePanel.wheelTurn( wheel( tp, 0, 2, Double.NaN ) ) == 2 );
+        // WHICH device: a wheel that clicks reports whole notches with every event, and on a Mac a "precise" turn of
+        // a tenth for a slow click -- it is taken by its notches. A turn of NO whole notch is a trackpad's: it, and
+        // what follows within a second, is taken by its parts.
+        tp.forgetWheelPartsForTest();
+        check( ok, "a whole notch is a turn of 1", tp.wheelTurn( wheel( tp, 0, -1, -1.0 ) ) == -1.0 );
+        check( ok, "a clicking wheel's slow click (a tenth, one notch) is a notch", tp.wheelTurn( wheel( tp, 0, -1, -0.1 ) ) == -1.0 );
+        check( ok, "and its fast turn (2.3, two notches) is two", tp.wheelTurn( wheel( tp, 0, 2, 2.3 ) ) == 2.0 );
+        check( ok, "a turn of no whole notch is taken by its part", tp.wheelTurn( wheel( tp, 0, 0, 0.25 ) ) == 0.25 );
+        check( ok, "and so is what follows it, whole-notch count or not", tp.wheelTurn( wheel( tp, 0, -1, -0.1 ) ) == -0.1 );
+        check( ok, "a wild turn is capped at " + TreePanel.MAX_WHEEL_TURN, ( tp.wheelTurn( wheel( tp, 0, 500, 500.0 ) ) == 10 )
+                && ( tp.wheelTurn( wheel( tp, 0, -500, -500.0 ) ) == -10 ) );
+        check( ok, "a turn that is no number falls back on the whole notches", tp.wheelTurn( wheel( tp, 0, 2, Double.NaN ) ) == 2 );
+        tp.forgetWheelPartsForTest();
+        check( ok, "once the trackpad is forgotten a slow click is a notch again", tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 1.0 );
+        check( ok, "a free-spinning wheel's notches are capped too, got " + tp.wheelTurn( wheel( tp, 0, 500, 500.0 ) ),
+               ( tp.wheelTurn( wheel( tp, 0, 500, 500.0 ) ) == 10 ) && ( tp.wheelTurn( wheel( tp, 0, -40, -39.6 ) ) == -10 ) );
+        // the second after a trackpad is kept open by the trackpad only: a wheel that clicks within it is taken by its
+        // parts, but its clicks do not renew it
+        final long[] now = { 5000000000L };
+        tp.setSmoothClockForTest( () -> now[ 0 ], false );
+        check( ok, "a trackpad's part", tp.wheelTurn( wheel( tp, 0, 0, 0.25 ) ) == 0.25 );
+        now[ 0 ] += 600 * 1000000L;
+        check( ok, "a click 0.6 s after the trackpad is taken by its part", tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 0.1 );
+        now[ 0 ] += 600 * 1000000L;
+        check( ok, "a click 1.2 s after the trackpad (0.6 s after the last click) is a notch: clicks do not keep the second open, got "
+                + tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ), tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 1.0 );
+        check( ok, "a trackpad's part opens it again", ( tp.wheelTurn( wheel( tp, 0, 0, 0.25 ) ) == 0.25 ) && ( tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 0.1 ) );
+        now[ 0 ] += TreePanel.WHEEL_PARTS_MS * 1000000L;
+        check( ok, "exactly a second later still by part", tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 0.1 );
+        now[ 0 ] += 1000000L;
+        check( ok, "a millisecond more: a notch", tp.wheelTurn( wheel( tp, 0, 1, 0.1 ) ) == 1.0 );
+        tp.setSmoothClockForTest( null, false );
+        tp.forgetWheelPartsForTest();
+        // ... through the handler too: a slow click of a clicking wheel zooms a whole notch, as it always did
+        mf.showWhole();
+        final float click0 = tp.getXdistance();
+        tp.mouseWheelMoved( wheel( tp, 0, -1, -0.1 ) );
+        check( ok, "a slow click zooms a whole notch, got " + ( tp.getXdistance() / click0 ), ( tp.getXdistance() / click0 ) > 1.04 );
+        mf.showWhole();
         check( ok, "a whole notch's factor is the notch's own, to the digit",
                ( TreePanel.wheelFactor( AptxConstants.WHEEL_ZOOM_IN_FACTOR, 1 ) == AptxConstants.WHEEL_ZOOM_IN_FACTOR )
                        && ( TreePanel.wheelFactor( AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR, 1 ) == AptxConstants.WHEEL_ZOOM_OUT_X_CORRECTION_FACTOR ) );

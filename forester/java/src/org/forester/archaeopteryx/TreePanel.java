@@ -33,6 +33,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.Stroke;
 import java.awt.Toolkit;
 import java.awt.Window;
@@ -1144,7 +1145,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             repaint();
         } else {
             final double turn = wheelTurn(e);
-            asOneZoomStep(() -> zoomOrRotateByWheel(e, turn));
+            final boolean shift = e.isShiftDown(), alt = e.isAltDown();
+            // a wheel that clicks: each event's notches in in-between frames; a trackpad's parts are frames already
+            moveView(part -> zoomOrRotateByWheel(shift, alt, turn * part), shift && !alt && isRadialLayout(),
+                     _wheel_turn_in_notches && _wheel_from_queue,
+                     SMOOTH_MS, false);
         }
         requestFocus();
         requestFocusInWindow();
@@ -1157,10 +1162,39 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * events and 1 now and then, which is what made such a device zoom in jumps). A fraction zooms or turns by that
      * fraction of a notch, so the picture follows the fingers.
      */
-    static double wheelTurn(final MouseWheelEvent e) {
+    double wheelTurn(final MouseWheelEvent e) {
         final double precise = e.getPreciseWheelRotation();
+        final int notches = e.getWheelRotation();
+        _wheel_turn_in_notches = true;
+        if (!Double.isFinite(precise)) {
+            return notches;
+        }
+        // WHICH device: a wheel that clicks never reports a turn of no whole notch (on a Mac a slow click is a
+        // "precise" 0.1 with a whole notch of 1: taken by its part it zoomed a tenth of a notch a click). A trackpad
+        // does, for most of its events -- so a turn of no notch, and whatever follows it within WHEEL_PARTS_MS, is
+        // taken by its parts.
+        final long now = _smooth_clock.getAsLong();
+        if ((notches != 0) && ((now - _wheel_parts_at) > (WHEEL_PARTS_MS * 1000000L))) {
+            return Math.max(-MAX_WHEEL_TURN, Math.min(MAX_WHEEL_TURN, notches)); // a free-spinning wheel: capped too
+        }
+        if (notches == 0) {
+            // only a turn of no whole notch says "trackpad": a wheel that clicks, used within the second, must not
+            // keep the second open by its own clicks (it would zoom a tenth of a notch a click for as long as it turns)
+            _wheel_parts_at = now;
+        }
+        _wheel_turn_in_notches = false;
         // nothing sensible above a few notches an event: a device reporting pixels would arrive here as a leap
-        return Double.isFinite(precise) ? Math.max(-MAX_WHEEL_TURN, Math.min(MAX_WHEEL_TURN, precise)) : e.getWheelRotation();
+        return Math.max(-MAX_WHEEL_TURN, Math.min(MAX_WHEEL_TURN, precise));
+    }
+
+    static final int WHEEL_PARTS_MS = 1000;
+    private long _wheel_parts_at = Long.MIN_VALUE / 2;
+    /** Whether the last {@link #wheelTurn} was whole notches of a wheel that clicks (they may be shown smoothly). */
+    private boolean _wheel_turn_in_notches;
+
+    /** Test hook: forgets that a device reporting parts of a notch was heard. */
+    void forgetWheelPartsForTest() {
+        _wheel_parts_at = Long.MIN_VALUE / 2;
     }
 
     static final double MAX_WHEEL_TURN = 10;
@@ -1191,14 +1225,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         hideNodeDataPopup();
+        finishSmoothMove();
         final double factor = 1 + Math.max(-MAX_PINCH, Math.min(MAX_PINCH, magnification));
         // in notches of the wheel: negative = in
         final double turn = -Math.log(factor) / Math.log(AptxConstants.WHEEL_ZOOM_IN_FACTOR);
+        final boolean had_keyboard = isFocusOwner();
         asOneZoomStep(() -> zoomOrRotateByWheel(false, false, turn));
-    }
-
-    private void zoomOrRotateByWheel(final MouseWheelEvent e, final double turn) {
-        zoomOrRotateByWheel(e.isShiftDown(), e.isAltDown(), turn);
+        if (had_keyboard) {
+            requestFocusInWindow(); // the zoom's layout took the scroll pane out and put it back: see keepKeyboard
+        }
     }
 
     private void zoomOrRotateByWheel(final boolean shift, final boolean alt, final double turn) {
@@ -1254,6 +1289,442 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             getControlPanel().displayedViewChanged();
         }
+    }
+
+
+    // =================================================================================================================
+    // Smooth view moves: a zoom step or a rotation step shown as a short run of in-between frames
+    // (Christian, 2026-12-18, "look like 60fps").
+    //
+    // A step asked for by the user's own input -- a wheel notch, a zoom or rotate button, its auto-repeat -- is not
+    // one jump: the view is taken there over SMOOTH_MS in real layouts, each a part of the step, and ENDS on exactly
+    // the state the single jump gives (that state is computed first, by the jump itself, and put back at the end, so
+    // nothing drifts). Anything else the user does meanwhile first finishes the move. A step asked for by code (a
+    // test, a script, another tool) is the jump it always was. No in-between frames for a tree over
+    // SMOOTH_MAX_TIPS tips, nor for SMOOTH_OFF_MS once the frames of late take over half a move's time (zooms and rotations apart).
+    // =================================================================================================================
+
+    /** A step of the view that can be taken in parts: {@code by(1)} is the whole step, parts add up to it. */
+    interface ViewMove {
+
+        void by(double part);
+    }
+
+    static final int SMOOTH_MS = 120;
+    static final int SMOOTH_REPEAT_MS = 200; // a held button repeats this often: its steps glide into each other
+    static final int SMOOTH_OFF_MS = 30000;
+    static final int SMOOTH_MAX_TIPS = 20000;
+    private static final int SMOOTH_TICK_MS = 12;
+
+    /** Where the view stands: what a zoom or a rotation changes, and nothing else. */
+    private static final class ViewAt {
+
+        private final float _x, _y, _xc, _urt;
+        private final int _diameter, _diameter_of_exact, _h, _v;
+        private final double _diameter_exact, _angle;
+        private final Dimension _size;
+        private final boolean _ov_on;
+        private final float _ov_x, _ov_y, _ov_xc;
+
+        private ViewAt(final TreePanel tp) {
+            _x = tp._x_distance;
+            _y = tp._y_distance;
+            _xc = tp.getXcorrectionFactor();
+            _urt = tp._urt_factor;
+            _diameter = tp._radial_diameter;
+            _diameter_exact = tp._radial_diameter_exact;
+            _diameter_of_exact = tp._radial_diameter_of_exact;
+            _angle = tp.getStartingAngle();
+            _size = tp.getPreferredSize();
+            _ov_on = tp.isOvOn();
+            _ov_x = tp.getOvXDistance();
+            _ov_y = tp.getOvYDistance();
+            _ov_xc = tp.getOvXcorrectionFactor();
+            _h = tp.getMainPanel().getCurrentScrollPane().getHorizontalScrollBar().getValue();
+            _v = tp.getMainPanel().getCurrentScrollPane().getVerticalScrollBar().getValue();
+        }
+
+        private boolean same(final ViewAt o) {
+            return (_x == o._x) && (_y == o._y) && (_xc == o._xc) && (_urt == o._urt) && (_diameter == o._diameter)
+                    && (_angle == o._angle) && (_h == o._h) && (_v == o._v);
+        }
+    }
+
+    /** The move under way: the step, where it ends, when it began, how much of it is done. */
+    private static final class SmoothMove {
+
+        private ViewMove _move;
+        private ViewAt _end;
+        private long _start;
+        private int _ms;
+        private boolean _linear;
+        private boolean _rotation;
+        private double _done;
+        private boolean _had_keyboard;
+        private java.util.function.BooleanSupplier _held; // a held button's chain: is it still down
+        private Phylogeny _tree;
+        private PHYLOGENY_GRAPHICS_TYPE _type;
+    }
+
+    private SmoothMove _smooth;
+    private Timer _smooth_timer;
+    // The off switch is kept for zooms [0] and rotations [1] apart: a rotation lays the whole tree out anew and can
+    // cost ten times a zoom's frame (a 200-tip circle on a large high-resolution window: 5 ms and 65 ms).
+    private final long[] _smooth_off_until = { Long.MIN_VALUE, Long.MIN_VALUE };
+    private java.util.function.LongSupplier _smooth_clock = System::nanoTime;
+    private boolean _smooth_no_timer_for_test;
+    private int _smooth_max_tips = SMOOTH_MAX_TIPS;
+    private int _smooth_frames_for_test;
+    private final double[] _smooth_frame_ms = { 0, 0 }; // what a frame took of late, see smoothFrame
+    private final java.awt.event.AWTEventListener _smooth_input = event -> {
+        // Whatever else the user does first finishes the move: a press, a key. NOT a wheel turn: the system delivers
+        // a notch to the WINDOW, which hands it to the tree and is then told of it itself -- heard here, the notch
+        // that started a move ended it before its first frame (a wheel that clicks never showed one, 2026-12-19).
+        // The next turn finishes the move where it is taken (moveView, zoomByPinch, the font size's refresh).
+        final int id = event.getID();
+        if ((id == KeyEvent.KEY_PRESSED) && isModifierKey(((KeyEvent) event).getKeyCode())) {
+            return; // Shift held for Shift + wheel repeats as a key press where held keys repeat: not something else
+        }
+        if ((id == MouseEvent.MOUSE_PRESSED) || (id == KeyEvent.KEY_PRESSED)) {
+            finishSmoothMove();
+        }
+    };
+
+    private static boolean isModifierKey(final int code) {
+        return (code == KeyEvent.VK_SHIFT) || (code == KeyEvent.VK_CONTROL) || (code == KeyEvent.VK_ALT)
+                || (code == KeyEvent.VK_META) || (code == KeyEvent.VK_ALT_GRAPH);
+    }
+
+    /**
+     * Whether a press of a rotation key (S / A) is shown in in-between frames: the user's, and not the repeat of a
+     * held key -- those come faster than a move lasts, each would cut the last one short, and at that rate the steps
+     * are a smooth turn already.
+     */
+    private boolean rotateKeySmooth() {
+        final long now = _smooth_clock.getAsLong();
+        final boolean held = (now - _rotate_key_at) < (ROTATE_KEY_HELD_MS * 1000000L);
+        _rotate_key_at = now;
+        return inputUnderWay() && !held;
+    }
+
+    static final int ROTATE_KEY_HELD_MS = 250;
+    private long _rotate_key_at = Long.MIN_VALUE / 2;
+
+    /** True while a wheel event that came through the event queue -- the user's -- is handed to the listeners. */
+    private boolean _wheel_from_queue;
+
+    /**
+     * Marks a wheel event as the user's. (Not by {@link #inputUnderWay}: a focus change waiting when the wheel turns
+     * -- the first turn after a button was pressed -- is dispatched inside the wheel's own dispatch and is "the
+     * current event" by the time the listener runs.)
+     */
+    @Override
+    protected void processMouseWheelEvent(final java.awt.event.MouseWheelEvent e) {
+        final boolean before = _wheel_from_queue;
+        _wheel_from_queue = true;
+        try {
+            super.processMouseWheelEvent(e);
+        } finally {
+            _wheel_from_queue = before;
+        }
+    }
+
+    /** Whether the user's own input is being handled right now (a press, a key, a wheel turn). */
+    static boolean inputUnderWay() {
+        return java.awt.EventQueue.getCurrentEvent() instanceof InputEvent;
+    }
+
+    /** Whether a step asked for now may be shown in in-between frames. */
+    private boolean smoothMovesAllowed(final boolean rotation) {
+        smoothJudgedInThisLayout();
+        return isShowing() && (getMainPanel() != null) && (getMainPanel().getCurrentTreePanel() == this)
+                && (_phylogeny != null) && !_phylogeny.isEmpty()
+                && (_phylogeny.getNumberOfExternalNodes() <= _smooth_max_tips)
+                && (_smooth_clock.getAsLong() >= _smooth_off_until[rotation ? 1 : 0]);
+    }
+
+    /**
+     * Takes a step of the view: as one jump, or -- {@code smooth}, and where {@link #smoothMovesAllowed} -- in
+     * in-between frames over {@code ms}, ending on the jump's own state. {@code linear}: at one speed (a held button's
+     * steps glide into each other); else slowing into the end.
+     */
+    void moveView(final ViewMove move, final boolean rotation, final boolean smooth, final int ms, final boolean linear) {
+        moveView(move, rotation, smooth, ms, linear, null);
+    }
+
+    /**
+     * {@link #moveView(ViewMove, boolean, boolean, int, boolean)} for a button held down: {@code held} says whether it still
+     * is. Its steps are then CHAINED by the move itself -- when one ends and the button is still down the next begins
+     * in the same frame, at the time the last one was due to end -- and the button's own repeats are ignored
+     * meanwhile. (Driven by the button's timer, each step began when the timer got its turn: a little late, the tree
+     * stood still between two steps; a little early, it skipped the rest of one.)
+     */
+    void moveView(final ViewMove move, final boolean rotation, final boolean smooth, final int ms, final boolean linear,
+                  final java.util.function.BooleanSupplier held) {
+        if ((held != null) && (_smooth != null) && (_smooth._held != null)) {
+            return; // the chain is running: this repeat's step is the chain's to take
+        }
+        finishSmoothMove();
+        if (!smooth || !smoothMovesAllowed(rotation)) {
+            asOneZoomStep(() -> move.by(1));
+            return;
+        }
+        startSmoothMove(move, rotation, ms, linear, held, _smooth_clock.getAsLong());
+    }
+
+    /** Whether a held button's chain of steps is under way. */
+    boolean heldMoveUnderWay() {
+        return (_smooth != null) && (_smooth._held != null);
+    }
+
+    /** The button was let go: the step under way is the chain's last (it runs to its end, no further). */
+    void endHeldMove() {
+        if (heldMoveUnderWay()) {
+            _smooth._held = () -> false;
+        }
+    }
+
+    private void startSmoothMove(final ViewMove move, final boolean rotation, final int ms, final boolean linear,
+                                 final java.util.function.BooleanSupplier held, final long start_time) {
+        final boolean had_keyboard = isFocusOwner();
+        final ViewAt start = new ViewAt(this);
+        asOneZoomStep(() -> move.by(1)); // the jump itself: where it leaves the view is where the move must end
+        final ViewAt end = new ViewAt(this);
+        if (end.same(start)) {
+            return; // at a limit: nothing to show
+        }
+        putView(start);
+        final SmoothMove m = new SmoothMove();
+        m._move = move;
+        m._rotation = rotation;
+        m._end = end;
+        m._start = start_time;
+        m._ms = Math.max(1, ms);
+        m._linear = linear;
+        m._held = held;
+        m._tree = _phylogeny;
+        m._type = getPhylogenyGraphicsType();
+        m._had_keyboard = had_keyboard;
+        keepKeyboard(m);
+        _smooth = m;
+        Toolkit.getDefaultToolkit().addAWTEventListener(_smooth_input, java.awt.AWTEvent.MOUSE_EVENT_MASK
+                | java.awt.AWTEvent.KEY_EVENT_MASK | java.awt.AWTEvent.MOUSE_WHEEL_EVENT_MASK);
+        if (!_smooth_no_timer_for_test) {
+            if (_smooth_timer == null) {
+                _smooth_timer = new Timer(SMOOTH_TICK_MS, e -> smoothFrame());
+                _smooth_timer.setCoalesce(true);
+            }
+            _smooth_timer.start();
+        }
+    }
+
+    /** One in-between frame: the part of the step the time since the last frame stands for; the end when it is time. */
+    void smoothFrame() {
+        final SmoothMove m = _smooth;
+        if (m == null) {
+            stopSmoothTimer();
+            return;
+        }
+        if ((m._tree != _phylogeny) || (m._type != getPhylogenyGraphicsType()) || !isShowing()
+                || (getMainPanel().getCurrentTreePanel() != this)) {
+            dropSmoothMove(); // the tree, the layout or the tab changed under it: the view is no longer this move's
+            return;
+        }
+        m._had_keyboard |= isFocusOwner(); // the wheel and the buttons give it to the tree after their step
+        final long now = _smooth_clock.getAsLong();
+        final double t = (now - m._start) / (m._ms * 1e6);
+        if (t >= 1) {
+            finishSmoothMove();
+            if ((m._held != null) && m._held.getAsBoolean() && smoothMovesAllowed(m._rotation)) {
+                // still held: the next step, begun when this one was due to end (or now, after a long stall), and
+                // its first frame at once -- the tree never stands still between two steps
+                final long due = m._start + (m._ms * 1000000L);
+                startSmoothMove(m._move, m._rotation, m._ms, m._linear, m._held, ((now - due) < (m._ms * 1000000L)) ? due : now);
+                if (_smooth != null) {
+                    _smooth._had_keyboard |= m._had_keyboard;
+                    smoothFrame();
+                }
+            }
+            return;
+        }
+        final double at = m._linear ? t : (1 - ((1 - t) * (1 - t)));
+        final double part = at - m._done;
+        if (part <= 0) {
+            return;
+        }
+        m._done = at;
+        ++_smooth_frames_for_test;
+        asOneZoomStep(() -> m._move.by(part));
+        keepKeyboard(m);
+        repaint();
+        // the paint this frame asked for is ahead of this in the event queue: the frame, layout and paint, timed whole
+        // Too slow to show: the frames of late -- a running mean over the moves, a new frame counting a fifth
+        // (SMOOTH_FRAME_WEIGHT) -- take more than HALF A MOVE'S TIME, so that a move could not show two before its
+        // end and is the jump, late. What did not work (2026-12-18/19, each seen on his screen): two frames over a
+        // fixed 33 ms (a real screen has frames of 40-80 ms now and then on a tree whose frames take 5; and a
+        // circle's rotation at 65 ms is three frames to a held button's step); two slow MOVES in a row (a wheel
+        // turned steadily cuts each move short after a frame or two, so one slow frame was a slow move). A tree
+        // really too slow is off after a step or two; one frame, however slow, among fast ones switches nothing off.
+        SwingUtilities.invokeLater(() -> {
+            final long took = (_smooth_clock.getAsLong() - now) / 1000000L;
+            final int kind = m._rotation ? 1 : 0;
+            if ((_smooth != m) || (m._done != at) || (_smooth_clock.getAsLong() < _smooth_off_until[kind])) {
+                return; // not this frame alone: another frame or step was taken before its paint was through
+            }
+            _smooth_frame_ms[kind] += SMOOTH_FRAME_WEIGHT * (took - _smooth_frame_ms[kind]);
+            if ((2 * _smooth_frame_ms[kind]) > m._ms) {
+                switchSmoothMovesOff(m._rotation);
+                finishSmoothMove();
+            }
+        });
+    }
+
+    static final double SMOOTH_FRAME_WEIGHT = 0.2;
+    private PHYLOGENY_GRAPHICS_TYPE _smooth_judged_type; // the layout the frames of late and the off switch are of
+    private Phylogeny _smooth_judged_tree;               // and the tree shown: a subtree view is another, smaller one
+
+    /**
+     * What frames cost is a layout's: 10,000 tips are too slow in circular and smooth in rectangular, and the
+     * switch thrown in the one kept the other in steps for half a minute (Christian, 2026-12-19). In another layout
+     * the frames are judged anew, and so they are for another tree shown (a subtree view, the way back from one).
+     */
+    private void smoothJudgedInThisLayout() {
+        if ((_smooth_judged_type != getPhylogenyGraphicsType()) || (_smooth_judged_tree != _phylogeny)) {
+            _smooth_judged_type = getPhylogenyGraphicsType();
+            _smooth_judged_tree = _phylogeny;
+            java.util.Arrays.fill(_smooth_off_until, Long.MIN_VALUE);
+            java.util.Arrays.fill(_smooth_frame_ms, 0);
+        }
+    }
+
+    private void switchSmoothMovesOff(final boolean rotation) {
+        _smooth_frame_ms[rotation ? 1 : 0] = 0;
+        _smooth_off_until[rotation ? 1 : 0] = _smooth_clock.getAsLong() + (SMOOTH_OFF_MS * 1000000L);
+    }
+
+    /** Ends the move under way, if any, where its step ends: the state the single jump gave. */
+    void finishSmoothMove() {
+        final SmoothMove m = _smooth;
+        if (m == null) {
+            return;
+        }
+        m._had_keyboard |= isFocusOwner();
+        dropSmoothMove();
+        if ((m._tree == _phylogeny) && (m._type == getPhylogenyGraphicsType()) && (getMainPanel() != null)
+                && (getMainPanel().getCurrentTreePanel() == this)) {
+            putView(m._end);
+            keepKeyboard(m);
+        }
+    }
+
+    /**
+     * Gives the tree the keyboard back if it had it when the move began: every layout of a zoom takes the scroll pane
+     * out of its parent and puts it back ({@link MainPanel#adjustJScrollPane}), which hands the keyboard to the next
+     * control. The wheel, the keys and the buttons ask for it back after their one step; a move's frames come from a
+     * timer.
+     */
+    private void keepKeyboard(final SmoothMove m) {
+        if (m._had_keyboard) {
+            requestFocusInWindow();
+        }
+    }
+
+    private void dropSmoothMove() {
+        _smooth = null;
+        stopSmoothTimer();
+        Toolkit.getDefaultToolkit().removeAWTEventListener(_smooth_input);
+    }
+
+    private void stopSmoothTimer() {
+        if (_smooth_timer != null) {
+            _smooth_timer.stop();
+        }
+    }
+
+    /** Puts the view where {@code at} says, as a zoom step leaves it: the scales, then the extent, then the place. */
+    private void putView(final ViewAt at) {
+        asOneZoomStep(() -> {
+            // A radial ZOOM fits the layout to its new diameter, and so does putting one back. A ROTATION fits
+            // nothing -- neither may this: a layout not fitted since a display setting changed (Node Name unticked
+            // in unrooted) was fitted by the turn's first frame, and the tree grew before it turned (2026-12-19).
+            final boolean diameter_changes = (_radial_diameter != at._diameter) || (_radial_diameter_exact != at._diameter_exact)
+                    || (_radial_diameter_of_exact != at._diameter_of_exact);
+            _x_distance = at._x;
+            _y_distance = at._y;
+            setXcorrectionFactor(at._xc);
+            _urt_factor = at._urt;
+            _radial_diameter = at._diameter;
+            _radial_diameter_exact = at._diameter_exact;
+            _radial_diameter_of_exact = at._diameter_of_exact;
+            setStartingAngle(at._angle);
+            if (isRadialLayout() && diameter_changes) {
+                // as a radial zoom does: the layout's parameters follow the diameter
+                calcParametersForPainting(getMainPanel().getSizeOfViewport().width, getMainPanel().getSizeOfViewport().height);
+                // ... which fits the scales anew from where the layout stood (mid-move, not where the jump started):
+                // the jump's own are put back over them
+                _x_distance = at._x;
+                _y_distance = at._y;
+                setXcorrectionFactor(at._xc);
+            }
+            getMainPanel().adjustJScrollPane();
+            resetPreferredSize();
+            if (!getPreferredSize().equals(at._size)) {
+                // The size the jump left, to the pixel: a radial canvas is padded to the viewport, whose width depends
+                // on whether a scroll bar stood beside it WHEN the jump measured it -- not on where the view is.
+                setPreferredSize(at._size);
+                invalidateOrientationTransform();
+            }
+            // the scroll bars as the new extent wants them, then the place (a bar that comes or goes changes how far
+            // the other one can go)
+            getMainPanel().getCurrentScrollPane().validate();
+            getMainPanel().getCurrentScrollPane().getHorizontalScrollBar().setValue(at._h);
+            getMainPanel().getCurrentScrollPane().getVerticalScrollBar().setValue(at._v);
+            updateOvSizes();
+            getControlPanel().displayedViewChanged();
+            // The overview as the jump left it: its miniature is scaled from the panel's width WHEN the jump asked --
+            // the width before the scroll pane gave a new scroll bar its room.
+            setOvOn(at._ov_on);
+            setOvXDistance(at._ov_x);
+            setOvYDistance(at._ov_y);
+            setOvXcorrectionFactor(at._ov_xc);
+        });
+        repaint();
+    }
+
+    /** Test hooks: is a move under way; its frames so far; a clock; no timer (the test calls {@link #smoothFrame}). */
+    boolean smoothMoveUnderWayForTest() {
+        return _smooth != null;
+    }
+
+    int smoothFramesForTest() {
+        return _smooth_frames_for_test;
+    }
+
+    void setSmoothClockForTest(final java.util.function.LongSupplier clock, final boolean no_timer) {
+        _smooth_clock = (clock != null) ? clock : System::nanoTime;
+        _smooth_no_timer_for_test = no_timer;
+        java.util.Arrays.fill(_smooth_off_until, Long.MIN_VALUE);
+        java.util.Arrays.fill(_smooth_frame_ms, 0);
+        _rotate_key_at = Long.MIN_VALUE / 2;
+    }
+
+    /** Test hook: whether the listener that watches for other input during a move is registered with the toolkit. */
+    boolean smoothInputWatchedForTest() {
+        for (final java.awt.event.AWTEventListener l : Toolkit.getDefaultToolkit().getAWTEventListeners()) {
+            if ((l == _smooth_input) || ((l instanceof java.awt.event.AWTEventListenerProxy)
+                    && (((java.awt.event.AWTEventListenerProxy) l).getListener() == _smooth_input))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    int smoothMaxTipsForTest() {
+        return _smooth_max_tips;
+    }
+
+    void setSmoothMaxTipsForTest(final int tips) {
+        _smooth_max_tips = (tips > 0) ? tips : SMOOTH_MAX_TIPS;
     }
 
     /** What one zoom step has already read off the whole tree; null outside one ({@link #asOneZoomStep}). */
@@ -1337,6 +1808,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     final public void paintComponent(final Graphics g) {
         final Graphics2D g2d = (Graphics2D) g;
         g2d.setRenderingHints(_rendering_hints);
+        if ((_smooth != null) && _smooth._rotation) {
+            g2d.setRenderingHint(TURNING_TEXT, Boolean.TRUE); // an in-between frame of a rotation
+        }
         if (!paintThroughMemory(g2d)) {
             paintPhylogeny(g2d, false, false, 0, 0, 0, 0);
         }
@@ -3146,12 +3620,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 handled = true;
             } else if (e.getKeyCode() == KeyEvent.VK_S) {
                 if (isRadialLayout()) {
-                    rotateRadial(true);
+                    moveView(part -> rotateRadial(true, part), true, rotateKeySmooth(), SMOOTH_MS, false);
                     handled = true;
                 }
             } else if (e.getKeyCode() == KeyEvent.VK_A) {
                 if (isRadialLayout()) {
-                    rotateRadial(false);
+                    moveView(part -> rotateRadial(false, part), true, rotateKeySmooth(), SMOOTH_MS, false);
                     handled = true;
                 }
             } else if (getOptions().isShowOverview() && isOvOn() && (e.getKeyCode() == KeyEvent.VK_O)) {
@@ -9345,6 +9819,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * two agree to the pixel, so the screen at 1x and a scale-1 raster are unchanged.
      */
     static int drawnAdvanceWidth(final Graphics2D g, final Font font, final String s) {
+        if ((g.getRenderingHint(TURNING_TEXT) == Boolean.TRUE) && (g.getTransform().getShearX() != 0)) {
+            return (int) Math.ceil(font.getStringBounds(s, unturned(g)).getWidth()); // see TURNING_TEXT
+        }
         return (int) Math.ceil(font.getStringBounds(s, g.getFontRenderContext()).getWidth());
     }
 
@@ -26256,7 +26733,85 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final private static void drawString(final String str, final float x, final float y, final Graphics2D g) {
+        if ((g.getRenderingHint(TURNING_TEXT) == Boolean.TRUE) && (g.getTransform().getShearX() != 0)) {
+            ++_turning_texts_drawn;
+            final AffineTransform t = g.getTransform();
+            g.translate(x, y);
+            g.fill(turningTextOutline(g, g.getFont(), str));
+            g.setTransform(t);
+            return;
+        }
         g.drawString(str, x, y);
+    }
+
+    // ---- text in the in-between frames of a rotation -----------------------------------------------------------
+    // A label drawn at an angle is rasterised glyph by glyph FOR THAT ANGLE, and so is its measurement: in a
+    // rotation every frame's angles are new, nothing is remembered, and the text was nine tenths of the frame (a
+    // 200-tip circle on a large high-resolution window: 65 ms a frame, 12 with this; unrooted 26 and 5; frames grew
+    // to 150 ms while a button was held, 2026-12-18). So in those frames -- and in no other paint: not the frame a
+    // move ends on, no export -- a label is the OUTLINE of its unturned text, remembered and filled turned, and is
+    // measured unturned. It can stand a pixel off where the paint at rest puts it.
+    private static final RenderingHints.Key TURNING_TEXT = new RenderingHints.Key(20261218) {
+        @Override
+        public boolean isCompatibleValue(final Object value) {
+            return value instanceof Boolean;
+        }
+    };
+    // An outline takes about 260 bytes a character (measured, 2026-12-19: 20,000 labels of 27 characters were 135
+    // MB): the memory is bounded by the characters it holds, about 50 MB, and starts anew when full. One frame's
+    // labels fit many times over where a rotation is shown in frames at all.
+    static final int TURNING_TEXT_MEMORY_CHARS = 200000;
+    private static final HashMap<List<Object>, Shape> _turning_text_outlines = new HashMap<>();
+    private static int _turning_text_chars = 0;
+    private static int _turning_texts_drawn = 0;
+
+    /** The render context of {@code g} without its turn: its scale and its text hints. */
+    private static FontRenderContext unturned(final Graphics2D g) {
+        final AffineTransform t = g.getTransform();
+        final double scale = Math.hypot(t.getScaleX(), t.getShearY());
+        final FontRenderContext frc = g.getFontRenderContext();
+        return new FontRenderContext(AffineTransform.getScaleInstance(scale, scale), frc.getAntiAliasingHint(),
+                                     frc.getFractionalMetricsHint());
+    }
+
+    private static Shape turningTextOutline(final Graphics2D g, final Font font, final String str) {
+        final FontRenderContext frc = unturned(g);
+        final List<Object> key = List.of(font, frc, str);
+        Shape outline = _turning_text_outlines.get(key);
+        if (outline == null) {
+            if ((_turning_text_chars + str.length()) > turningTextMemoryChars()) {
+                _turning_text_outlines.clear();
+                _turning_text_chars = 0;
+            }
+            outline = font.createGlyphVector(frc, str).getOutline();
+            _turning_text_outlines.put(key, outline);
+            _turning_text_chars += str.length();
+        }
+        return outline;
+    }
+
+    /** Test hook: the outline of {@code str} as a rotation's in-between frame takes it from the memory. */
+    static Shape turningTextOutlineForTest(final Graphics2D g, final Font font, final String str) {
+        return turningTextOutline(g, font, str);
+    }
+
+    /** How many characters of outlines are remembered at most (a method: a test sees a changed bound through it). */
+    static int turningTextMemoryChars() {
+        return TURNING_TEXT_MEMORY_CHARS;
+    }
+
+    /** Test hooks: the characters and the texts whose outlines are remembered now. */
+    static int turningTextCharsRememberedForTest() {
+        return _turning_text_chars;
+    }
+
+    static int turningTextsRememberedForTest() {
+        return _turning_text_outlines.size();
+    }
+
+    /** Test hook: how many texts were drawn as outlines (see {@link #TURNING_TEXT}) since the program began. */
+    static int turningTextsDrawnForTest() {
+        return _turning_texts_drawn;
     }
 
     final private static boolean plusPressed(final int key_code) {

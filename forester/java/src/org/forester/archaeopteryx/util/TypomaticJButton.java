@@ -35,6 +35,8 @@ public final class TypomaticJButton extends JButton implements ActionListener, M
     private static final long serialVersionUID = 7435606927739361980L;
     private boolean           pressed          = false;
     private boolean           repeat_enabled   = true;
+    private boolean           firing_repeat    = false;
+    private boolean           handling_mouse   = false;
     private Timer             timer            = null;
     private int               initial_delay    = 600;
     private int               delay            = 200;
@@ -72,8 +74,55 @@ public final class TypomaticJButton extends JButton implements ActionListener, M
                                                        ActionEvent.ACTION_PERFORMED,
                                                        super.getActionCommand(),
                                                        modifiers );
-            super.fireActionPerformed( event );
+            firing_repeat = true;
+            try {
+                super.fireActionPerformed( event );
+            }
+            finally {
+                firing_repeat = false;
+            }
         }
+    }
+
+    /** Whether the action being performed right now is this button's own repeat (it is held down). */
+    final public boolean isFiringRepeat() {
+        return firing_repeat;
+    }
+
+    /**
+     * Whether a mouse event that came through the event queue -- the user's press or release -- is being handed to this
+     * button right now: the action a click performs is performed inside its release. (Asking the event queue for "the
+     * current event" is not enough: a click that takes the keyboard focus from elsewhere has the focus change
+     * dispatched inside it, and that is the current event by the time the action runs.)
+     */
+    final public boolean isHandlingMouse() {
+        return handling_mouse;
+    }
+
+    @Override
+    final protected void processMouseEvent( final MouseEvent e ) {
+        final boolean before = handling_mouse;
+        handling_mouse = true;
+        try {
+            super.processMouseEvent( e );
+        }
+        finally {
+            handling_mouse = before;
+        }
+    }
+
+    /**
+     * Whether the mouse is held down on this button right now. (Not the button model's "pressed": a button that
+     * loses the keyboard focus while held -- its action gives the focus to the tree -- is un-pressed by the look and
+     * feel, which also performs its action once more, while the mouse is still down and the repeats go on.)
+     */
+    final public boolean isHeldDown() {
+        return pressed && timer.isRunning();
+    }
+
+    /** The time between two repeats of a held button, in ms. */
+    final public int getRepeatDelay() {
+        return delay;
     }
 
     final private void init() {

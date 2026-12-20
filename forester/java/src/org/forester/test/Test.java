@@ -880,6 +880,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A zoom or rotation step is shown in in-between frames and ends where the jump ends: ");
+        if (org.forester.archaeopteryx.SmoothMoveTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Pinch to zoom: ");
         if (org.forester.archaeopteryx.PinchZoomTest.test()) {
             System.out.println("OK.");
