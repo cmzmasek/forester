@@ -966,6 +966,11 @@ public class Phylogeny {
         reRoot( n, -1 );
     }
 
+    /**
+     * As {@link #reRoot(PhylogenyNode)}, with the new root at the given distance from {@code n} (a negative one:
+     * the middle of the branch). Branch data (width, colour, confidences) and the properties that describe a
+     * branch ({@code applies_to="parent_branch"}) follow their branch: {@link RerootedBranchProperties}.
+     */
     public void reRoot( final PhylogenyNode n, final double distance_n_to_parent ) {
         if ( isEmpty() || ( getNumberOfExternalNodes() < 2 ) ) {
             return;
@@ -974,7 +979,13 @@ public class Phylogeny {
         if ( n.isRoot() ) {
             return;
         }
-        else if ( n.getParent().isRoot() ) {
+        final RerootedBranchProperties branch_properties = RerootedBranchProperties.before( this, n );
+        moveRoot( n, distance_n_to_parent );
+        branch_properties.after( this );
+    }
+
+    private void moveRoot( final PhylogenyNode n, final double distance_n_to_parent ) {
+        if ( n.getParent().isRoot() ) {
             if ( ( n.getParent().getNumberOfDescendants() == 2 ) && ( distance_n_to_parent >= 0 ) ) {
                 final double d = n.getParent().getChildNode1().getDistanceToParent()
                         + n.getParent().getChildNode2().getDistanceToParent();
