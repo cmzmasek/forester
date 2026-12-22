@@ -984,6 +984,19 @@ public class Phylogeny {
         branch_properties.after( this );
     }
 
+    private static BranchData copyOfBranchData( final PhylogenyNode n ) {
+        return hasBranchData( n ) ? ( BranchData ) n.getBranchDataDirectly().copy() : null;
+    }
+
+    /**
+     * Whether a node's branch states a support value, a colour or a width. An EMPTY branch data object is none:
+     * merely asking a node for its branch data creates one (the window does, before every re-rooting).
+     */
+    private static boolean hasBranchData( final PhylogenyNode n ) {
+        final BranchData d = n.getBranchDataDirectly();
+        return ( d != null ) && ( d.isHasConfidences() || d.isHasBranchColor() || d.isHasBranchWidth() );
+    }
+
     private void moveRoot( final PhylogenyNode n, final double distance_n_to_parent ) {
         if ( n.getParent().isRoot() ) {
             if ( ( n.getParent().getNumberOfDescendants() == 2 ) && ( distance_n_to_parent >= 0 ) ) {
@@ -1013,9 +1026,8 @@ public class Phylogeny {
                 final PhylogenyNode new_root = new PhylogenyNode();
                 new_root.setChildNode( 0, n );
                 new_root.setChildNode( 1, prev_root );
-                if ( n.getBranchDataDirectly() != null ) {
-                    prev_root.setBranchData( ( BranchData ) n.getBranchDataDirectly().copy() );
-                }
+                // the old root's new branch is the other half of n's: n's data or none (never its own stale data)
+                prev_root.setBranchData( copyOfBranchData( n ) );
                 setRoot( new_root );
                 if ( distance_n_to_parent >= 0 ) {
                     n.setDistanceToParent( distance_n_to_parent );
@@ -1054,12 +1066,10 @@ public class Phylogeny {
                 branch_data_1 = ( BranchData ) c.getBranchDataDirectly().copy();
             }
             c.setDistanceToParent( b.getDistanceToParent() );
-            if ( b.getBranchDataDirectly() != null ) {
-                c.setBranchData( ( BranchData ) b.getBranchDataDirectly().copy() );
-            }
-            if ( a.getBranchDataDirectly() != null ) {
-                b.setBranchData( ( BranchData ) a.getBranchDataDirectly().copy() );
-            }
+            // each takes the data of the branch it is now under, or NONE where that branch had none: a node left
+            // with its own would show the support, colour and width of its OLD branch on another one
+            c.setBranchData( copyOfBranchData( b ) );
+            b.setBranchData( copyOfBranchData( a ) );
             // New root is always placed in the middle of the branch:
             if ( a.getDistanceToParent() == PhylogenyDataUtil.BRANCH_LENGTH_DEFAULT ) {
                 b.setDistanceToParent( PhylogenyDataUtil.BRANCH_LENGTH_DEFAULT );
@@ -1103,8 +1113,10 @@ public class Phylogeny {
                     node.setDistanceToParent( ( c.getDistanceToParent() >= 0.0 ? c.getDistanceToParent() : 0.0 )
                             + ( node.getDistanceToParent() >= 0.0 ? node.getDistanceToParent() : 0.0 ) );
                 }
-                if ( c.getBranchDataDirectly() != null ) {
-                    node.setBranchData( ( BranchData ) c.getBranchDataDirectly().copy() );
+                // the two branches at the old root become one: the path side's data where it has some, else the
+                // other child keeps its own
+                if ( hasBranchData( c ) ) {
+                    node.setBranchData( copyOfBranchData( c ) );
                 }
                 for( int i = 0; i < b.getNumberOfDescendants(); ++i ) {
                     if ( b.getChildNode( i ) == c ) {

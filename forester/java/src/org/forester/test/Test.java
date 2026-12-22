@@ -1449,6 +1449,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Re-rooting leaves no stale support, colour or width on a branch: ");
+        if (org.forester.phylogeny.RerootedBranchDataTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("External node deletion (order-independent root length): ");
         if (org.forester.phylogeny.ExternalNodeDeletionTest.test()) {
             System.out.println("OK.");
