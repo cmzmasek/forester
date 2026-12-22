@@ -797,6 +797,39 @@ public final class NodeDataImporter {
         }
     }
 
+    /** What a user is told when {@link #addressCarriesCredentials} refuses an address. It never repeats the address:
+     *  that would put the password on the screen. */
+    public static final String CREDENTIALS_IN_ADDRESS = "The address carries a user name or password, and is not "
+            + "fetched: it would be saved with the tree for Re-import.\nUse an address without them.";
+
+    /**
+     * Whether a web address names a user or a password ({@code https://user:secret@host/table.csv}). Such an
+     * address is never fetched for a metadata import: the address is remembered in the tree for Re-import and
+     * written out when the tree is saved, password included. Judged on the address's TEXT -- what stands between
+     * {@code ://} and the first {@code /}, {@code \}, {@code ?} or {@code #} holds an {@code @} -- because
+     * {@code java.net.URI} reports no user for an authority it cannot parse as a server (a second {@code @}).
+     * An address without {@code ://} is not judged here (it is no address a fetch accepts).
+     */
+    public static boolean addressCarriesCredentials( final String address ) {
+        if ( address == null ) {
+            return false;
+        }
+        final int scheme_end = address.indexOf( "://" );
+        if ( scheme_end < 0 ) {
+            return false;
+        }
+        final int start = scheme_end + 3;
+        int end = address.length();
+        for( int i = start; i < address.length(); ++i ) {
+            final char c = address.charAt( i );
+            if ( ( c == '/' ) || ( c == '\\' ) || ( c == '?' ) || ( c == '#' ) ) {
+                end = i;
+                break;
+            }
+        }
+        return address.substring( start, end ).indexOf( '@' ) >= 0;
+    }
+
     /** phyloXML node-property ref under which an {@link ImportProfile} is persisted (on the ROOT node -- an internal
      *  node, so it stays out of the tip-facing Color-by / Annotation-Column / export features). */
     public static final String IMPORT_PROFILE_REF = "aptx:import_profile";

@@ -4532,10 +4532,10 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         }
         final String text;
         try {
-            text = ForesterUtil.readUrlToString(url.trim()); // full body (preserves newlines inside quoted fields)
+            text = readImportAddress(url.trim()); // full body (preserves newlines inside quoted fields)
         }
         catch (final Exception e) {
-            JOptionPane.showMessageDialog(this, "Failed to fetch " + url.trim() + ":\n" + e.getMessage(),
+            JOptionPane.showMessageDialog(this, importFailureText("Failed to fetch ", url.trim(), e),
                     "Fetch Failed", JOptionPane.ERROR_MESSAGE);
             return;
         }
@@ -4601,7 +4601,8 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             result = reimportAnnotationsAndRefit(phy, profile);
         }
         catch (final IOException e) {
-            JOptionPane.showMessageDialog(this, "Failed to re-read " + profile.getSource() + ":\n" + e.getMessage(),
+            // a tree saved by an older version, or by somebody else, may carry an address that is refused
+            JOptionPane.showMessageDialog(this, importFailureText("Failed to re-read ", profile.getSource(), e),
                     "Re-import Failed", JOptionPane.ERROR_MESSAGE);
             return;
         }
@@ -4635,11 +4636,35 @@ public abstract class MainFrame extends JPanel implements ActionListener {
      */
     NodeDataImporter.ImportResult reimportAnnotationsAndRefit(final Phylogeny phy,
             final NodeDataImporter.ImportProfile profile) throws IOException {
-        final String text = profile.isUrl() ? ForesterUtil.readUrlToString(profile.getSource())
+        final String text = profile.isUrl() ? readImportAddress(profile.getSource())
                 : Files.readString(java.nio.file.Path.of(profile.getSource()));
         final NodeDataImporter.Table table = NodeDataImporter.parseTable(text, profile.getDelimiter());
         return importAnnotationsAndRefit(phy, table, profile.keyColumn(table), profile.getMatchBy(),
                 profile.columnPlan(table), importSourceDisplayName(profile));
+    }
+
+    /**
+     * The table at a web address, for Import Metadata from URL and its Re-import: the ONE place either fetches.
+     * An address carrying a user name or password is refused before anything is sent
+     * ({@link NodeDataImporter#addressCarriesCredentials}).
+     *
+     * @throws IOException with {@link NodeDataImporter#CREDENTIALS_IN_ADDRESS} for a refused address, else what
+     *         the fetch reports
+     */
+    static String readImportAddress(final String address) throws IOException {
+        if (NodeDataImporter.addressCarriesCredentials(address)) {
+            throw new IOException(NodeDataImporter.CREDENTIALS_IN_ADDRESS);
+        }
+        return ForesterUtil.readUrlToString(address);
+    }
+
+    /** What the user is told when a metadata source could not be read: the source and the reason -- but for a
+     *  refused address the reason ALONE, since repeating the address would put its password on the screen. */
+    static String importFailureText(final String lead, final String source, final Exception e) {
+        if (NodeDataImporter.CREDENTIALS_IN_ADDRESS.equals(e.getMessage())) {
+            return NodeDataImporter.CREDENTIALS_IN_ADDRESS;
+        }
+        return lead + source + ":\n" + e.getMessage();
     }
 
     /** A short display name for a profile's source: the URL as-is, or a file's base name. */

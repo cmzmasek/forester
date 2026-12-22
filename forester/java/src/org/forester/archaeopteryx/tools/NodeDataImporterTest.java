@@ -65,7 +65,8 @@ public final class NodeDataImporterTest {
                     && embeddedNewlineCsv() && explicitDelimiter() && columnPlan()
                     && nodeIdColumnSkipped() && leadingBlankLine() && emptyRenameSkipped() && dryRunValidatesKeyCol()
                     && userMatchOptionsAndSummary() && defaultKeyPrefersName() && importProfile()
-                    && importProfilePersistence() && importProfileMigration() && jointTableConventions();
+                    && importProfilePersistence() && importProfileMigration() && jointTableConventions()
+                    && credentialsInAddress();
         }
         catch ( final Exception e ) {
             e.printStackTrace();
@@ -838,6 +839,36 @@ public final class NodeDataImporterTest {
      * delimiter; a key is matched exactly, then case-insensitively. And the defect that prompted it: a header with a
      * space used to give {@code data:Collection Date}, which the desktop's own validating parser refused on reopen.
      */
+    /** An address naming a user or a password is told apart from one that does not, on its text. */
+    private static boolean credentialsInAddress() {
+        final String[] carrying = { "https://user:secret@example.org/t.csv", "https://user@example.org/t.csv",
+                "http://user:secret@example.org", "https://:secret@example.org/t.csv",
+                "https://a:b@c:d@example.org/t.csv", // java.net.URI reports no user for this one
+                "HTTPS://user:secret@example.org:8443/t.csv?x=1#top", "https://user:secret@example.org?x=1",
+                "https://user:secret@example.org#top", "https://user:secret@example.org\\t.csv",
+                "ftp://user:secret@example.org/t.csv" };
+        for( final String a : carrying ) {
+            if ( !NodeDataImporter.addressCarriesCredentials( a ) ) {
+                return fail( "an address with a user name or password must be told: " + a );
+            }
+        }
+        final String[] clean = { "https://example.org/t.csv", "https://example.org:8443/t.csv",
+                "https://example.org/a@b.csv", "https://example.org/t.csv?mail=a@b.org",
+                "https://example.org/t.csv#a@b", "https://example.org?mail=a@b.org", "https://example.org#a@b",
+                "https://example.org\\a@b.csv", "https://example.org/x://a@b",
+                "https://docs.google.com/spreadsheets/d/e/2PACX/pub?output=csv", "file:///tmp/a@b.csv",
+                "user:secret@example.org/t.csv", "", null };
+        for( final String a : clean ) {
+            if ( NodeDataImporter.addressCarriesCredentials( a ) ) {
+                return fail( "an address without a user name or password must pass: " + a );
+            }
+        }
+        if ( NodeDataImporter.CREDENTIALS_IN_ADDRESS.contains( "://" ) ) {
+            return fail( "the refusal must not hold an address" );
+        }
+        return true;
+    }
+
     private static boolean jointTableConventions() throws Exception {
         // the ref rule
         if ( !"meta:Collection_Date".equals( NodeDataImporter.propertyRef( "Collection Date" ) )

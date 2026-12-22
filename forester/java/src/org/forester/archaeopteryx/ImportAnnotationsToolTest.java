@@ -50,7 +50,7 @@ public final class ImportAnnotationsToolTest {
     }
 
     public static boolean test() {
-        if ( !buildColumnPlanOk() || !provenanceOk() || !readUrlToStringOk() ) {
+        if ( !buildColumnPlanOk() || !provenanceOk() || !readUrlToStringOk() || !addressRefusedOk() ) {
             return false; // pure, headless-safe checks
         }
         if ( GraphicsEnvironment.isHeadless() ) {
@@ -152,6 +152,43 @@ public final class ImportAnnotationsToolTest {
                     }
                     catch ( final java.io.IOException e ) {
                         fail( ok, "Re-import could not re-read the source: " + e );
+                    }
+                    // RE-IMPORT FROM AN ADDRESS: a remembered address with credentials (a tree saved by an older
+                    // version, or by somebody else) is refused with nothing sent; the same one without them works
+                    final int[] hits = { 0 };
+                    com.sun.net.httpserver.HttpServer server = null;
+                    try {
+                        server = tableServer( java.nio.file.Files.readString( csv_file.toPath() ), hits );
+                        final String host = "127.0.0.1:" + server.getAddress().getPort() + "/t.csv";
+                        final NodeDataImporter.ImportResult from_address = frame.reimportAnnotationsAndRefit( live,
+                                NodeDataImporter.ImportProfile.from( table, key_col,
+                                        NodeDataImporter.MatchBy.TIP_NAME, prof_plan, "http://" + host, true ) );
+                        if ( ( from_address.getTipsAnnotated() != 12 ) || ( hits[ 0 ] != 1 ) ) {
+                            fail( ok, "control: Re-import from an address should annotate 12 tips with one request, got "
+                                    + from_address.getTipsAnnotated() + " and " + hits[ 0 ] );
+                        }
+                        try {
+                            frame.reimportAnnotationsAndRefit( live, NodeDataImporter.ImportProfile.from( table,
+                                    key_col, NodeDataImporter.MatchBy.TIP_NAME, prof_plan,
+                                    "http://user:s3cr3t@" + host, true ) );
+                            fail( ok, "Re-import from an address with credentials should be refused" );
+                        }
+                        catch ( final java.io.IOException e ) {
+                            if ( !NodeDataImporter.CREDENTIALS_IN_ADDRESS.equals( e.getMessage() ) ) {
+                                fail( ok, "Re-import refused for the wrong reason: " + e.getMessage() );
+                            }
+                        }
+                        if ( hits[ 0 ] != 1 ) {
+                            fail( ok, "a refused Re-import must send nothing" );
+                        }
+                    }
+                    catch ( final java.io.IOException e ) {
+                        fail( ok, "Re-import from an address: " + e );
+                    }
+                    finally {
+                        if ( server != null ) {
+                            server.stop( 0 );
+                        }
                     }
                 }
                 catch ( final Throwable t ) {
@@ -273,6 +310,74 @@ public final class ImportAnnotationsToolTest {
         }
         catch ( final Exception e ) {
             return fail( "readUrlToString: " + e );
+        }
+    }
+
+    /** A local web server handing out one table and counting the requests it gets. */
+    private static com.sun.net.httpserver.HttpServer tableServer( final String table, final int[] hits )
+            throws java.io.IOException {
+        final com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
+                .create( new java.net.InetSocketAddress( java.net.InetAddress.getLoopbackAddress(), 0 ), 0 );
+        server.createContext( "/", exchange -> {
+            synchronized ( hits ) {
+                ++hits[ 0 ];
+            }
+            final byte[] body = table.getBytes( java.nio.charset.StandardCharsets.UTF_8 );
+            exchange.sendResponseHeaders( 200, body.length );
+            exchange.getResponseBody().write( body );
+            exchange.close();
+        } );
+        server.start();
+        return server;
+    }
+
+    /** Import Metadata from URL: an address with a user name or password is refused BEFORE anything is sent, and
+     *  the refusal does not repeat the address; the same address without them is fetched. */
+    private static boolean addressRefusedOk() {
+        final int[] hits = { 0 };
+        com.sun.net.httpserver.HttpServer server = null;
+        try {
+            server = tableServer( "name,host\nA,cat\n", hits );
+            final String host = "127.0.0.1:" + server.getAddress().getPort() + "/t.csv";
+            final String body = MainFrame.readImportAddress( "http://" + host );
+            if ( !body.contains( "A,cat" ) || ( hits[ 0 ] != 1 ) ) {
+                return fail( "control: an address without credentials should be fetched (requests " + hits[ 0 ]
+                        + "): " + body );
+            }
+            for( final String creds : new String[] { "user:s3cr3t@", "user@", ":s3cr3t@" } ) {
+                try {
+                    MainFrame.readImportAddress( "http://" + creds + host );
+                    return fail( "an address with \"" + creds + "\" should be refused" );
+                }
+                catch ( final java.io.IOException e ) {
+                    if ( !NodeDataImporter.CREDENTIALS_IN_ADDRESS.equals( e.getMessage() ) ) {
+                        return fail( "refused for the wrong reason, or the address repeated: " + e.getMessage() );
+                    }
+                    final String told = MainFrame.importFailureText( "Failed to fetch ", "http://" + creds + host, e );
+                    if ( told.contains( "s3cr3t" ) || told.contains( "127.0.0.1" )
+                            || !told.contains( "user name or password" ) ) {
+                        return fail( "the user must be told the reason without the address: " + told );
+                    }
+                }
+            }
+            if ( hits[ 0 ] != 1 ) {
+                return fail( "a refused address must send nothing: the server got " + ( hits[ 0 ] - 1 ) + " more" );
+            }
+            // any other failure still names its source
+            final String other = MainFrame.importFailureText( "Failed to fetch ", "http://" + host,
+                    new java.io.IOException( "timed out" ) );
+            if ( !other.equals( "Failed to fetch http://" + host + ":\ntimed out" ) ) {
+                return fail( "another failure should name the source and the reason: " + other );
+            }
+            return true;
+        }
+        catch ( final Exception e ) {
+            return fail( "addressRefused: " + e );
+        }
+        finally {
+            if ( server != null ) {
+                server.stop( 0 );
+            }
         }
     }
 
