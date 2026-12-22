@@ -23,8 +23,6 @@ package org.forester.phylogeny;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.forester.phylogeny.data.PropertiesList;
 import org.forester.phylogeny.data.Property;
@@ -38,33 +36,29 @@ import org.forester.phylogeny.data.Property.AppliesTo;
  * with Archaeopteryx.js (2026-12-21), since a tree saved after a re-rooting must be the same file from both:
  * <ul>
  * <li>a branch that kept its direction keeps its properties, untouched;</li>
- * <li>a branch whose direction turned: its properties move from its old lower node to its new one, and a branch
- *     event is {@link #turned(String) turned} (one written with a prefix, or as "123: A -> G");</li>
+ * <li>a branch whose direction turned: its properties move from its old lower node to its new one;</li>
  * <li>the branch that receives the new root keeps its properties on the node that had them (they are not copied to
  *     the other half: an event happened once);</li>
- * <li>the two branches at a removed two-child old root become one: the child now below receives the turned
- *     properties of the child now above, followed by its own (the path runs through the first, then the second);</li>
+ * <li>the two branches at a removed two-child old root become one, on the child now below: it keeps its
+ *     properties that are not branch events in their order, then receives the upper child's properties under
+ *     another ref for which it has no branch property itself (a per-branch value must not be stated twice), then
+ *     the upper child's branch events ({@code aptx:branch_event}), then its own branch events;</li>
  * <li>the old root's own (a root has no branch) move to the new root, unchanged.</li>
  * </ul>
  * A node that receives keeps its other properties in their order; what it receives follows them.
+ * <p>
+ * NOTHING IS TURNED: an event such as a mutation is stated from the root outward, and on a branch whose direction
+ * turned it is moved as written. With events on its branches a re-rooted tree is therefore not meaningful; the
+ * viewer refuses to re-root such a tree before it gets here (Christian, 2026-12-22). This library call stays
+ * general and never refuses.
  * <p>
  * Used as: {@link #before} the re-rooting, {@link #after} it. Only the path to the old root is looked at.
  */
 final class RerootedBranchProperties {
 
-    /** The ref of a branch event, the only property whose text is turned. */
-    static final String          BRANCH_EVENT_REF = "aptx:branch_event";
-    /**
-     * {@code <prefix>:[<prefix>:...]<from><position><to>}: "S:W34J", "nuc:A123G", "ORF1ab:nsp3:A123G", "S:Y409-".
-     * At least ONE prefix (a gene, "nuc"): letters, digits, "_", "." and "-" only ("PB1-F2", "gp41.1"), and not
-     * BEGINNING with a mutation followed by a joining character -- with several prefixes allowed, a list such as
-     * "S:W34J-N:A1G" would otherwise read as ONE event with the prefix "W34J-N". A prefix that is a mutation's shape
-     * and no more is a name ("A33R:K5R", a change in the gene A33R): a bare "A123G" is not told apart from a NAME of
-     * that shape (the gene A33R) by anything in a file, and is left as written.
-     */
-    private static final Pattern SUBSTITUTION     = Pattern.compile( "((?:(?![A-Za-z*-][0-9]+[A-Za-z*-][^A-Za-z0-9:])[A-Za-z0-9_.-]+:)+)([A-Za-z*-])([0-9]+)([A-Za-z*-])" );
-    /** {@code <position>: <from> -> <to>}, as {@code org.forester.tools.MutationInference} writes it. */
-    private static final Pattern ARROW            = Pattern.compile( "([0-9]+): (\\S+) -> (\\S+)" );
+    /** The ref of an event stated on a branch (a mutation, a gain of a gene). */
+    static final String               BRANCH_EVENT_REF = "aptx:branch_event";
+
     private final PhylogenyNode       _old_root;
     /** From the target's parent up to and including the old root. */
     private final List<PhylogenyNode> _path;
@@ -105,7 +99,7 @@ final class RerootedBranchProperties {
         // take everything off first: a node on the path both gives its own and receives its neighbour's
         final List<List<Property>> taken = new ArrayList<List<Property>>();
         for( final PhylogenyNode n : _path ) {
-            taken.add( take( n ) );
+            taken.add( take( n, false ) );
         }
         final int last = _path.size() - 1;
         for( int i = 0; i < last; ++i ) {
@@ -115,25 +109,52 @@ final class RerootedBranchProperties {
             }
             if ( ( i == ( last - 1 ) ) && ( _other_child != null ) ) {
                 // the old root is gone: this branch and the other child's are one now, entered from this end
-                final List<Property> own = take( _other_child );
-                give( _other_child, turned( events ) );
-                give( _other_child, own );
+                // (only EVENTS are merged: a per-branch value under another ref would be stated twice, so the child
+                // below keeps its own and takes the upper one's only for a ref it has none of)
+                final List<Property> own_events = take( _other_child, true );
+                final List<Property> upper_events = new ArrayList<Property>();
+                final List<Property> upper_others = new ArrayList<Property>();
+                for( final Property p : events ) {
+                    if ( BRANCH_EVENT_REF.equals( p.getRef() ) ) {
+                        upper_events.add( p );
+                    }
+                    else if ( !hasBranchProperty( _other_child, p.getRef() ) ) {
+                        upper_others.add( p );
+                    }
+                }
+                give( _other_child, upper_others );
+                give( _other_child, upper_events );
+                give( _other_child, own_events );
             }
             else {
-                give( _path.get( i + 1 ), turned( events ) );
+                give( _path.get( i + 1 ), events );
             }
         }
         give( new_root, taken.get( last ) );
     }
 
-    /** Removes and returns the node's branch properties, in their order; its other properties keep theirs. */
-    private static List<Property> take( final PhylogenyNode n ) {
+    private static boolean hasBranchProperty( final PhylogenyNode n, final String ref ) {
+        final PropertiesList pl = n.getNodeData().getProperties();
+        if ( pl != null ) {
+            for( final Property p : pl.getProperties() ) {
+                if ( ( p != null ) && ( p.getAppliesTo() == AppliesTo.PARENT_BRANCH ) && ref.equals( p.getRef() ) ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Removes and returns the node's branch properties (only its branch EVENTS where {@code events_only}), in
+     *  their order; its other properties keep theirs. */
+    private static List<Property> take( final PhylogenyNode n, final boolean events_only ) {
         final List<Property> taken = new ArrayList<Property>();
         final PropertiesList pl = n.getNodeData().getProperties();
         if ( pl != null ) {
             for( final Iterator<Property> it = pl.getProperties().iterator(); it.hasNext(); ) {
                 final Property p = it.next();
-                if ( ( p != null ) && ( p.getAppliesTo() == AppliesTo.PARENT_BRANCH ) ) {
+                if ( ( p != null ) && ( p.getAppliesTo() == AppliesTo.PARENT_BRANCH )
+                        && ( !events_only || BRANCH_EVENT_REF.equals( p.getRef() ) ) ) {
                     taken.add( p );
                     it.remove();
                 }
@@ -152,41 +173,5 @@ final class RerootedBranchProperties {
         for( final Property p : properties ) {
             n.getNodeData().getProperties().addProperty( p );
         }
-    }
-
-    private static List<Property> turned( final List<Property> properties ) {
-        final List<Property> turned = new ArrayList<Property>();
-        for( final Property p : properties ) {
-            final String value = BRANCH_EVENT_REF.equals( p.getRef() ) ? turned( p.getValue() ) : null;
-            // a NEW property: a copy of the tree (an undo snapshot) shares its property objects with the original
-            turned.add( value == null ? p
-                    : new Property( p.getRef(), value, p.getUnit(), p.getDataType(), p.getAppliesTo(), p.getIdRef() ) );
-        }
-        return turned;
-    }
-
-    /**
-     * A branch event read from the branch's other end: "S:W34J" becomes "S:J34W", "nuc:A123G" "nuc:G123A",
-     * "S:Y409-" "S:-409Y", "123: A -> G" "123: G -> A". Judged on the value without the white space around it, and
-     * returned without it. The events of one branch keep their order: a branch states its net changes, the order
-     * within it carries no meaning.
-     *
-     * @return null for a text that is neither form (an empty one, a bare "A123G" without a prefix, "S:del69-70",
-     *         several events in one value): such an event moves with its branch as it is
-     */
-    static String turned( final String event ) {
-        if ( event == null ) {
-            return null;
-        }
-        final String e = event.trim();
-        Matcher m = SUBSTITUTION.matcher( e );
-        if ( m.matches() ) {
-            return m.group( 1 ) + m.group( 4 ) + m.group( 3 ) + m.group( 2 );
-        }
-        m = ARROW.matcher( e );
-        if ( m.matches() ) {
-            return m.group( 1 ) + ": " + m.group( 3 ) + " -> " + m.group( 2 );
-        }
-        return null;
     }
 }

@@ -264,11 +264,14 @@ public class Phylogeny {
             final PhylogenyNode p = remove_us.getParent();
             if ( p.isRoot() ) {
                 if ( p.getNumberOfDescendants() == 2 ) {
+                    // (the child takes over what the root's branch and its own state: see MergedBranchEvents)
                     if ( removed_node.isFirstChildNode() ) {
+                        MergedBranchEvents.handDown( p, p.getChildNode( 1 ) );
                         setRoot( getRoot().getChildNode( 1 ) );
                         getRoot().setParent( null );
                     }
                     else {
+                        MergedBranchEvents.handDown( p, p.getChildNode( 0 ) );
                         setRoot( getRoot().getChildNode( 0 ) );
                         getRoot().setParent( null );
                     }
@@ -286,6 +289,7 @@ public class Phylogeny {
                                 .setDistanceToParent( PhylogenyMethods.addPhylogenyDistances( p.getDistanceToParent(),
                                                                                               p.getChildNode( 1 )
                                                                                                       .getDistanceToParent() ) );
+                        MergedBranchEvents.handDown( p, p.getChildNode( 1 ) );
                         pp.setChildNode( pi, p.getChildNode( 1 ) );
                     }
                     else {
@@ -293,6 +297,7 @@ public class Phylogeny {
                                 .setDistanceToParent( PhylogenyMethods.addPhylogenyDistances( p.getDistanceToParent(),
                                                                                               p.getChildNode( 0 )
                                                                                                       .getDistanceToParent() ) );
+                        MergedBranchEvents.handDown( p, p.getChildNode( 0 ) );
                         pp.setChildNode( pi, p.getChildNode( 0 ) );
                     }
                 }

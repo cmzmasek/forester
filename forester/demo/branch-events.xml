@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyloxml xmlns="http://www.phyloxml.org">
+<phylogeny rooted="true" branch_length_unit="substitutions/site" rerootable="true">
+  <name>Events on branches (demo)</name>
+  <description>Synthetic 6-tip virus phylogram whose branches state mutations (aptx:branch_event properties that apply to the parent branch), each written from the root outward. A new root would turn some of them around, so Tools &gt; MAD-Root and Midpoint-Root, Analysis &gt; GSDIR and the node menu&apos;s Root/Reroot are greyed out, and their tooltip says why. Compare branch-events-none.xml.</description>
+  <clade>
+    <branch_length>0.0</branch_length>
+    <clade>
+      <branch_length>0.004</branch_length>
+      <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">S:N501Y</property>
+      <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">nuc:A23063T</property>
+      <clade>
+        <name>isolate_A1</name>
+        <branch_length>0.001</branch_length>
+      </clade>
+      <clade>
+        <name>isolate_A2</name>
+        <branch_length>0.002</branch_length>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.002</branch_length>
+      <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">S:D614G</property>
+      <clade>
+        <branch_length>0.003</branch_length>
+        <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">ORF1a:T265I</property>
+        <clade>
+          <name>isolate_B1</name>
+          <branch_length>0.002</branch_length>
+        </clade>
+        <clade>
+          <name>isolate_B2</name>
+          <branch_length>0.001</branch_length>
+        </clade>
+      </clade>
+      <clade>
+        <name>isolate_B3</name>
+        <branch_length>0.004</branch_length>
+        <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">S:del69-70</property>
+        <property ref="aptx:branch_event" datatype="xsd:string" applies_to="parent_branch">nuc:C241T</property>
+      </clade>
+    </clade>
+    <clade>
+      <name>isolate_C1</name>
+      <branch_length>0.006</branch_length>
+    </clade>
+  </clade>
+</phylogeny>
+</phyloxml>

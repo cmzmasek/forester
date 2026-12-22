@@ -36,6 +36,9 @@ import org.forester.io.parsers.phyloxml.PhyloXmlParser;
 import org.forester.phylogeny.Phylogeny;
 import org.forester.phylogeny.PhylogenyNode;
 import org.forester.phylogeny.data.Date;
+import org.forester.phylogeny.data.PropertiesList;
+import org.forester.phylogeny.data.Property;
+import org.forester.phylogeny.data.Property.AppliesTo;
 import org.forester.phylogeny.factories.ParserBasedPhylogenyFactory;
 
 /**
@@ -59,7 +62,7 @@ public final class RootingGuardsTest {
             return true; // GUI integration test; needs a display toolkit
         }
         try {
-            return lockedTree() && timeTreeFollowsTheTab() && nodeDataWarning() && rootFreeView() && whatStandsOnTheRootFollows();
+            return lockedTree() && eventTree() && timeTreeFollowsTheTab() && nodeDataWarning() && rootFreeView() && whatStandsOnTheRootFollows();
         }
         catch ( final Throwable e ) {
             e.printStackTrace();
@@ -186,6 +189,78 @@ public final class RootingGuardsTest {
                 ok[ 0 ] = TestFail.here( "a subtree view of a not-re-rootable tree must not be re-rootable" );
             }
             mf.dispose();
+        } );
+        return ok[ 0 ];
+    }
+
+    private static void property( final PhylogenyNode n, final String ref, final String value, final AppliesTo to ) {
+        if ( n.getNodeData().getProperties() == null ) {
+            n.getNodeData().setProperties( new PropertiesList() );
+        }
+        n.getNodeData().getProperties().addProperty( new Property( ref, value, "", "xsd:string", to ) );
+    }
+
+    /** A tree that states an event on ONE branch is not re-rooted, on any path, in a view of a clade without
+     *  events either; its twin with the same text as a NODE property is. Nothing is written to the file for it. */
+    private static boolean eventTree() throws Exception {
+        final String nh = "((A:1,B:2)x:1,(C:1,D:3)y:1)";
+        final Phylogeny phy = nhx( nh );
+        property( phy.getNode( "x" ), Rerooting.BRANCH_EVENT_REF, "S:D614G", AppliesTo.PARENT_BRANCH );
+        final Phylogeny twin = nhx( nh );
+        property( twin.getNode( "x" ), Rerooting.BRANCH_EVENT_REF, "S:D614G", AppliesTo.NODE );
+        final MainFrame[] mf = new MainFrame[ 1 ];
+        SwingUtilities.invokeAndWait( () -> mf[ 0 ] = MainFrameApplication
+                .createInstance( new Phylogeny[] { twin, phy }, new Configuration(), "rooting" ) );
+        final boolean[] ok = { true };
+        SwingUtilities.invokeAndWait( () -> {
+            final TreePanel tp = mf[ 0 ].getMainPanel().getCurrentTreePanel(); // the LAST tab is selected on open
+            if ( ( tp.getPhylogeny() != phy ) || !greyedWith( mf[ 0 ], Rerooting.BRANCH_EVENTS ) ) {
+                ok[ 0 ] = TestFail.here( "a tree with a branch event greys the re-rooting controls out with the reason" );
+            }
+            if ( ( mf[ 0 ]._best_clock_root_item == null ) || mf[ 0 ]._best_clock_root_item.isEnabled()
+                    || !Rerooting.BRANCH_EVENTS.equals( mf[ 0 ]._best_clock_root_item.getToolTipText() ) ) {
+                ok[ 0 ] = TestFail.here( "Best Clock Root must be greyed out with the reason" );
+            }
+            final JMenuItem reroot = NodeMenuTest.item( tp.buildNodeMenu( tp.getPhylogeny().getNode( "C" ) ),
+                                                       NodeMenuEntry.REROOT.title() );
+            if ( ( reroot == null ) || reroot.isEnabled() || !Rerooting.BRANCH_EVENTS.equals( reroot.getToolTipText() ) ) {
+                ok[ 0 ] = TestFail.here( "the node menu's Root/Reroot must be greyed out with the reason as its tooltip" );
+            }
+            final List<String> said = new ArrayList<>();
+            tp.setRerootDialogsForTest( said::add, w -> {
+                said.add( "WARNING " + w );
+                return true;
+            } );
+            final String before = tp.getPhylogeny().toNewHampshire();
+            tp.madRoot();
+            tp.midpointRoot();
+            tp.reRoot( tp.getPhylogeny().getNode( "C" ) );
+            if ( !said.equals( List.of( Rerooting.BRANCH_EVENTS, Rerooting.BRANCH_EVENTS, Rerooting.BRANCH_EVENTS ) )
+                    || !before.equals( tp.getPhylogeny().toNewHampshire() ) || tp.canUndo() ) {
+                ok[ 0 ] = TestFail.here( "refused: " + said );
+            }
+            if ( !phy.isRerootable() ) {
+                ok[ 0 ] = TestFail.here( "the refusal is decided when asked: the tree's own flag is not touched" );
+            }
+            // a view of the clade WITHOUT events: the whole tree is asked
+            tp.subTree( tp.getPhylogeny().getNode( "y" ) );
+            if ( Rerooting.hasBranchEvents( tp.getPhylogeny() ) ) {
+                ok[ 0 ] = TestFail.here( "precondition: the view shows a clade that states no event" );
+            }
+            if ( tp.rerootRefusal() != Rerooting.BRANCH_EVENTS ) {
+                ok[ 0 ] = TestFail.here( "a view without events of a tree that states some must not be re-rootable" );
+            }
+            // the twin's tab: the same text as a node property is no branch event
+            mf[ 0 ].getMainPanel().getTabbedPane().setSelectedIndex( 0 );
+            final TreePanel twin_tp = mf[ 0 ].getMainPanel().getCurrentTreePanel();
+            if ( ( twin_tp.getPhylogeny() != twin ) || ( twin_tp.rerootRefusal() != null )
+                    || !mf[ 0 ]._mad_root_item.isEnabled() || !mf[ 0 ]._midpoint_root_item.isEnabled()
+                    || Rerooting.BRANCH_EVENTS.equals( mf[ 0 ]._mad_root_item.getToolTipText() )
+                    || !NodeMenuTest.item( twin_tp.buildNodeMenu( twin_tp.getPhylogeny().getNode( "C" ) ),
+                                           NodeMenuEntry.REROOT.title() ).isEnabled() ) {
+                ok[ 0 ] = TestFail.here( "the twin without a branch event stays re-rootable, and the controls follow the tab" );
+            }
+            mf[ 0 ].dispose();
         } );
         return ok[ 0 ];
     }

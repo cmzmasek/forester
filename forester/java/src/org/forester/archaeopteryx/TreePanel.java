@@ -2713,7 +2713,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         setNodeInPreorderToNull();
         setCopiedAndPastedNodes(null);
         setCutOrCopiedTree(_phylogeny.copy(node));
-        _phylogeny.deleteSubtree(node, true);
+        deleteFromShownTree(node, false);
         settleMergedBranchesInTime();
         _phylogeny.clearHashIdToNodeMap();
         _phylogeny.recalculateNumberOfExternalDescendants(true);
@@ -2760,15 +2760,51 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         rebindNodeFrames(_phylogeny);
     }
 
+    /**
+     * Deletes the subtree of {@code node} from the tree shown ({@link Phylogeny#deleteSubtree}), or with
+     * {@code node_only} takes out the node alone ({@link PhylogenyMethods#removeNode}). A node merged into its child
+     * hands that child its branch events -- EXCEPT where the merge does not reach the whole tree: a subtree view's
+     * root is a parentless copy, so a node replaced at the view's root or directly below it stays in the whole
+     * tree, with its events, and its child must not state them a second time.
+     */
+    void deleteFromShownTree(final PhylogenyNode node, final boolean node_only) {
+        final List<PhylogenyNode> stays = new ArrayList<>();
+        if (isCurrentTreeIsSubtree()) {
+            final PhylogenyNode view_root = _phylogeny.getRoot();
+            final PhylogenyNode parent = node.getParent();
+            if (node_only) {
+                if ((node == view_root) || (parent == view_root)) {
+                    stays.add(node);
+                }
+            } else if (parent == view_root) {
+                stays.add(view_root);
+            } else if ((parent != null) && (parent.getParent() == view_root)) {
+                stays.add(parent);
+            }
+        }
+        final List<org.forester.phylogeny.data.PropertiesList> kept = new ArrayList<>();
+        for (final PhylogenyNode n : stays) {
+            kept.add(n.getNodeData().getProperties());
+            n.getNodeData().setProperties(null);
+        }
+        try {
+            if (node_only) {
+                PhylogenyMethods.removeNode(node, _phylogeny);
+            } else {
+                _phylogeny.deleteSubtree(node, true);
+            }
+        } finally {
+            for (int i = 0; i < stays.size(); ++i) {
+                stays.get(i).getNodeData().setProperties(kept.get(i));
+            }
+        }
+    }
+
     /** The delete itself, past the confirmation dialog -- package-visible so the behaviour can be tested without
      *  driving a modal dialog. */
     void deleteNodeOrSubtreeConfirmed(final PhylogenyNode node, final boolean node_only) {
         pushUndoCheckpoint(node_only ? "Delete Node" : "Delete Subtree");
-        if (node_only) {
-            PhylogenyMethods.removeNode(node, _phylogeny);
-        } else {
-            _phylogeny.deleteSubtree(node, true);
-        }
+        deleteFromShownTree(node, node_only);
         afterTreeStructureChanged();
         setEdited(true);
         repaint();
@@ -23466,7 +23502,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Why the current tree must not be re-rooted ({@link Rerooting#refusal}), or null when it may be. */
     String rerootRefusal() {
-        return Rerooting.refusal(_phylogeny);
+        final String why = Rerooting.refusal(_phylogeny);
+        if ((why == null) && (wholeTree() != _phylogeny) && Rerooting.hasBranchEvents(wholeTree())) {
+            // events are asked of the WHOLE tree: a subtree view without any is still part of a tree that states some
+            return Rerooting.BRANCH_EVENTS;
+        }
+        return why;
     }
 
     /** Whether root-dependent values are hidden for this tab ({@link Rerooting#hidesRootDependentValues}). */

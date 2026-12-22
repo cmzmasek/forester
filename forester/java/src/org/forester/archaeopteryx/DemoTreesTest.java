@@ -403,7 +403,10 @@ public final class DemoTreesTest {
                 final PropertiesList pl = it.next().getNodeData().getProperties();
                 if ( pl != null ) {
                     for( final Property p : pl.getProperties() ) {
-                        if ( ( p.getRef() != null ) && p.getRef().startsWith( "aptx:" ) ) {
+                        // (an event on a branch is the tree's DATA, the one aptx: ref a node may carry)
+                        if ( ( p.getRef() != null ) && p.getRef().startsWith( "aptx:" )
+                                && !( Rerooting.BRANCH_EVENT_REF.equals( p.getRef() )
+                                        && ( p.getAppliesTo() == Property.AppliesTo.PARENT_BRANCH ) ) ) {
                             ok = note( f.getName() + " carries a NODE-level aptx: property (" + p.getRef()
                                     + ") -- app state must be a phylogeny-level <property applies_to=\"phylogeny\">" );
                         }
@@ -1311,6 +1314,24 @@ public final class DemoTreesTest {
         final Phylogeny locked = load( "not-rerootable.xml" );
         if ( ( locked == null ) || locked.isRerootable() || ( Rerooting.refusal( locked ) != Rerooting.NOT_REROOTABLE ) ) {
             return note( "not-rerootable.xml must be marked rerootable=\"false\"" );
+        }
+        // the pair for events on branches: refused with its own reason (nothing in the file says so), the twin not
+        final Phylogeny events = load( "branch-events.xml" );
+        final Phylogeny events_none = load( "branch-events-none.xml" );
+        if ( ( events == null ) || !events.isRerootable() || ( Rerooting.refusal( events ) != Rerooting.BRANCH_EVENTS ) ) {
+            return note( "branch-events.xml must be refused for its branch events, its own flag left re-rootable" );
+        }
+        if ( ( events_none == null ) || Rerooting.hasBranchEvents( events_none ) || ( Rerooting.refusal( events_none ) != null )
+                || !events.toNewHampshire().equals( events_none.toNewHampshire() ) ) {
+            return note( "branch-events-none.xml must be the same tree without branch events, and re-rootable" );
+        }
+        int stated = 0;
+        for( final org.forester.phylogeny.iterators.PhylogenyNodeIterator it = events.iteratorPreorder(); it.hasNext(); ) {
+            final org.forester.phylogeny.data.PropertiesList pl = it.next().getNodeData().getProperties();
+            stated += pl == null ? 0 : pl.getProperties( Rerooting.BRANCH_EVENT_REF ).size();
+        }
+        if ( stated != 6 ) {
+            return note( "branch-events.xml should state 6 events on its branches, states " + stated );
         }
         final Phylogeny unrooted = load( "unrooted-node-data.xml" );
         if ( ( unrooted == null ) || !unrooted.isDeclaredUnrooted() || ( Rerooting.refusal( unrooted ) != null )

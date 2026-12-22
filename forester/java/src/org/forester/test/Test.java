@@ -1457,6 +1457,30 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("A node merged into its child hands down its branch events: ");
+        if (org.forester.phylogeny.MergedBranchEventsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Mutations read as branch events (Auspice JSON, bracket annotations): ");
+        if (org.forester.io.parsers.util.BranchEventsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("A deletion inside a subtree view states no branch event twice: ");
+        if (org.forester.archaeopteryx.DeleteInViewEventsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("External node deletion (order-independent root length): ");
         if (org.forester.phylogeny.ExternalNodeDeletionTest.test()) {
             System.out.println("OK.");

@@ -140,6 +140,8 @@ public final class DemoTreeGenerator {
         write( dir, "reverse-tip-order.xml", reverseTipOrderTree() );
         write( dir, "root-on-top.xml", rootOnTopTree() );
         write( dir, "not-rerootable.xml", notRerootableTree() );
+        write( dir, "branch-events.xml", branchEventsTree( true ) );
+        write( dir, "branch-events-none.xml", branchEventsTree( false ) );
         write( dir, "unrooted-node-data.xml", unrootedNodeDataTree() );
         write( dir, "domain-architectures.xml", domainArchitecturesTree() );
         write( dir, "heatmap-matrix.xml", heatmapMatrixTree() );
@@ -3849,6 +3851,47 @@ public final class DemoTreeGenerator {
         phy.setRerootable( false );
         phy.setDistanceUnit( "substitutions/site" );
         return phy;
+    }
+
+    // ----- "Events on branches": a small virus phylogram whose branches state mutations (aptx:branch_event,
+    //       applies_to="parent_branch"), each written from the root outward. A new root would turn some of them
+    //       around, so the tree is not re-rooted: the re-rooting tools are greyed out with the reason. Its twin
+    //       states the SAME texts as plain node properties (my:note) and may be re-rooted.
+    private static Phylogeny branchEventsTree( final boolean on_branches ) {
+        final PhylogenyNode alpha = clade( 0.004, blLeaf( "isolate_A1", 0.001 ), blLeaf( "isolate_A2", 0.002 ) );
+        final PhylogenyNode beta = clade( 0.003, blLeaf( "isolate_B1", 0.002 ), blLeaf( "isolate_B2", 0.001 ) );
+        final PhylogenyNode b3 = blLeaf( "isolate_B3", 0.004 );
+        final PhylogenyNode beta_all = clade( 0.002, beta, b3 );
+        final PhylogenyNode root = clade( 0, alpha, beta_all, blLeaf( "isolate_C1", 0.006 ) );
+        branchText( alpha, "S:N501Y", on_branches );
+        branchText( alpha, "nuc:A23063T", on_branches );
+        branchText( beta_all, "S:D614G", on_branches );
+        branchText( beta, "ORF1a:T265I", on_branches );
+        branchText( b3, "S:del69-70", on_branches );
+        branchText( b3, "nuc:C241T", on_branches );
+        final Phylogeny phy = on_branches
+                ? tree( root, "Events on branches (demo)",
+                        "Synthetic 6-tip virus phylogram whose branches state mutations (aptx:branch_event properties "
+                                + "that apply to the parent branch), each written from the root outward. A new root would "
+                                + "turn some of them around, so Tools > MAD-Root and Midpoint-Root, Analysis > GSDIR and the "
+                                + "node menu's Root/Reroot are greyed out, and their tooltip says why. Compare "
+                                + "branch-events-none.xml." )
+                : tree( root, "The same texts as node data (demo)",
+                        "The twin of branch-events.xml: the same 6-tip phylogram with the same texts as plain node "
+                                + "properties (my:note) instead of events on branches. Nothing here depends on where the "
+                                + "root is, so the tree may be re-rooted." );
+        phy.setDistanceUnit( "substitutions/site" );
+        return phy;
+    }
+
+    private static void branchText( final PhylogenyNode n, final String text, final boolean on_branch ) {
+        PropertiesList pl = n.getNodeData().getProperties();
+        if ( pl == null ) {
+            pl = new PropertiesList();
+            n.getNodeData().setProperties( pl );
+        }
+        pl.addProperty( on_branch ? new Property( "aptx:branch_event", text, "", "xsd:string", AppliesTo.PARENT_BRANCH )
+                : new Property( "my:note", text, "", "xsd:string", AppliesTo.NODE ) );
     }
 
     // ----- "Unrooted tree with node data": a mammal phylogram DECLARED unrooted (rooted="false") whose internal nodes

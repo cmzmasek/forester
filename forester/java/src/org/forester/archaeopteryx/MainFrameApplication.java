@@ -528,7 +528,11 @@ public final class MainFrameApplication extends MainFrame {
         }
         getCurrentTreePanel().pushUndoCheckpoint("Collapse Branches");
         for (final PhylogenyNode n : candidates) {
-            PhylogenyMethods.removeNode(n, phy);
+            if (getCurrentTreePanel().getPhylogeny() == phy) {
+                getCurrentTreePanel().deleteFromShownTree(n, true);
+            } else {
+                PhylogenyMethods.removeNode(n, phy);
+            }
         }
         refreshAfterBranchCollapse(phy);
         JOptionPane.showMessageDialog(this,
@@ -641,7 +645,11 @@ public final class MainFrameApplication extends MainFrame {
         }
         getCurrentTreePanel().pushUndoCheckpoint("Collapse Branches");
         for (final PhylogenyNode n : candidates) {
-            PhylogenyMethods.removeNode(n, phy);
+            if (getCurrentTreePanel().getPhylogeny() == phy) {
+                getCurrentTreePanel().deleteFromShownTree(n, true);
+            } else {
+                PhylogenyMethods.removeNode(n, phy);
+            }
         }
         refreshAfterBranchCollapse(phy);
         JOptionPane.showMessageDialog(this,

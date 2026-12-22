@@ -31,7 +31,9 @@ import java.util.Set;
 import org.forester.phylogeny.Phylogeny;
 import org.forester.phylogeny.PhylogenyNode;
 import org.forester.phylogeny.data.NodeData;
+import org.forester.phylogeny.data.PropertiesList;
 import org.forester.phylogeny.data.Property;
+import org.forester.phylogeny.data.Property.AppliesTo;
 import org.forester.phylogeny.data.Taxonomy;
 import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
 import org.forester.util.ForesterUtil;
@@ -47,12 +49,17 @@ final class Rerooting {
     static final String NOT_REROOTABLE = "This tree is marked as not re-rootable (rerootable=\"false\").";
     static final String TIME_TREE      = "Time trees can't be re-rooted: their branch lengths are times measured from"
             + " this root.";
+    static final String BRANCH_EVENTS  = "This tree states events on its branches (such as mutations); a new root would"
+            + " turn them around.";
+    /** The ref of an event stated on a branch (a mutation, a gain of a gene), read from the root outward. */
+    static final String BRANCH_EVENT_REF = "aptx:branch_event";
 
     private Rerooting() {
     }
 
     /**
-     * Why {@code phy} must not be re-rooted ({@link #NOT_REROOTABLE}, {@link #TIME_TREE}), or null when it may be.
+     * Why {@code phy} must not be re-rooted ({@link #NOT_REROOTABLE}, {@link #TIME_TREE}, {@link #BRANCH_EVENTS}),
+     * or null when it may be.
      */
     static String refusal( final Phylogeny phy ) {
         if ( ( phy == null ) || phy.isEmpty() ) {
@@ -64,7 +71,36 @@ final class Rerooting {
         if ( AptxUtil.isTimeTree( phy ) ) {
             return TIME_TREE;
         }
+        if ( hasBranchEvents( phy ) ) {
+            return BRANCH_EVENTS;
+        }
         return null;
+    }
+
+    /**
+     * Whether any node of {@code phy}, the root included, states an event on its branch: a property with the ref
+     * {@link #BRANCH_EVENT_REF} that applies to the parent branch and has a value that is not empty once trimmed
+     * (its datatype is not asked). An event is stated from the root outward, so a new root would make the ones on
+     * the turned branches wrong, and only some forms of text could be turned around: such a tree is not re-rooted
+     * (Christian, 2026-12-22; joint with Archaeopteryx.js). Nothing is written to the file for it.
+     */
+    static boolean hasBranchEvents( final Phylogeny phy ) {
+        if ( ( phy == null ) || phy.isEmpty() ) {
+            return false;
+        }
+        for( final PhylogenyNodeIterator it = phy.iteratorPreorder(); it.hasNext(); ) {
+            final PropertiesList properties = it.next().getNodeData().getProperties();
+            if ( properties == null ) {
+                continue;
+            }
+            for( final Property p : properties.getProperties() ) {
+                if ( BRANCH_EVENT_REF.equals( p.getRef() ) && ( p.getAppliesTo() == AppliesTo.PARENT_BRANCH )
+                        && ( p.getValue() != null ) && !p.getValue().trim().isEmpty() ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

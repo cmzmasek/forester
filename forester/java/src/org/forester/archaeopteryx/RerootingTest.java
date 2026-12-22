@@ -154,6 +154,56 @@ public final class RerootingTest {
                 || ( Rerooting.refusal( both ) != Rerooting.NOT_REROOTABLE ) || ( Rerooting.refusal( tip_dated ) != null ) ) {
             return TestFail.here( "rerootable=false first, then time tree; tip dates alone do not refuse" );
         }
+        // a branch event: ref aptx:branch_event AND applies_to parent_branch AND a value that is not empty; the
+        // datatype is not asked; the root counts; one event anywhere is enough
+        final String[][] cases = { // ref, value, applies to parent branch, datatype, node, refused
+                { "aptx:branch_event", "S:D614G", "y", "xsd:string", "x", "y" },
+                { "aptx:branch_event", "gain of a gene", "y", "xsd:token", "D", "y" },
+                { "aptx:branch_event", "nuc:A1G", "y", "xsd:string", null, "y" }, // on the root
+                { "aptx:branch_event", "S:D614G", "n", "xsd:string", "x", "n" }, // a node property
+                { "aptx:branch_event", "", "y", "xsd:string", "x", "n" }, { "aptx:branch_event", "  \n ", "y", "xsd:string", "x", "n" },
+                { "aptx:branch_events", "S:D614G", "y", "xsd:string", "x", "n" }, { "x:branch_event", "S:D614G", "y", "xsd:string", "x", "n" },
+                { "treetime:mutations", "A1G,C2T", "y", "xsd:string", "x", "n" } };
+        for( final String[] c : cases ) {
+            final Phylogeny e = nhx( nh );
+            // other nodes with properties stand BEFORE the one with the event: every node is asked
+            for( final PhylogenyNode before : new PhylogenyNode[] { e.getRoot(), e.getNode( "A" ) } ) {
+                before.getNodeData().setProperties( new PropertiesList() );
+                before.getNodeData().getProperties()
+                        .addProperty( new Property( "x:first", "v", "", "xsd:string", AppliesTo.NODE ) );
+            }
+            final PhylogenyNode n = c[ 4 ] == null ? e.getRoot() : e.getNode( c[ 4 ] );
+            if ( n.getNodeData().getProperties() == null ) {
+                n.getNodeData().setProperties( new PropertiesList() );
+            }
+            n.getNodeData().getProperties().addProperty( new Property( "x:other", "v", "", "xsd:string", AppliesTo.PARENT_BRANCH ) );
+            n.getNodeData().getProperties().addProperty( new Property( c[ 0 ], c[ 1 ], "", c[ 3 ],
+                                                                       c[ 2 ].equals( "y" ) ? AppliesTo.PARENT_BRANCH : AppliesTo.NODE ) );
+            final boolean refused = c[ 5 ].equals( "y" );
+            if ( ( Rerooting.hasBranchEvents( e ) != refused )
+                    || ( Rerooting.refusal( e ) != ( refused ? Rerooting.BRANCH_EVENTS : null ) ) ) {
+                return TestFail.here( "branch event [" + c[ 0 ] + "=" + c[ 1 ] + ", parent_branch " + c[ 2 ] + "] should "
+                        + ( refused ? "" : "not " ) + "refuse a re-rooting" );
+            }
+        }
+        final Phylogeny locked_events = nhx( nh );
+        locked_events.setRerootable( false );
+        final Phylogeny timed_events = timed.copy();
+        for( final Phylogeny e : new Phylogeny[] { locked_events, timed_events } ) {
+            e.getNode( "x" ).getNodeData().setProperties( new PropertiesList() );
+            e.getNode( "x" ).getNodeData().getProperties()
+                    .addProperty( new Property( "aptx:branch_event", "S:D614G", "", "xsd:string", AppliesTo.PARENT_BRANCH ) );
+        }
+        if ( ( Rerooting.refusal( locked_events ) != Rerooting.NOT_REROOTABLE )
+                || ( Rerooting.refusal( timed_events ) != Rerooting.TIME_TREE ) || Rerooting.hasBranchEvents( null )
+                || Rerooting.hasBranchEvents( new Phylogeny() ) ) {
+            return TestFail.here( "the file's flag first, then time tree, then branch events; null / empty have none" );
+        }
+        if ( !Rerooting.BRANCH_EVENTS
+                .equals( "This tree states events on its branches (such as mutations); a new root would turn them around." )
+                || !Rerooting.BRANCH_EVENT_REF.equals( "aptx:branch_event" ) ) {
+            return TestFail.here( "the branch-event refusal text and ref are a joint contract with Archaeopteryx.js" );
+        }
         if ( !Rerooting.NOT_REROOTABLE.equals( "This tree is marked as not re-rootable (rerootable=\"false\")." )
                 || !Rerooting.TIME_TREE
                         .equals( "Time trees can't be re-rooted: their branch lengths are times measured from this root." ) ) {

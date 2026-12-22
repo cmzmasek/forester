@@ -1403,6 +1403,7 @@ public class PhylogenyMethods {
                 final PhylogenyNode desc = remove_me.getDescendants().get(0);
                 desc.setDistanceToParent(addPhylogenyDistances(remove_me.getDistanceToParent(),
                         desc.getDistanceToParent()));
+                MergedBranchEvents.handDown(remove_me, desc);
                 desc.setParent(null);
                 phylogeny.setRoot(desc);
                 phylogeny.clearHashIdToNodeMap();
@@ -1421,6 +1422,8 @@ public class PhylogenyMethods {
                 parent.addAsChild(desc);
                 desc.setDistanceToParent(addPhylogenyDistances(remove_me.getDistanceToParent(),
                         desc.getDistanceToParent()));
+                // each child's branch now spans the removed node's: each gets its own copies of its events
+                MergedBranchEvents.handDown(remove_me, desc);
             }
             remove_me.setParent(null);
             phylogeny.clearHashIdToNodeMap();

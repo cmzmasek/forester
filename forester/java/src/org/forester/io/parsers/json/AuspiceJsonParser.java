@@ -23,10 +23,13 @@ package org.forester.io.parsers.json;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import org.forester.io.parsers.PhylogenyParser;
+import org.forester.io.parsers.util.BranchEvents;
 import org.forester.io.parsers.util.ParserUtils;
 import org.forester.io.parsers.util.PhylogenyParserException;
 import org.forester.phylogeny.Phylogeny;
@@ -49,6 +52,8 @@ import org.forester.util.ForesterUtil;
  *     property (colour-by / annotation columns / search); its {@code .confidence {state:prob}} &rarr; a
  *     {@code nextstrain:<key>_set} + {@code _set_prob} pair &rarr; the Ancestral-State Pies.</li>
  * <li>{@code branch_attrs.labels.clade} &rarr; a {@code nextstrain:clade_label} property.</li>
+ * <li>{@code branch_attrs.mutations} &rarr; one {@code aptx:branch_event} property per mutation, on the branch
+ *     ({@code nuc:A123G}, {@code S:D614G}); see {@link BranchEvents}.</li>
  * </ul>
  * The default branch lengths are TIME (successive {@code num_date} differences). Deliberately NOT ingested: the map
  * ({@code geo_resolutions}), entropy ({@code genome_annotations}), and frequencies panels -- Archaeopteryx is a tree
@@ -142,6 +147,7 @@ public final class AuspiceJsonParser implements PhylogenyParser {
                     addProperty( node, PREFIX + "clade_label", clade );
                 }
             }
+            addMutations( node, asObject( battrs.get( "mutations" ) ) );
         }
         final List<Object> children = asArray( jn.get( "children" ) );
         if ( children != null ) {
@@ -377,6 +383,40 @@ public final class AuspiceJsonParser implements PhylogenyParser {
             }
         }
         return null;
+    }
+
+    /**
+     * {@code branch_attrs.mutations = {"nuc": [...], "<gene>": [...]}}: each mutation becomes one branch event
+     * "<key>:<mutation>" (the key as the file writes it), after the node's other properties. The GENE keys first,
+     * in code-unit order (a JSON object's own order is not something two parsers are sure to share), "nuc" last;
+     * a list in its own order. Skipped: a key whose value is no list, an entry that is no text or is empty once
+     * trimmed. Nothing else is judged. Joint with Archaeopteryx.js (see {@link BranchEvents}).
+     */
+    private static void addMutations( final PhylogenyNode node, final Map<String, Object> mutations ) {
+        if ( mutations == null ) {
+            return;
+        }
+        final List<String> keys = new ArrayList<String>();
+        for( final String key : mutations.keySet() ) {
+            if ( !key.equals( "nuc" ) ) {
+                keys.add( key );
+            }
+        }
+        Collections.sort( keys );
+        if ( mutations.containsKey( "nuc" ) ) {
+            keys.add( "nuc" );
+        }
+        for( final String key : keys ) {
+            final List<Object> list = asArray( mutations.get( key ) );
+            if ( list == null ) {
+                continue;
+            }
+            for( final Object entry : list ) {
+                if ( ( entry instanceof String ) && !( ( String ) entry ).trim().isEmpty() ) {
+                    BranchEvents.add( node, key + ":" + ( ( String ) entry ).trim() );
+                }
+            }
+        }
     }
 
     private static void addProperty( final PhylogenyNode node, final String ref, final String value ) {

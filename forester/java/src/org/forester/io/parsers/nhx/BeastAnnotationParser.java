@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.forester.io.parsers.json.AuspiceJsonParser;
+import org.forester.io.parsers.util.BranchEvents;
 import org.forester.phylogeny.PhylogenyMethods;
 import org.forester.phylogeny.PhylogenyNode;
 import org.forester.phylogeny.data.BranchColor;
@@ -202,6 +203,11 @@ public final class BeastAnnotationParser {
                 }
                 else if ( kl.equals( "mutations" ) || kl.equals( "mcc" ) ) {
                     addProperty( node, BEAST_PREFIX + refKey( key ), value, true );
+                    if ( kl.equals( "mutations" ) ) {
+                        // ...and each mutation as an event on the branch, directly after the text they were made
+                        // from, which stays as it is
+                        BranchEvents.addFromMutationList( node, value );
+                    }
                 }
                 else {
                     // A "!" key is one of FigTree's display DIRECTIVES (!color, !rotate, !collapse, ...), never a

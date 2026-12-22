@@ -33,14 +33,15 @@ import org.forester.phylogeny.iterators.PhylogenyNodeIterator;
 
 /**
  * Headless test of {@link RerootedBranchProperties}: after {@link Phylogeny#reRoot(PhylogenyNode, double)} a
- * property that describes a branch is on the node below THAT branch, a branch event is read from the branch's
- * other end where its direction turned, and nothing else about a node's properties changes. The expected lists
+ * property that describes a branch is on the node below THAT branch, as it was written (NOTHING is turned: an
+ * event on a turned branch moves with its text unchanged -- the viewer refuses to re-root a tree with events), and
+ * nothing else about a node's properties changes. The expected lists
  * are written out, rule by rule; one check re-roots at EVERY node and through midpoint and MAD rooting and
  * compares each event's branch by the tips it separates.
  */
 public final class RerootedBranchPropertiesTest {
 
-    private static final String EV = RerootedBranchProperties.BRANCH_EVENT_REF;
+    private static final String EV = "aptx:branch_event";
 
     public static void main( final String[] args ) {
         final boolean ok = test();
@@ -50,42 +51,13 @@ public final class RerootedBranchPropertiesTest {
 
     public static boolean test() {
         try {
-            return turnedTexts() && pathAndRemovedRoot() && backAgain() && rootChildOfTwo() && rootOfThree()
+            return pathAndRemovedRoot() && rootMergeOtherRefs() && backAgain() && rootChildOfTwo() && rootOfThree()
                     && nothingToMove() && everyTargetAndEveryMethod();
         }
         catch ( final Exception e ) {
             e.printStackTrace();
             return fail( "unexpected exception: " + e );
         }
-    }
-
-    /** The two forms that are turned, and what is not. */
-    private static boolean turnedTexts() {
-        final String[][] turned = { { "S:W34J", "S:J34W" }, { "nuc:A123G", "nuc:G123A" }, { "S:Y409-", "S:-409Y" },
-                { "S:-69H", "S:H69-" }, { "ORF1a:T265I", "ORF1a:I265T" }, { "N:Q9*", "N:*9Q" }, { "nuc:a1g", "nuc:g1a" },
-                { "S:A123A", "S:A123A" }, { "S:T:W34J", "S:T:J34W" }, { "ORF1ab:nsp3:A123G", "ORF1ab:nsp3:G123A" },
-                { "NUC:a5t", "NUC:t5a" }, { "PB1-F2:N66S", "PB1-F2:S66N" }, { "A33R:K5R", "A33R:R5K" },
-                { "E6-AP:A1G", "E6-AP:G1A" }, { "gp41.1:A1G", "gp41.1:G1A" }, { "ORF_1:A1G", "ORF_1:G1A" }, { "  S:W34J\n   ", "S:J34W" }, { "123: A -> G", "123: G -> A" },
-                { "7: AC -> -", "7: - -> AC" }, { " 7: A -> G ", "7: G -> A" } };
-        for( final String[] t : turned ) {
-            if ( !t[ 1 ].equals( RerootedBranchProperties.turned( t[ 0 ] ) ) ) {
-                return fail( "\"" + t[ 0 ] + "\" should turn into \"" + t[ 1 ] + "\", got "
-                        + RerootedBranchProperties.turned( t[ 0 ] ) );
-            }
-        }
-        // a bare value is not turned: nothing says whether "A33R" is a mutation or the gene of that name
-        final String[] not = { null, "", "   ", "A123G", "a1g", "A123A", "A33R", ":W34J", "S::W34J", "::W34J", "S:T :W34J",
-                "S:T: W34J", "S:del69-70", "S:W34J,S:Y409-", "S:W34J S:Y409-", "S:W34J;S:Y409-", "S:W34J|S:Y409-", "S:W34J, S:Y409-", "Y409-", "S:W34J/S:Y409-", "S:W34J+S:Y409-",
-                "S:W34J&S:Y409-", "S:W34J.N:A1G", "S:W34J-N:A1G", "S:Y409-.N:A1G", "(S:W34J", "S/T:W34J", "S,T:W34J", "W34", "34J", "S:",
-                "S:W-34J", "S:WW34J", "S:W34JJ", "S :W34J", "123", "123: A->G", "123:A -> G",
-                "x: A -> G", "123: A -> G -> T", "123: A B -> G", "duplication", "W34J!" };
-        for( final String n : not ) {
-            if ( RerootedBranchProperties.turned( n ) != null ) {
-                return fail( "\"" + n + "\" is no single event and must not be turned, got "
-                        + RerootedBranchProperties.turned( n ) );
-            }
-        }
-        return true;
     }
 
     private static PhylogenyNode node( final String name, final double length, final PhylogenyNode... children ) {
@@ -135,8 +107,8 @@ public final class RerootedBranchPropertiesTest {
         event( cde, "S:W3J" );
         add( cde, "x:second", "two", AppliesTo.NODE );
         event( cde, "S:del4-5" );
-        add( cde, "x:rate", "S:A9G", AppliesTo.PARENT_BRANCH ); // on the branch, but no event: never turned
-        event( cde, "A33R" ); // an event without a prefix: it may be a name, and is never turned
+        add( cde, "x:rate", "S:A9G", AppliesTo.PARENT_BRANCH ); // on the branch, another ref
+        event( cde, "A33R" ); // a second kind of event text
         de.getNodeData().setProperties( new PropertiesList() );
         de.getNodeData().getProperties()
                 .addProperty( new Property( EV, "7: A -> G", "x:unit", "xsd:token", AppliesTo.PARENT_BRANCH, "id_7" ) );
@@ -185,29 +157,61 @@ public final class RerootedBranchPropertiesTest {
                 || ( p.getNode( "de" ).getParent() != p.getRoot() ) || ( p.getNode( "D" ).getParent() != p.getRoot() ) ) {
             return fail( "precondition: re-rooted on D's branch, ab should hang from cde, cde from de" );
         }
-        // a turned event is still the same property in everything but its text
+        // a moved event is the same property in everything
         final Property turned = p.getNode( "cde" ).getNodeData().getProperties().getProperties( EV ).get( 0 );
         if ( !"x:unit".equals( turned.getUnit() ) || !"xsd:token".equals( turned.getDataType() )
                 || !"id_7".equals( turned.getIdRef() ) || ( turned.getAppliesTo() != AppliesTo.PARENT_BRANCH ) ) {
-            return fail( "a turned event keeps its unit, datatype, id_ref and applies_to" );
+            return fail( "a moved event keeps its unit, datatype, id_ref and applies_to" );
         }
-        // ...and a new object: a copy of a tree (an undo snapshot) shares its property objects with the original
+        // a copy of a tree (an undo snapshot) shares its property objects with the original: it must not change
         final Phylogeny original = two();
         final Phylogeny copy = original.copy();
         copy.reRoot( copy.getNode( "D" ) );
         if ( !is( original, "de", "^" + EV + "=7: A -> G" ) || !is( original, "cde",
                 "x:first=one | ^" + EV + "=S:W3J | x:second=two | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R" )
-                || !is( copy, "cde", "x:first=one | x:second=two | ^" + EV + "=7: G -> A" ) ) {
+                || !is( copy, "cde", "x:first=one | x:second=two | ^" + EV + "=7: A -> G" ) ) {
             return fail( "re-rooting a copy must leave the tree it was copied from as it was" );
         }
         return is( p, "D", "^" + EV + "=T8C" ) // the branch that received the root: stays, not copied
                 && is( p, "de", "" ) // gave its own to cde, received nothing from D
-                && is( p, "cde", "x:first=one | x:second=two | ^" + EV + "=7: G -> A" ) // others in order, then de's, turned
-                // the other child of the removed root: its other property, then cde's turned (the non-event and the
-                // text that is no single event as they were), then its own
-                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R | ^" + EV + "=C2T" )
+                && is( p, "cde", "x:first=one | x:second=two | ^" + EV + "=7: A -> G" ) // others in order, then de's, as written
+                // the other child of the removed root: its other property, then cde's value under a ref it has
+                // none of, then cde's events as they were written, then its own
+                && is( p, "ab", "x:keep=kept | ^x:rate=S:A9G | ^" + EV + "=S:W3J | ^" + EV + "=S:del4-5 | ^" + EV + "=A33R | ^" + EV + "=C2T" )
                 && is( p, "A", "^" + EV + "=A1G" ) && is( p, "B", "" ) && is( p, "C", "" ) && is( p, "E", "" )
                 && rootIs( p, "^x:rootnote=R1R" ); // the old root's own, to the new root, unchanged
+    }
+
+    /** At a removed two-child root only branch EVENTS are merged: a per-branch value under another ref would be
+     *  stated twice, so the child below keeps its own and takes the upper one's only for a ref it has none of. */
+    private static boolean rootMergeOtherRefs() {
+        PhylogenyNode u = node( "U", 1, node( "T1", 1 ), node( "T2", 1 ) );
+        PhylogenyNode l = node( "L", 1, node( "T3", 1 ), node( "T4", 1 ) );
+        event( u, "nuc:A1G" );
+        add( u, "x:dnds", "0.2", AppliesTo.PARENT_BRANCH );
+        event( u, "nuc:G1T" );
+        add( u, "x:note", "from above", AppliesTo.PARENT_BRANCH );
+        event( l, "nuc:C9T" );
+        add( l, "my:host", "bat", AppliesTo.NODE );
+        add( l, "x:dnds", "1.4", AppliesTo.PARENT_BRANCH );
+        event( l, "nuc:T9A" );
+        Phylogeny p = tree( node( "r", 0, u, l ) );
+        p.reRoot( p.getNode( "T1" ) );
+        if ( ( p.getNode( "L" ).getParent() != p.getNode( "U" ) ) || ( p.getNode( "U" ).getParent() != p.getRoot() ) ) {
+            return fail( "precondition: re-rooted on T1's branch, L should hang from U, the old root gone" );
+        }
+        if ( !( is( p, "L", "my:host=bat | ^x:dnds=1.4 | ^x:note=from above | ^" + EV + "=nuc:A1G | ^" + EV + "=nuc:G1T | ^" + EV
+                + "=nuc:C9T | ^" + EV + "=nuc:T9A" ) && is( p, "U", "" ) ) ) {
+            return false;
+        }
+        // a NODE property of the same ref on the child below does not stand in the way
+        u = node( "U", 1, node( "T1", 1 ), node( "T2", 1 ) );
+        l = node( "L", 1, node( "T3", 1 ), node( "T4", 1 ) );
+        add( u, "my:host", "on the branch", AppliesTo.PARENT_BRANCH );
+        add( l, "my:host", "bat", AppliesTo.NODE );
+        p = tree( node( "r", 0, u, l ) );
+        p.reRoot( p.getNode( "T1" ) );
+        return is( p, "L", "my:host=bat | ^my:host=on the branch" ) && is( p, "U", "" );
     }
 
     /** ...and re-rooted again on the branch that held the root: every event reads as at the start, on its branch
@@ -222,7 +226,7 @@ public final class RerootedBranchPropertiesTest {
         }
         return is( p, "de", "^" + EV + "=7: A -> G" ) && is( p, "D", "^" + EV + "=T8C" )
                 && is( p, "cde", "x:first=one | x:second=two" )
-                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R | ^" + EV + "=C2T" )
+                && is( p, "ab", "x:keep=kept | ^x:rate=S:A9G | ^" + EV + "=S:W3J | ^" + EV + "=S:del4-5 | ^" + EV + "=A33R | ^" + EV + "=C2T" )
                 && is( p, "A", "^" + EV + "=A1G" ) && rootIs( p, "^x:rootnote=R1R" );
     }
 
@@ -265,13 +269,13 @@ public final class RerootedBranchPropertiesTest {
     }
 
     private static boolean rootOfThree() {
-        // below a child of the root: cd's branch turns and its event goes, turned, to the old root, which stays
+        // below a child of the root: cd's branch turns and its event goes, as written, to the old root, which stays
         Phylogeny p = three();
         p.reRoot( p.getNode( "C" ) );
         if ( ( p.getNode( "r" ).getParent() != p.getNode( "cd" ) ) || ( p.getNode( "cd" ).getParent() != p.getRoot() ) ) {
             return fail( "precondition: re-rooted on C's branch, the old root should hang from cd" );
         }
-        if ( !( is( p, "C", "^" + EV + "=C2T" ) && is( p, "cd", "" ) && is( p, "r", "x:rootdata=stays | ^" + EV + "=S:J3W" )
+        if ( !( is( p, "C", "^" + EV + "=C2T" ) && is( p, "cd", "" ) && is( p, "r", "x:rootdata=stays | ^" + EV + "=S:W3J" )
                 && is( p, "A", "^" + EV + "=A1G" ) && rootIs( p, "^x:rootnote=R1R" ) ) ) {
             return false;
         }
@@ -330,10 +334,7 @@ public final class RerootedBranchPropertiesTest {
                     other.removeAll( side );
                     side = other;
                 }
-                final String turned = RerootedBranchProperties.turned( pr.getValue() );
-                final String text = ( EV.equals( pr.getRef() ) && ( turned != null ) && ( turned.compareTo( pr.getValue() ) < 0 ) )
-                        ? turned : pr.getValue();
-                l.add( text + " @ " + side );
+                l.add( pr.getValue() + " @ " + side );
             }
         }
         Collections.sort( l );
@@ -341,7 +342,7 @@ public final class RerootedBranchPropertiesTest {
     }
 
     /** Whatever the target, and through midpoint and MAD rooting too, each event stays on the branch separating
-     *  the same tips; an event's direction agrees with which end of its branch is nearer the root. */
+     *  the same tips, its text as written. */
     private static boolean everyTargetAndEveryMethod() {
         for( int which = 0; which < 2; ++which ) {
             final Phylogeny start = which == 0 ? two() : three();

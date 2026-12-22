@@ -1038,11 +1038,11 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                     }
                 }
                 for (final PhylogenyNode n : to_delete) {
-                    phy.deleteSubtree(n, true);
+                    getCurrentTreePanel().deleteFromShownTree(n, false);
                 }
             } else {
                 for (final PhylogenyNode n : nodes) {
-                    phy.deleteSubtree(n, true);
+                    getCurrentTreePanel().deleteFromShownTree(n, false);
                 }
             }
             resetSearch();

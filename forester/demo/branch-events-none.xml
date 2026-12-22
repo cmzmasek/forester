@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyloxml xmlns="http://www.phyloxml.org">
+<phylogeny rooted="true" branch_length_unit="substitutions/site" rerootable="true">
+  <name>The same texts as node data (demo)</name>
+  <description>The twin of branch-events.xml: the same 6-tip phylogram with the same texts as plain node properties (my:note) instead of events on branches. Nothing here depends on where the root is, so the tree may be re-rooted.</description>
+  <clade>
+    <branch_length>0.0</branch_length>
+    <clade>
+      <branch_length>0.004</branch_length>
+      <property ref="my:note" datatype="xsd:string" applies_to="node">S:N501Y</property>
+      <property ref="my:note" datatype="xsd:string" applies_to="node">nuc:A23063T</property>
+      <clade>
+        <name>isolate_A1</name>
+        <branch_length>0.001</branch_length>
+      </clade>
+      <clade>
+        <name>isolate_A2</name>
+        <branch_length>0.002</branch_length>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.002</branch_length>
+      <property ref="my:note" datatype="xsd:string" applies_to="node">S:D614G</property>
+      <clade>
+        <branch_length>0.003</branch_length>
+        <property ref="my:note" datatype="xsd:string" applies_to="node">ORF1a:T265I</property>
+        <clade>
+          <name>isolate_B1</name>
+          <branch_length>0.002</branch_length>
+        </clade>
+        <clade>
+          <name>isolate_B2</name>
+          <branch_length>0.001</branch_length>
+        </clade>
+      </clade>
+      <clade>
+        <name>isolate_B3</name>
+        <branch_length>0.004</branch_length>
+        <property ref="my:note" datatype="xsd:string" applies_to="node">S:del69-70</property>
+        <property ref="my:note" datatype="xsd:string" applies_to="node">nuc:C241T</property>
+      </clade>
+    </clade>
+    <clade>
+      <name>isolate_C1</name>
+      <branch_length>0.006</branch_length>
+    </clade>
+  </clade>
+</phylogeny>
+</phyloxml>
