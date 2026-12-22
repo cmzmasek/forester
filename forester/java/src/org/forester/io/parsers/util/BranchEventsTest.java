@@ -71,12 +71,12 @@ public final class BranchEventsTest {
 
     /** What a list of mutations becomes, piece by piece. */
     private static boolean lists() {
-        final String[][] cases = { { "A123G,G468A", "^nuc:A123G | ^nuc:G468A" }, { " A123G , G468A ", "^nuc:A123G | ^nuc:G468A" },
-                { "S:D614G, A123G,,:A1G", "^S:D614G | ^nuc:A123G" }, { "3", "" }, { "none", "" }, { "", "" }, { "  ", "" },
-                { "A1G;C2T", "" }, { "{A1G,C2T}", "^nuc:A1G | ^nuc:C2T" }, { " {A1G,C2T} ", "^nuc:A1G | ^nuc:C2T" }, { "{A1G", "" }, { "{A1G,C2T", "^nuc:C2T" }, { "A1G,C2T}", "^nuc:A1G" },
-                { "A1G}", "" }, { "{", "" }, { "{}", "" }, { "G451R, Y409-, *5Q, a1g", "^nuc:G451R | ^nuc:Y409- | ^nuc:*5Q | ^nuc:a1g" },
-                { "PB1-F2:N66S,del69-70,S:", "^PB1-F2:N66S" }, { "A33R", "^nuc:A33R" }, { "ORF1ab:nsp3:K5R", "^ORF1ab:nsp3:K5R" },
-                { "nuc:A1G", "^nuc:A1G" }, { "S:W34J-N:A1G", "" }, { "S:W34J.N:A1G", "" }, { "S/T:W34J", "" }, { "S :W34J", "" },
+        final String[][] cases = { { "A123G,G468A", "^A123G | ^G468A" }, { " A123G , G468A ", "^A123G | ^G468A" },
+                { "S:D614G, A123G,,:A1G", "^S:D614G | ^A123G" }, { "3", "" }, { "none", "" }, { "", "" }, { "  ", "" },
+                { "A1G;C2T", "" }, { "{A1G,C2T}", "^A1G | ^C2T" }, { " {A1G,C2T} ", "^A1G | ^C2T" }, { "{A1G", "" }, { "{A1G,C2T", "^C2T" }, { "A1G,C2T}", "^A1G" },
+                { "A1G}", "" }, { "{", "" }, { "{}", "" }, { "G451R, Y409-, *5Q, a1g", "^G451R | ^Y409- | ^*5Q | ^a1g" },
+                { "PB1-F2:N66S,del69-70,S:", "^PB1-F2:N66S" }, { "A33R", "^A33R" }, { "ORF1ab:nsp3:K5R", "^ORF1ab:nsp3:K5R" },
+                { "nuc:A1G", "^nuc:A1G" }, { "N501Y,K5R", "^N501Y | ^K5R" }, { "S:W34J-N:A1G", "" }, { "S:W34J.N:A1G", "" }, { "S/T:W34J", "" }, { "S :W34J", "" },
                 { "::W34J", "" }, { "AA12G", "" }, { "A12GG", "" }, { "A12", "" }, { "12G", "" }, { "A-12G", "" },
                 { "gp41.1:A1G,E6-AP:A1G,ORF_1:A1G,A33R:K5R", "^gp41.1:A1G | ^E6-AP:A1G | ^ORF_1:A1G | ^A33R:K5R" } };
         for( final String[] c : cases ) {
@@ -98,7 +98,7 @@ public final class BranchEventsTest {
         final Property p = n.getNodeData().getProperties().getProperties().get( 0 );
         if ( !"aptx:branch_event".equals( p.getRef() ) || !"xsd:string".equals( p.getDataType() )
                 || ( p.getAppliesTo() != AppliesTo.PARENT_BRANCH ) || !"".equals( p.getUnit() == null ? "" : p.getUnit() )
-                || !"".equals( p.getIdRef() == null ? "" : p.getIdRef() ) || !"nuc:".equals( BranchEvents.NUCLEOTIDE_PREFIX ) ) {
+                || !"".equals( p.getIdRef() == null ? "" : p.getIdRef() ) ) {
             return fail( "an event is aptx:branch_event, xsd:string, on the parent branch, without unit or id_ref" );
         }
         return true;
@@ -115,13 +115,13 @@ public final class BranchEventsTest {
     private static boolean nexus() throws Exception {
         Phylogeny p = nexus( "((A[&mutations=\"A54G,T92C\",mcc=3,rate=0.5]:1.0,B[&mcc=\"A1G\"]:1.0)x[&mutations=\"S:D614G, G7A,,none\"]:1,C:2);" );
         // a tree with mutations and no node age is TreeTime's: its text properties are treetime:
-        if ( !"treetime:mutations=A54G,T92C | ^nuc:A54G | ^nuc:T92C | treetime:mcc=3 | treetime:rate=0.5".equals( list( p.getNode( "A" ) ) ) ) {
+        if ( !"treetime:mutations=A54G,T92C | ^A54G | ^T92C | treetime:mcc=3 | treetime:rate=0.5".equals( list( p.getNode( "A" ) ) ) ) {
             return fail( "A: the text, then its events, then the other fields: [" + list( p.getNode( "A" ) ) + "]" );
         }
         if ( !"treetime:mcc=A1G".equals( list( p.getNode( "B" ) ) ) ) {
             return fail( "B: mcc is no list of mutations: [" + list( p.getNode( "B" ) ) + "]" );
         }
-        if ( !"treetime:mutations=S:D614G, G7A,,none | ^S:D614G | ^nuc:G7A".equals( list( p.getNode( "x" ) ) ) ) {
+        if ( !"treetime:mutations=S:D614G, G7A,,none | ^S:D614G | ^G7A".equals( list( p.getNode( "x" ) ) ) ) {
             return fail( "x: a piece with its own prefix as it is, what reads as no mutation left to the text: ["
                     + list( p.getNode( "x" ) ) + "]" );
         }
@@ -130,7 +130,7 @@ public final class BranchEventsTest {
         }
         // the key in another case: the events all the same (the text keeps the ref it had)
         p = nexus( "(A[&Mutations=\"A1G\"]:1.0,B[&MUTATIONS=\"C2T\"]:1.0);" );
-        if ( !list( p.getNode( "A" ) ).endsWith( "=A1G | ^nuc:A1G" ) || !list( p.getNode( "B" ) ).endsWith( "=C2T | ^nuc:C2T" ) ) {
+        if ( !list( p.getNode( "A" ) ).endsWith( "=A1G | ^A1G" ) || !list( p.getNode( "B" ) ).endsWith( "=C2T | ^C2T" ) ) {
             return fail( "the key in any case: [" + list( p.getNode( "A" ) ) + "] [" + list( p.getNode( "B" ) ) + "]" );
         }
         // a count or a word under the key: the text only

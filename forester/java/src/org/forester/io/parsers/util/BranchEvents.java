@@ -33,13 +33,13 @@ import org.forester.phylogeny.data.Property.AppliesTo;
  * with no unit. Joint with Archaeopteryx.js (Christian, 2026-12-22), as tree I/O is: a tree read from either
  * format and saved as phyloXML is the same file from both programs.
  * <p>
- * An event is always written WITH A PREFIX, so that it says what it is a change of ("nuc:A123G", "S:D614G"): a
- * bare "A33R" may as well be a gene's name.
+ * An event says what its file says and no more: Auspice names the gene or "nuc" for every list, so its events
+ * carry that prefix ("nuc:A123G", "S:D614G"); a bracket annotation does not say whether "A123G" is a nucleotide
+ * or an amino-acid change (TreeTime writes either, by the alignment it was run on), so it is written as it stands.
  */
 public final class BranchEvents {
 
     public static final String   REF               = "aptx:branch_event";
-    public static final String   NUCLEOTIDE_PREFIX = "nuc:";
     /** {@code <from><position><to>}, one character each side: "A123G", "Y409-", "*5Q". */
     private static final Pattern BARE              = Pattern.compile( "[A-Za-z*-][0-9]+[A-Za-z*-]" );
     /**
@@ -67,9 +67,9 @@ public final class BranchEvents {
      * The events of a list of mutations as a bracket annotation states it ({@code mutations="A123G,G468A"}, as
      * TreeTime writes it): the value is split on commas (a set's braces around the whole value are taken off
      * first), each piece trimmed. Only a piece that READS as a mutation becomes an event -- the key is anybody's,
-     * and {@code mutations=3} (a count) or {@code mutations="none"} is none: a bare one ("A123G") is written
-     * "nuc:A123G", TreeTime listing nucleotide changes; one with its own prefix ("S:D614G") as it is; anything else
-     * is left to the text property.
+     * and {@code mutations=3} (a count) or {@code mutations="none"} is none: a bare one ("A123G") and one with its own
+     * prefix ("S:D614G") are written as they stand, nothing added (Christian, 2026-12-22: the file does not say
+     * what alphabet a bare change is in, so nothing is claimed); anything else is left to the text property.
      */
     public static void addFromMutationList( final PhylogenyNode node, final String value ) {
         if ( value == null ) {
@@ -81,10 +81,7 @@ public final class BranchEvents {
         }
         for( final String piece : list.split( ",", -1 ) ) {
             final String m = piece.trim();
-            if ( BARE.matcher( m ).matches() ) {
-                add( node, NUCLEOTIDE_PREFIX + m );
-            }
-            else if ( PREFIXED.matcher( m ).matches() ) {
+            if ( BARE.matcher( m ).matches() || PREFIXED.matcher( m ).matches() ) {
                 add( node, m );
             }
         }

@@ -2931,6 +2931,18 @@ public final class DemoTreesTest {
             if ( !"C404T,A871G,T902C".equals( propertyValue( p.getNode( "A/Dakar/8/2016" ), "treetime:mutations" ) ) ) {
                 return note( "a TreeTime tree's mutations must survive whole, as treetime:mutations" );
             }
+            // ... and each is an event on its branch, as the file writes it: nothing is added (the file does not say
+            // whether a change is a nucleotide or an amino-acid one), and such a tree is not re-rooted
+            final java.util.List<String> events = new java.util.ArrayList<>();
+            for( final org.forester.phylogeny.data.Property pr : p.getNode( "A/Dakar/8/2016" ).getNodeData().getProperties()
+                    .getProperties() ) {
+                if ( "aptx:branch_event".equals( pr.getRef() ) ) {
+                    events.add( pr.getValue() );
+                }
+            }
+            if ( !events.equals( java.util.Arrays.asList( "C404T", "A871G", "T902C" ) ) || !Rerooting.hasBranchEvents( p ) ) {
+                return note( "a TreeTime tree's mutations are branch events as written, and the tree is not re-rooted: " + events );
+            }
         }
         return true;
     }
