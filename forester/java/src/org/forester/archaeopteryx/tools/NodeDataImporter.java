@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import org.forester.archaeopteryx.AptxUtil;
 import java.util.HashMap;
 import java.util.regex.Pattern;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -264,13 +263,16 @@ public final class NodeDataImporter {
         private final int          tips_not_in_table;
         private final List<String> property_columns;
         private final List<String> warnings;
+        private final Map<String, Integer> on_branch;
 
         private ImportResult( final int tips_annotated,
                               final int rows_matched,
                               final List<String> unmatched_row_keys,
                               final int tips_not_in_table,
                               final List<String> property_columns,
-                              final List<String> warnings ) {
+                              final List<String> warnings,
+                              final Map<String, Integer> on_branch ) {
+            this.on_branch = java.util.Collections.unmodifiableMap( new java.util.LinkedHashMap<>( on_branch ) );
             this.tips_annotated = tips_annotated;
             this.rows_matched = rows_matched;
             // defensive, immutable copies so a caller cannot mutate the result's internals
@@ -305,6 +307,14 @@ public final class NodeDataImporter {
             return warnings;
         }
 
+        /**
+         * The cells left alone because they are about a tip's BRANCH, counted per column (its property ref), in
+         * table order: a table never changes what a tip states of its branch (see {@link NodeDataImporter#apply}).
+         */
+        public Map<String, Integer> getCellsLeftOnBranch() {
+            return on_branch;
+        }
+
         /** A human-readable, multi-line summary for the completion dialog. */
         public String summary() {
             final StringBuilder sb = new StringBuilder();
@@ -323,6 +333,12 @@ public final class NodeDataImporter {
                   .append( unmatched_row_keys.size() == 1 ? " table row matched no tip"
                                                           : " table rows matched no tip" );
                 sb.append( " (" ).append( examples( unmatched_row_keys ) ).append( ")." );
+            }
+            for( final Map.Entry<String, Integer> e : on_branch.entrySet() ) {
+                final int cells = e.getValue();
+                sb.append( "\n\n" ).append( cells ).append( cells == 1 ? " cell" : " cells" ).append( " of column \"" )
+                  .append( e.getKey() ).append( cells == 1 ? "\" was left alone: it is" : "\" were left alone: they are" )
+                  .append( " about the tip's branch, which a table does not change." );
             }
             if ( !warnings.isEmpty() ) {
                 sb.append( "\n\n" ).append( warnings.size() )
@@ -856,7 +872,8 @@ public final class NodeDataImporter {
     /**
      * Apply the parsed {@code table} to {@code phy}, matching its {@code key_col} against each tip's
      * {@code match_by} attribute and importing the columns the {@code plan} includes (under their possibly-renamed
-     * headers). Non-empty cells overwrite; blank cells never clobber; {@code branch_length} is ignored. Returns the
+     * headers). Non-empty cells overwrite; blank cells never clobber; {@code branch_length} is ignored; a cell
+     * about the tip's BRANCH is left alone and counted ({@link ImportResult#getCellsLeftOnBranch}). Returns the
      * accounting; a value the model rejects becomes a warning, never a thrown error.
      */
     public static ImportResult apply( final Phylogeny phy, final Table table, final int key_col, final MatchBy match_by,
@@ -879,6 +896,7 @@ public final class NodeDataImporter {
         final List<String> unmatched_row_keys = new ArrayList<>();
         final LinkedHashSet<String> property_columns = new LinkedHashSet<>();
         final List<String> warnings = new ArrayList<>();
+        final Map<String, Integer> on_branch = new java.util.LinkedHashMap<>();
         int rows_matched = 0;
 
         for( int r = 0; r < table.getRowCount(); r++ ) {
@@ -908,13 +926,19 @@ public final class NodeDataImporter {
                 }
                 final boolean reserved = RESERVED.contains( lc );
                 final String prop_ref = reserved ? null : propertyRef( header );
+                boolean written = false;
                 for( final PhylogenyNode n : targets ) {
+                    if ( !reserved && isAboutTheBranch( n, prop_ref ) ) {
+                        on_branch.merge( prop_ref, 1, Integer::sum );
+                        continue;
+                    }
                     try {
                         if ( reserved ) {
                             applyReservedField( n, lc, value );
                         }
                         else {
                             setProperty( n, prop_ref, value, datatypes[ c ] );
+                            written = true;
                         }
                         annotated_ids.add( n.getId() );
                     }
@@ -922,7 +946,7 @@ public final class NodeDataImporter {
                         warnings.add( "row \"" + key + "\", column \"" + header + "\": " + e.getMessage() );
                     }
                 }
-                if ( !reserved ) {
+                if ( written ) {
                     property_columns.add( prop_ref );
                 }
             }
@@ -936,7 +960,32 @@ public final class NodeDataImporter {
             }
         }
         return new ImportResult( annotated_ids.size(), rows_matched, unmatched_row_keys, tips_not_in_table,
-                                 new ArrayList<>( property_columns ), warnings );
+                                 new ArrayList<>( property_columns ), warnings, on_branch );
+    }
+
+    /** The ref of an event on a branch (a mutation): never a node's property, so never written from a table. */
+    private static final String BRANCH_EVENT_REF = "aptx:branch_event";
+
+    /**
+     * Whether a cell of the column {@code ref} is about the BRANCH of this tip, which a table never changes
+     * (joint with Archaeopteryx.js; Christian, 2026-12-22): the tip carries a property of that ref with
+     * applies_to="parent_branch" -- the exported table lists such values joined into one cell, and writing the cell
+     * back would replace them with one NODE property --, or the column is {@value #BRANCH_EVENT_REF}, which states
+     * events of a branch and makes no node property on any tip.
+     */
+    private static boolean isAboutTheBranch( final PhylogenyNode n, final String ref ) {
+        if ( BRANCH_EVENT_REF.equals( ref ) ) {
+            return true;
+        }
+        final PropertiesList props = n.getNodeData().getProperties();
+        if ( props != null ) {
+            for( final Property p : props.getProperties() ) {
+                if ( ( p.getAppliesTo() == AppliesTo.PARENT_BRANCH ) && ref.equals( p.getRef() ) ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -1111,13 +1160,24 @@ public final class NodeDataImporter {
             props = new PropertiesList();
             n.getNodeData().setProperties( props );
         }
-        final Iterator<Property> it = props.getProperties().iterator();
-        while ( it.hasNext() ) {
-            if ( ref.equals( it.next().getRef() ) ) {
-                it.remove();
+        // in the place of the first it replaces, so that a table joined back leaves a tip's properties in their order
+        final Property written = new Property( ref, value, "", datatype, AppliesTo.NODE );
+        final List<Property> list = props.getProperties();
+        boolean placed = false;
+        for( int i = 0; i < list.size(); i++ ) {
+            if ( ref.equals( list.get( i ).getRef() ) ) {
+                if ( placed ) {
+                    list.remove( i-- );
+                }
+                else {
+                    list.set( i, written );
+                    placed = true;
+                }
             }
         }
-        props.addProperty( new Property( ref, value, "", datatype, AppliesTo.NODE ) );
+        if ( !placed ) {
+            props.addProperty( written );
+        }
     }
 
     /**

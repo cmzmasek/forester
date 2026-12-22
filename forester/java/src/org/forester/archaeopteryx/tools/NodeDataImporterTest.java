@@ -66,7 +66,7 @@ public final class NodeDataImporterTest {
                     && nodeIdColumnSkipped() && leadingBlankLine() && emptyRenameSkipped() && dryRunValidatesKeyCol()
                     && userMatchOptionsAndSummary() && defaultKeyPrefersName() && importProfile()
                     && importProfilePersistence() && importProfileMigration() && jointTableConventions()
-                    && credentialsInAddress();
+                    && credentialsInAddress() && branchDataLeftAlone();
         }
         catch ( final Exception e ) {
             e.printStackTrace();
@@ -943,6 +943,111 @@ public final class NodeDataImporterTest {
     private static String datatype( final PhylogenyNode n, final String ref ) {
         final List<Property> ps = n.getNodeData().getProperties().getPropertiesWithGivenRef( ref );
         return ( ( ps != null ) && !ps.isEmpty() ) ? ps.get( 0 ).getDataType() : null;
+    }
+
+    /** A tip's properties in order: one of its branch as "^ref=value", one of the node as "ref=value". */
+    private static String stated( final PhylogenyNode n ) {
+        final StringBuilder sb = new StringBuilder();
+        if ( n.getNodeData().getProperties() != null ) {
+            for( final Property p : n.getNodeData().getProperties().getProperties() ) {
+                sb.append( sb.length() > 0 ? " | " : "" ).append( p.getAppliesTo() == AppliesTo.PARENT_BRANCH ? "^" : "" )
+                        .append( p.getRef() ).append( '=' ).append( p.getValue() );
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void state( final PhylogenyNode n, final String ref, final String value, final AppliesTo on ) {
+        if ( n.getNodeData().getProperties() == null ) {
+            n.getNodeData().setProperties( new PropertiesList() );
+        }
+        n.getNodeData().getProperties().addProperty( new Property( ref, value, "", "xsd:string", on ) );
+    }
+
+    /**
+     * A table never changes what a tip states of its BRANCH: the exported table joins a tip's events into one
+     * cell, and writing that cell back replaced all of them with one NODE property (so a tree of events became
+     * re-rootable again). A cell is left alone, and counted, where the tip carries the column's ref on its parent
+     * branch; a column of branch events makes no property on any tip. Everything else is joined as before.
+     */
+    private static boolean branchDataLeftAlone() {
+        final Phylogeny phy = bareTree();
+        final PhylogenyNode a = tip( phy, "A" );
+        final PhylogenyNode b = tip( phy, "B" );
+        final PhylogenyNode c = tip( phy, "C" );
+        state( a, "treetime:mutations", "A1G,C2T", AppliesTo.NODE );
+        state( a, "aptx:branch_event", "A1G", AppliesTo.PARENT_BRANCH );
+        state( a, "aptx:branch_event", "C2T", AppliesTo.PARENT_BRANCH );
+        state( a, "x:dnds", "1.4", AppliesTo.PARENT_BRANCH );
+        state( a, "x:host", "bat", AppliesTo.NODE );
+        state( b, "aptx:branch_event", "G3A", AppliesTo.PARENT_BRANCH );
+        state( b, "x:dnds", "0.2", AppliesTo.NODE ); // the same ref, of the NODE here: the table wins as ever
+        final String before_a = stated( a );
+        // THE ROUND TRIP: what Export Node Data writes, joined back, changes nothing a tip states
+        final String exported = NodeDataExporter.toNodeDataTsv( phy );
+        if ( !exported.contains( "A1G; C2T" ) || !exported.split( "\\r?\\n" )[ 0 ].contains( "aptx:branch_event" ) ) {
+            return fail( "precondition: the exported table holds a column of events, joined in one cell:\n" + exported );
+        }
+        ImportResult r = NodeDataImporter.apply( phy, exported );
+        if ( !before_a.equals( stated( a ) ) || !"^aptx:branch_event=G3A | x:dnds=0.2".equals( stated( b ) ) ) {
+            return fail( "the round trip must leave every tip as it was: A [" + stated( a ) + "] B [" + stated( b ) + "]" );
+        }
+        if ( !"{aptx:branch_event=2, x:dnds=1}".equals( r.getCellsLeftOnBranch().toString() ) ) {
+            return fail( "cells left alone per column, in table order: " + r.getCellsLeftOnBranch() );
+        }
+        // a table with other values: branch data stays, node data takes the table's
+        r = NodeDataImporter.apply( phy, "name\taptx:branch_event\tx:dnds\tx:host\tsite\n" + "A\tT9C\t9.9\tcat\tcave\n"
+                + "B\tT9C\t9.9\tdog\t\n" + "C\tT9C\t9.9\t\tfield\n" );
+        if ( !"treetime:mutations=A1G,C2T | ^aptx:branch_event=A1G | ^aptx:branch_event=C2T | ^x:dnds=1.4 | x:host=cat | meta:site=cave"
+                .equals( stated( a ) ) ) {
+            return fail( "A: its branch's events and dnds stay, its node's host is the table's: [" + stated( a ) + "]" );
+        }
+        if ( !"^aptx:branch_event=G3A | x:dnds=9.9 | x:host=dog".equals( stated( b ) ) ) {
+            return fail( "B: x:dnds is of its NODE and takes the table's value: [" + stated( b ) + "]" );
+        }
+        if ( !"x:dnds=9.9 | meta:site=field".equals( stated( c ) ) ) {
+            return fail( "C: no event from a table, also on a tip that states none; the rest joined: [" + stated( c ) + "]" );
+        }
+        if ( !"{aptx:branch_event=3, x:dnds=1}".equals( r.getCellsLeftOnBranch().toString() ) ) {
+            return fail( "three event cells and A's dnds left alone: " + r.getCellsLeftOnBranch() );
+        }
+        // a column nothing was written from is not offered for colouring; one that was, is
+        if ( r.getPropertyColumns().contains( "aptx:branch_event" ) || !r.getPropertyColumns().contains( "x:dnds" )
+                || !r.getPropertyColumns().contains( "x:host" ) ) {
+            return fail( "columns written: " + r.getPropertyColumns() );
+        }
+        if ( r.getTipsAnnotated() != 3 ) {
+            return fail( "three tips took something, got " + r.getTipsAnnotated() );
+        }
+        final String summary = r.summary();
+        if ( !summary.contains( "3 cells of column \"aptx:branch_event\" were left alone: they are about the tip's branch, which a table does not change." )
+                || !summary.contains( "1 cell of column \"x:dnds\" was left alone: it is about the tip's branch, which a table does not change." ) ) {
+            return fail( "the report names the cells left alone:\n" + summary );
+        }
+        // only cells about a branch: no tip counts as annotated (no undo step, no provenance for nothing)
+        final Phylogeny only = bareTree();
+        state( tip( only, "A" ), "aptx:branch_event", "A1G", AppliesTo.PARENT_BRANCH );
+        r = NodeDataImporter.apply( only, "name\taptx:branch_event\nA\tT9C\nB\tT9C\n" );
+        if ( ( r.getTipsAnnotated() != 0 ) || !r.getPropertyColumns().isEmpty() || !"^aptx:branch_event=A1G".equals( stated( tip( only, "A" ) ) )
+                || !"".equals( stated( tip( only, "B" ) ) ) || ( r.getCellsLeftOnBranch().get( "aptx:branch_event" ) != 2 ) ) {
+            return fail( "a table of events alone changes nothing and annotates no tip: " + r.summary() );
+        }
+        // a ref a NODE holds twice: the table's one value stands where the first stood, the second is gone
+        final Phylogeny twice = bareTree();
+        state( tip( twice, "A" ), "x:tag", "one", AppliesTo.NODE );
+        state( tip( twice, "A" ), "x:host", "bat", AppliesTo.NODE );
+        state( tip( twice, "A" ), "x:tag", "two", AppliesTo.NODE );
+        NodeDataImporter.apply( twice, "name\tx:tag\nA\tthree\n" );
+        if ( !"x:tag=three | x:host=bat".equals( stated( tip( twice, "A" ) ) ) ) {
+            return fail( "the table's value replaces every node value of the ref, in the first one's place: ["
+                    + stated( tip( twice, "A" ) ) + "]" );
+        }
+        // and a join that leaves nothing alone says nothing of it
+        r = NodeDataImporter.apply( bareTree(), "name\tsite\nA\tcave\n" );
+        if ( !r.getCellsLeftOnBranch().isEmpty() || r.summary().contains( "left alone" ) ) {
+            return fail( "nothing left alone, nothing said: " + r.summary() );
+        }
+        return true;
     }
 
     private static Phylogeny bareTree() {
