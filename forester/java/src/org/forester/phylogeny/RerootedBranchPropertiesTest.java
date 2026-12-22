@@ -61,9 +61,11 @@ public final class RerootedBranchPropertiesTest {
 
     /** The two forms that are turned, and what is not. */
     private static boolean turnedTexts() {
-        final String[][] turned = { { "S:W34J", "S:J34W" }, { "A123G", "G123A" }, { "S:Y409-", "S:-409Y" },
-                { "S:-69H", "S:H69-" }, { "ORF1a:T265I", "ORF1a:I265T" }, { "N:Q9*", "N:*9Q" }, { "a1g", "g1a" },
-                { "A123A", "A123A" }, { "  S:W34J\n   ", "S:J34W" }, { "123: A -> G", "123: G -> A" },
+        final String[][] turned = { { "S:W34J", "S:J34W" }, { "nuc:A123G", "nuc:G123A" }, { "S:Y409-", "S:-409Y" },
+                { "S:-69H", "S:H69-" }, { "ORF1a:T265I", "ORF1a:I265T" }, { "N:Q9*", "N:*9Q" }, { "nuc:a1g", "nuc:g1a" },
+                { "S:A123A", "S:A123A" }, { "S:T:W34J", "S:T:J34W" }, { "ORF1ab:nsp3:A123G", "ORF1ab:nsp3:G123A" },
+                { "NUC:a5t", "NUC:t5a" }, { "PB1-F2:N66S", "PB1-F2:S66N" }, { "A33R:K5R", "A33R:R5K" },
+                { "E6-AP:A1G", "E6-AP:G1A" }, { "gp41.1:A1G", "gp41.1:G1A" }, { "ORF_1:A1G", "ORF_1:G1A" }, { "  S:W34J\n   ", "S:J34W" }, { "123: A -> G", "123: G -> A" },
                 { "7: AC -> -", "7: - -> AC" }, { " 7: A -> G ", "7: G -> A" } };
         for( final String[] t : turned ) {
             if ( !t[ 1 ].equals( RerootedBranchProperties.turned( t[ 0 ] ) ) ) {
@@ -71,8 +73,11 @@ public final class RerootedBranchPropertiesTest {
                         + RerootedBranchProperties.turned( t[ 0 ] ) );
             }
         }
-        final String[] not = { null, "", "   ", "S:del69-70", "S:W34J,S:Y409-", "S:W34J S:Y409-", "W34", "34J", "S:",
-                "S:W-34J", "S:WW34J", "S:W34JJ", "S:T:W34J", "S :W34J", "123", "123: A->G", "123:A -> G",
+        // a bare value is not turned: nothing says whether "A33R" is a mutation or the gene of that name
+        final String[] not = { null, "", "   ", "A123G", "a1g", "A123A", "A33R", ":W34J", "S::W34J", "::W34J", "S:T :W34J",
+                "S:T: W34J", "S:del69-70", "S:W34J,S:Y409-", "S:W34J S:Y409-", "S:W34J;S:Y409-", "S:W34J|S:Y409-", "S:W34J, S:Y409-", "Y409-", "S:W34J/S:Y409-", "S:W34J+S:Y409-",
+                "S:W34J&S:Y409-", "S:W34J.N:A1G", "S:W34J-N:A1G", "S:Y409-.N:A1G", "(S:W34J", "S/T:W34J", "S,T:W34J", "W34", "34J", "S:",
+                "S:W-34J", "S:WW34J", "S:W34JJ", "S :W34J", "123", "123: A->G", "123:A -> G",
                 "x: A -> G", "123: A -> G -> T", "123: A B -> G", "duplication", "W34J!" };
         for( final String n : not ) {
             if ( RerootedBranchProperties.turned( n ) != null ) {
@@ -130,7 +135,8 @@ public final class RerootedBranchPropertiesTest {
         event( cde, "S:W3J" );
         add( cde, "x:second", "two", AppliesTo.NODE );
         event( cde, "S:del4-5" );
-        add( cde, "x:rate", "A9G", AppliesTo.PARENT_BRANCH ); // on the branch, but no event: never turned
+        add( cde, "x:rate", "S:A9G", AppliesTo.PARENT_BRANCH ); // on the branch, but no event: never turned
+        event( cde, "A33R" ); // an event without a prefix: it may be a name, and is never turned
         de.getNodeData().setProperties( new PropertiesList() );
         de.getNodeData().getProperties()
                 .addProperty( new Property( EV, "7: A -> G", "x:unit", "xsd:token", AppliesTo.PARENT_BRANCH, "id_7" ) );
@@ -190,7 +196,7 @@ public final class RerootedBranchPropertiesTest {
         final Phylogeny copy = original.copy();
         copy.reRoot( copy.getNode( "D" ) );
         if ( !is( original, "de", "^" + EV + "=7: A -> G" ) || !is( original, "cde",
-                "x:first=one | ^" + EV + "=S:W3J | x:second=two | ^" + EV + "=S:del4-5 | ^x:rate=A9G" )
+                "x:first=one | ^" + EV + "=S:W3J | x:second=two | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R" )
                 || !is( copy, "cde", "x:first=one | x:second=two | ^" + EV + "=7: G -> A" ) ) {
             return fail( "re-rooting a copy must leave the tree it was copied from as it was" );
         }
@@ -199,7 +205,7 @@ public final class RerootedBranchPropertiesTest {
                 && is( p, "cde", "x:first=one | x:second=two | ^" + EV + "=7: G -> A" ) // others in order, then de's, turned
                 // the other child of the removed root: its other property, then cde's turned (the non-event and the
                 // text that is no single event as they were), then its own
-                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=A9G | ^" + EV + "=C2T" )
+                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R | ^" + EV + "=C2T" )
                 && is( p, "A", "^" + EV + "=A1G" ) && is( p, "B", "" ) && is( p, "C", "" ) && is( p, "E", "" )
                 && rootIs( p, "^x:rootnote=R1R" ); // the old root's own, to the new root, unchanged
     }
@@ -216,7 +222,7 @@ public final class RerootedBranchPropertiesTest {
         }
         return is( p, "de", "^" + EV + "=7: A -> G" ) && is( p, "D", "^" + EV + "=T8C" )
                 && is( p, "cde", "x:first=one | x:second=two" )
-                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=A9G | ^" + EV + "=C2T" )
+                && is( p, "ab", "x:keep=kept | ^" + EV + "=S:J3W | ^" + EV + "=S:del4-5 | ^x:rate=S:A9G | ^" + EV + "=A33R | ^" + EV + "=C2T" )
                 && is( p, "A", "^" + EV + "=A1G" ) && rootIs( p, "^x:rootnote=R1R" );
     }
 

@@ -39,7 +39,7 @@ import org.forester.phylogeny.data.Property.AppliesTo;
  * <ul>
  * <li>a branch that kept its direction keeps its properties, untouched;</li>
  * <li>a branch whose direction turned: its properties move from its old lower node to its new one, and a branch
- *     event is {@link #turned(String) turned};</li>
+ *     event is {@link #turned(String) turned} (one written with a prefix, or as "123: A -> G");</li>
  * <li>the branch that receives the new root keeps its properties on the node that had them (they are not copied to
  *     the other half: an event happened once);</li>
  * <li>the two branches at a removed two-child old root become one: the child now below receives the turned
@@ -54,8 +54,15 @@ final class RerootedBranchProperties {
 
     /** The ref of a branch event, the only property whose text is turned. */
     static final String          BRANCH_EVENT_REF = "aptx:branch_event";
-    /** {@code [<gene>:]<from><position><to>}: "S:W34J", "A123G", "S:Y409-". */
-    private static final Pattern SUBSTITUTION     = Pattern.compile( "(?:([^\\s:]+):)?([A-Za-z*-])([0-9]+)([A-Za-z*-])" );
+    /**
+     * {@code <prefix>:[<prefix>:...]<from><position><to>}: "S:W34J", "nuc:A123G", "ORF1ab:nsp3:A123G", "S:Y409-".
+     * At least ONE prefix (a gene, "nuc"): letters, digits, "_", "." and "-" only ("PB1-F2", "gp41.1"), and not
+     * BEGINNING with a mutation followed by a joining character -- with several prefixes allowed, a list such as
+     * "S:W34J-N:A1G" would otherwise read as ONE event with the prefix "W34J-N". A prefix that is a mutation's shape
+     * and no more is a name ("A33R:K5R", a change in the gene A33R): a bare "A123G" is not told apart from a NAME of
+     * that shape (the gene A33R) by anything in a file, and is left as written.
+     */
+    private static final Pattern SUBSTITUTION     = Pattern.compile( "((?:(?![A-Za-z*-][0-9]+[A-Za-z*-][^A-Za-z0-9:])[A-Za-z0-9_.-]+:)+)([A-Za-z*-])([0-9]+)([A-Za-z*-])" );
     /** {@code <position>: <from> -> <to>}, as {@code org.forester.tools.MutationInference} writes it. */
     private static final Pattern ARROW            = Pattern.compile( "([0-9]+): (\\S+) -> (\\S+)" );
     private final PhylogenyNode       _old_root;
@@ -159,12 +166,13 @@ final class RerootedBranchProperties {
     }
 
     /**
-     * A branch event read from the branch's other end: "S:W34J" becomes "S:J34W", "A123G" "G123A", "S:Y409-"
-     * "S:-409Y", "123: A -> G" "123: G -> A". Judged on the value without the white space around it, and returned
-     * without it.
+     * A branch event read from the branch's other end: "S:W34J" becomes "S:J34W", "nuc:A123G" "nuc:G123A",
+     * "S:Y409-" "S:-409Y", "123: A -> G" "123: G -> A". Judged on the value without the white space around it, and
+     * returned without it. The events of one branch keep their order: a branch states its net changes, the order
+     * within it carries no meaning.
      *
-     * @return null for a text that is neither form (an empty one, "S:del69-70", several events in one value):
-     *         such an event moves with its branch as it is
+     * @return null for a text that is neither form (an empty one, a bare "A123G" without a prefix, "S:del69-70",
+     *         several events in one value): such an event moves with its branch as it is
      */
     static String turned( final String event ) {
         if ( event == null ) {
@@ -173,7 +181,7 @@ final class RerootedBranchProperties {
         final String e = event.trim();
         Matcher m = SUBSTITUTION.matcher( e );
         if ( m.matches() ) {
-            return ( m.group( 1 ) == null ? "" : m.group( 1 ) + ":" ) + m.group( 4 ) + m.group( 3 ) + m.group( 2 );
+            return m.group( 1 ) + m.group( 4 ) + m.group( 3 ) + m.group( 2 );
         }
         m = ARROW.matcher( e );
         if ( m.matches() ) {
