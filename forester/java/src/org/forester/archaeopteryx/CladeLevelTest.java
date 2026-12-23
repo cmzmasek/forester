@@ -47,7 +47,7 @@ public final class CladeLevelTest {
     }
 
     public static boolean test() {
-        return rankDepth() && ordering() && styles() && clearAffordance();
+        return rankDepth() && ordering() && styles() && clearAffordance() && opensOnTheJointDefault();
     }
 
     /**
@@ -56,6 +56,61 @@ public final class CladeLevelTest {
      * had no caller outside the tests. The entry is offered ONLY when there is something to remove, and it must not
      * disturb the pre-selection of the last-used rank, whose index it shifts by one.
      */
+    /**
+     * Annotate Clades opens where Colorize Subtrees does: on the joint default rank, with or without the "remove"
+     * entry ahead of the ranks; a remembered rank, then the rank drawn, come first. On the bat demo, whose default
+     * is not the first rank listed.
+     */
+    private static boolean opensOnTheJointDefault() {
+        final org.forester.phylogeny.Phylogeny phy;
+        try {
+            final java.io.File f = new java.io.File( System.getProperty( "user.dir" ), "forester/demo/bat-phylogeny.xml" );
+            phy = org.forester.phylogeny.PhylogenyMethods.readPhylogenies(
+                    org.forester.io.parsers.util.ParserUtils.createParserDependingOnFileType( f, true ), f )[ 0 ];
+        }
+        catch ( final Exception e ) {
+            return fail( "could not read the bat demo: " + e );
+        }
+        final java.util.List<RankSourcePanel.Coverage> cov = RankSourcePanel.coverage( phy, null, TaxonSource.TREE );
+        final String joint = RankSourcePanel.defaultRank( cov, 20 );
+        if ( ( joint == null ) || ( cov.size() < 3 ) || joint.equals( cov.get( 0 ).label ) ) {
+            return fail( "precondition: the bat demo's default rank is not the first one listed, got " + joint );
+        }
+        final String other = cov.get( 0 ).label;
+        final String third = joint.equals( cov.get( 1 ).label ) ? cov.get( 2 ).label : cov.get( 1 ).label;
+        final boolean[] ok = { true };
+        try {
+            javax.swing.SwingUtilities.invokeAndWait( () -> {
+                for( final String first : new String[] { null, MainFrame.CLADE_LEVEL_CLEAR } ) {
+                    ok[ 0 ] &= opens( phy, first, null, null, joint, "nothing remembered or drawn" );
+                    ok[ 0 ] &= opens( phy, first, other, third, other, "a remembered rank" );
+                    ok[ 0 ] &= opens( phy, first, null, third, third, "the rank drawn" );
+                    ok[ 0 ] &= opens( phy, first, "no_such_rank", null, joint, "a remembered rank the tree lacks" );
+                }
+            } );
+        }
+        catch ( final Exception e ) {
+            return fail( "the chooser could not be built: " + e );
+        }
+        return ok[ 0 ];
+    }
+
+    private static boolean opens( final org.forester.phylogeny.Phylogeny phy, final String first, final String last,
+                                  final String drawn, final String want, final String what ) {
+        final RankSourcePanel chooser = new RankSourcePanel( phy, null, TaxonSource.TREE, first, 2 );
+        MainFrame.preselectCladeRank( chooser, last, drawn );
+        final javax.swing.JComboBox<String> box = chooser.rankBox();
+        final String[] items = new String[ box.getItemCount() ];
+        for( int i = 0; i < items.length; ++i ) {
+            items[ i ] = box.getItemAt( i );
+        }
+        if ( box.getSelectedIndex() != AptxUtil.indexOfRank( items, want ) ) {
+            return fail( "Annotate Clades (" + what + ( first == null ? "" : ", marks drawn" ) + ") should open on "
+                    + want + ", opened on " + box.getSelectedItem() );
+        }
+        return true;
+    }
+
     private static boolean clearAffordance() {
         final String[] ranks = { "genus (12) (98%)", "family (5) (100%)", "order (2) (100%)" };
         if ( RankSourcePanel.withFirst( ranks, null ) != ranks ) {

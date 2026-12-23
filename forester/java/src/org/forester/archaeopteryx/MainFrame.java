@@ -2191,10 +2191,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         final RankSourcePanel chooser = new RankSourcePanel(phy, svc, initialTaxonSource(phy),
                 tp.hasCladeBands() ? CLADE_LEVEL_CLEAR : null, 2);
         final JComboBox<String> rank_box = chooser.rankBox();
-        // Preselect against the model actually shown -- the "remove" entry shifts every rank's index by one --
-        // and fall back to the rank currently DRAWN as the MAIN rank when this session has no remembered rank.
-        rank_box.setSelectedIndex(cladeRankPreselectIndex(itemsOf(rank_box), _last_clade_rank,
-                                                          cladeRankToPreselect(tp)));
+        preselectCladeRank(chooser, _last_clade_rank, cladeRankToPreselect(tp));
         // Levels 2 and 3: optional extra ranks, drawn as nested bar/bracket columns outside the first -- or past the
         // shaded boxes, when the main rank is boxes (Christian, 2026-11-04, "go, box + two"). Each entry has its own
         // label angle -- an outer rank has few, long names worth reading straight, inner ones must stay narrow. Which
@@ -2443,7 +2440,30 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     }
 
     /**
-     * The entry the level-1 rank chooser should open on: the rank last used this session, else the rank currently
+     * What the Annotate Clades chooser opens on: the rank last used this session, else the rank DRAWN as the main
+     * rank, else the chooser's own choice -- the joint default ({@link RankSourcePanel#defaultRank}), as Colorize
+     * Subtrees opens. Never the "remove" entry.
+     */
+    static void preselectCladeRank(final RankSourcePanel chooser, final String last_rank, final String drawn_rank) {
+        final JComboBox<String> box = chooser.rankBox();
+        final String[] items = itemsOf(box);
+        int idx = AptxUtil.indexOfRank(items, last_rank);
+        if (idx < 0) {
+            idx = AptxUtil.indexOfRank(items, drawn_rank);
+        }
+        if (idx < 0) {
+            idx = box.getSelectedIndex();
+            if ((idx < 0) || CLADE_LEVEL_CLEAR.equals(items[idx])) {
+                idx = cladeRankPreselectIndex(items, null, null);
+            }
+        }
+        if (items.length > 0) {
+            box.setSelectedIndex(idx);
+        }
+    }
+
+    /**
+     * The entry the level-1 rank chooser falls back on: the rank last used this session, else the rank currently
      * DRAWN, else the first real rank.
      * <p>
      * The last clause is the point. {@link #CLADE_LEVEL_CLEAR} sits at index 0 whenever there are annotations to
