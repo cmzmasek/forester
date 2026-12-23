@@ -217,7 +217,7 @@ ant jpackage-app-image    # -> dist/Archaeopteryx.app only
 
 The version comes from `AptxConstants.java`. macOS and Windows reject a bundle
 version with a leading zero, so the bundle's is written without the leading `0.`
-(`0.11.218` → `11.218`); the app's `Info.plist` and the file names carry the real
+(`0.11.219` → `11.218`); the app's `Info.plist` and the file names carry the real
 one. The icons are in `archaeopteryx_icon_assets/`.
 
 `.github/workflows/installers.yml` builds all four installers when a **version
@@ -237,7 +237,7 @@ code-signed or notarized, hence the first-launch prompts described on the
 Archaeopteryx site.
 
 To cut a release: set `VERSION` in `AptxConstants.java`, commit, then tag and push
-the tag (`git tag 0.11.218 && git push origin 0.11.218`).
+the tag (`git tag 0.11.219 && git push origin 0.11.219`).
 
 ### The Archaeopteryx home page and public downloads
 
