@@ -487,7 +487,7 @@ public final class AptxUtil {
     // The number of distinct {@link DisplayOption}s scanForDataPresence can report (kept in sync by
     // hand with the present.add(...) calls below); used to short-circuit the scan once every flag has
     // been found.
-    private final static int NUM_DATA_PRESENCE_FLAGS = 19;
+    private final static int NUM_DATA_PRESENCE_FLAGS = 20;
 
     /**
      * Scans the whole tree once and returns the set of {@link DisplayOption}s for which at least one
@@ -520,6 +520,10 @@ public final class AptxUtil {
             if (!present.contains(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
                     && (n.getDistanceToParent() != PhylogenyDataUtil.BRANCH_LENGTH_DEFAULT)) {
                 present.add(DisplayOption.WRITE_BRANCH_LENGTH_VALUES);
+            }
+            if (!present.contains(DisplayOption.SHOW_BRANCH_EVENTS) && nd.isHasProperties()
+                    && !BranchEventText.eventsOf(n).isEmpty()) {
+                present.add(DisplayOption.SHOW_BRANCH_EVENTS);
             }
             if (!present.contains(DisplayOption.WRITE_CONFIDENCE_VALUES) && n.getBranchData().isHasConfidences()) {
                 present.add(DisplayOption.WRITE_CONFIDENCE_VALUES);
@@ -1832,6 +1836,12 @@ public final class AptxUtil {
             // archaeopteryx.js: the regions are what such a file is for. A saved figure that names the switch wins.
             if (!figureNames(figure, DisplayOption.SHOW_GENES)) {
                 cp.setCheckbox(DisplayOption.SHOW_GENES, scanForDataPresence(t).contains(DisplayOption.SHOW_GENES));
+            }
+            // A tree that states events on its branches (mutations) opens with them written along the branches, as
+            // in archaeopteryx.js. A saved figure that names the switch wins.
+            if (!figureNames(figure, DisplayOption.SHOW_BRANCH_EVENTS)) {
+                cp.setCheckbox(DisplayOption.SHOW_BRANCH_EVENTS,
+                        scanForDataPresence(t).contains(DisplayOption.SHOW_BRANCH_EVENTS));
             }
             // Show only the Display Data checkboxes for which this tree actually has data.
             cp.updateDataCheckboxVisibility(true);

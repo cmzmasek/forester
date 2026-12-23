@@ -209,6 +209,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JCheckBox _show_gene_names;
     private JCheckBox _show_msa_cb;
     private JCheckBox _show_genes_cb;
+    private JCheckBox _show_branch_events_cb;
     private JCheckBox _show_node_names;
     private JCheckBox _shorten_labels_cb;
     private JCheckBox _show_properties_cb;
@@ -261,7 +262,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             DisplayOption.WRITE_CONFIDENCE_VALUES, DisplayOption.WRITE_BRANCH_LENGTH_VALUES,
             DisplayOption.WRITE_EVENTS, DisplayOption.SHOW_DOMAIN_ARCHITECTURES, DisplayOption.SHOW_MSA,
             DisplayOption.SHOW_GENES, DisplayOption.SHOW_PROPERTIES, DisplayOption.USE_STYLE,
-            DisplayOption.WIDTH_BRANCHES, DisplayOption.SHORTEN_LABELS };
+            DisplayOption.WIDTH_BRANCHES, DisplayOption.SHORTEN_LABELS, DisplayOption.SHOW_BRANCH_EVENTS };
 
     ControlPanel(final MainPanel ap, final Configuration configuration) {
         init();
@@ -830,6 +831,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         addDisplayCheckbox(DisplayOption.SHOW_SEQUENCE_ACC);
         addDisplayCheckbox(DisplayOption.WRITE_CONFIDENCE_VALUES);
         addDisplayCheckbox(DisplayOption.WRITE_BRANCH_LENGTH_VALUES);
+        addDisplayCheckbox(DisplayOption.SHOW_BRANCH_EVENTS);
         addDisplayCheckbox(DisplayOption.SHOW_DOMAIN_ARCHITECTURES);
         addDisplayCheckbox(DisplayOption.SHOW_MSA);
         addDisplayCheckbox(DisplayOption.SHOW_GENES);
@@ -1421,6 +1423,16 @@ final class ControlPanel extends JPanel implements ActionListener {
                 addJCheckBox(_show_msa_cb, ch_panel);
                 add(ch_panel);
                 break;
+            case SHOW_BRANCH_EVENTS:
+                _show_branch_events_cb = new JCheckBox(title);
+                _show_branch_events_cb.setToolTipText(
+                        "Write the events each branch states, such as mutations, along the branch: the first three, "
+                                + "then how many more. On a crowded tree \"Auto-hide Labels\" drops the ones that "
+                                + "would lie across a label, a number or another branch's events. Hover a node to "
+                                + "read up to ten; a tree with branch events is not re-rooted");
+                addJCheckBox(_show_branch_events_cb, ch_panel);
+                add(ch_panel);
+                break;
             case SHOW_GENES:
                 _show_genes_cb = new JCheckBox(title);
                 _show_genes_cb.setToolTipText(
@@ -1799,6 +1811,11 @@ final class ControlPanel extends JPanel implements ActionListener {
             fitWidth();
         }
         tp.repaint();
+    }
+
+    /** Whether the shared "Branch Events" checkbox is on -- what the CURRENT tab shows. */
+    boolean isShowBranchEvents() {
+        return ((_show_branch_events_cb != null) && _show_branch_events_cb.isSelected());
     }
 
     /** Whether the shared "Genome Regions" checkbox is on -- what the CURRENT tab shows. */
@@ -2323,6 +2340,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case SHOW_DOMAIN_ARCHITECTURES:     return _show_domain_architectures;
             case SHOW_MSA:                      return _show_msa_cb;
             case SHOW_GENES:                    return _show_genes_cb;
+            case SHOW_BRANCH_EVENTS:            return _show_branch_events_cb;
             case WRITE_BRANCH_LENGTH_VALUES:    return _write_branch_length_values;
             case SHOW_SEQ_NAMES:                return _show_seq_names;
             case SHOW_GENE_NAMES:               return _show_gene_names;
@@ -2361,6 +2379,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case SHOW_DOMAIN_ARCHITECTURES:      return isShowDomainArchitectures();
             case SHOW_MSA:                       return isShowMsa();
             case SHOW_GENES:                     return isShowGenes();
+            case SHOW_BRANCH_EVENTS:             return isShowBranchEvents();
             case WRITE_BRANCH_LENGTH_VALUES:     return isWriteBranchLengthValues();
             case SHOW_SEQ_NAMES:                 return isShowSeqNames();
             case SHOW_GENE_NAMES:                return isShowGeneNames();

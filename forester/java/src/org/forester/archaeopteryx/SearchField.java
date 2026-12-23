@@ -71,7 +71,7 @@ final class SearchField {
 
     enum Kind {
         ANY_TEXT, NDF_FIELD, PROPERTY, BRANCH_LENGTH, CONFIDENCE, CLADE_SIZE, NUM_CHILDREN, DEPTH, DISTANCE_TO_ROOT,
-        NODE_TYPE
+        NODE_TYPE, BRANCH_EVENTS
     }
 
     private final String  _label;
@@ -106,6 +106,15 @@ final class SearchField {
      *  {@link #datatypeIsNumeric(String)}). */
     static SearchField property( final String ref, final boolean numeric ) {
         return new SearchField( ref, numeric, Kind.PROPERTY, null, ref );
+    }
+
+    /**
+     * The events a node states of its branch ({@link BranchEventText}: mutations and the like), one value each --
+     * a text field offered when the tree has any, and read by {@link #anyText()} too. The other internal
+     * ({@code aptx:}) properties stay out of the search. As in Archaeopteryx.js (Christian, 2026-12-22).
+     */
+    static SearchField branchEvents() {
+        return new SearchField( "Branch Events", false, Kind.BRANCH_EVENTS, null, null );
     }
 
     /** The branch length (distance to parent), a numeric built-in. */
@@ -195,6 +204,7 @@ final class SearchField {
         final EnumSet<NDF> present = EnumSet.noneOf( NDF.class );
         boolean has_branch_length = false;
         boolean has_confidence = false;
+        boolean has_branch_events = false;
         // per property ref: [saw non-numeric datatype, saw numeric datatype, saw a value, all values numeric so far]
         final Map<String, boolean[]> prop_stats = new LinkedHashMap<>();
         final List<String> tmp = new ArrayList<>();
@@ -216,6 +226,9 @@ final class SearchField {
             }
             if ( !has_confidence && hasRealConfidence( node ) ) {
                 has_confidence = true;
+            }
+            if ( !has_branch_events && !BranchEventText.eventsOf( node ).isEmpty() ) {
+                has_branch_events = true;
             }
             if ( node.getNodeData().getProperties() != null ) {
                 for ( final Property p : node.getNodeData().getProperties().getProperties() ) {
@@ -245,6 +258,9 @@ final class SearchField {
             }
         }
         for ( final NDF n : TEXT_MENU_ORDER ) {
+            if ( ( n == NDF.MolecularSequence ) && has_branch_events ) {
+                out.add( branchEvents() ); // after the built-in text fields, before the sequence: as in the JS
+            }
             if ( present.contains( n ) ) {
                 out.add( ofNdf( n ) );
             }
@@ -354,6 +370,10 @@ final class SearchField {
                     collectNdfStrings( node, ndf, out );
                 }
                 collectVisiblePropertyStrings( node, out ); // so the default also finds custom annotation values
+                out.addAll( BranchEventText.eventsOf( node ) ); // ...and the events a branch states
+                break;
+            case BRANCH_EVENTS:
+                out.addAll( BranchEventText.eventsOf( node ) );
                 break;
             case NDF_FIELD:
                 collectNdfStrings( node, _ndf, out );

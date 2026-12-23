@@ -46,6 +46,38 @@ public final class LabelOccupancyTest {
         if ( o.claim( 120, 105, 30, 12 ) ) {
             fail( ok, "a partly overlapping box must be refused" );
         }
+        // (1b) isFree asks the same question and records nothing: asked twice of free space it says yes twice,
+        // and the space is still there for a claim; of taken space it says no; a box that merely touches is free
+        if ( !o.isFree( 300, 300, 30, 12 ) || !o.isFree( 300, 300, 30, 12 ) || !o.claim( 300, 300, 30, 12 ) ) {
+            fail( ok, "isFree must not record what it is asked" );
+        }
+        if ( o.isFree( 300, 300, 30, 12 ) || o.isFree( 320, 305, 30, 12 ) || o.isFree( 90, 95, 400, 400 ) ) {
+            fail( ok, "isFree must say no where a claim would be refused" );
+        }
+        if ( !o.isFree( 330, 300, 30, 12 ) || !o.isFree( 300, 312, 30, 12 ) || !o.isFree( 300, 300, 0, 12 )
+                || !o.isFree( Float.NaN, 300, 30, 12 ) ) {
+            fail( ok, "isFree must say yes where a claim would be granted" );
+        }
+        // (1c) a mark that grows keeps its place: the box it claimed, known by the count just before the claim,
+        // is not in its own way -- any other box still is
+        final LabelOccupancy grow = new LabelOccupancy();
+        grow.reset( 16 );
+        if ( ( grow.boxCount() != 0 ) || !grow.claim( 10, 10, 30, 12 ) || ( grow.boxCount() != 1 ) ) {
+            fail( ok, "boxCount must be the number the next recorded box gets" );
+        }
+        final int own = grow.boxCount();
+        if ( !grow.claim( 100, 100, 30, 12 ) || ( grow.boxCount() != 2 ) || grow.claim( 100, 100, 30, 12 )
+                || ( grow.boxCount() != 2 ) ) {
+            fail( ok, "a refused claim records no box" );
+        }
+        if ( grow.isFree( 95, 95, 60, 30 ) || !grow.isFree( 95, 95, 60, 30, own ) || grow.isFree( 95, 95, 60, 30, 0 )
+                || grow.isFree( 5, 5, 130, 120, own ) ) {
+            fail( ok, "isFree must leave out the one box it is told to, and no other" );
+        }
+        if ( grow.claim( 5, 5, 130, 120, own ) || !grow.claim( 95, 95, 60, 30, own ) || ( grow.boxCount() != 3 )
+                || grow.isFree( 140, 110, 10, 10, own ) ) {
+            fail( ok, "a claim that leaves out its own box is granted, recorded, and in the way of others" );
+        }
 
         // (2) ...but a box that merely ABUTS is not an overlap -- otherwise everything tightly packed would vanish
         if ( !o.claim( 130, 100, 30, 12 ) ) {

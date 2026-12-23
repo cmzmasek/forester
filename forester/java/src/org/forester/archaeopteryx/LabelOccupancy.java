@@ -88,6 +88,13 @@ final class LabelOccupancy {
      *         taken -- in which case nothing is recorded, so a rejected mark never blocks a later one
      */
     boolean claim(final float x, final float y, final float w, final float h) {
+        return claim(x, y, w, h, -1);
+    }
+
+    /** As {@link #claim(float, float, float, float)}, but the box numbered {@code ignore} (the value
+     *  {@link #boxCount()} had just before it was claimed) is not in the way: a mark that grows keeps the place
+     *  it has. A negative number ignores nothing. */
+    boolean claim(final float x, final float y, final float w, final float h, final int ignore) {
         if ((w <= 0) || (h <= 0)) {
             // Not a behavioural guard: under the strict comparisons below a zero-size box can never overlap
             // anything, so it would be granted anyway. What this avoids is RECORDING marks that reserve no
@@ -105,16 +112,8 @@ final class LabelOccupancy {
         final int col1 = (int) Math.floor((x + w) / _cell);
         final int row0 = (int) Math.floor(y / _cell);
         final int row1 = (int) Math.floor((y + h) / _cell);
-        for (int c = col0; c <= col1; ++c) {
-            for (int r = row0; r <= row1; ++r) {
-                for (int n = _grid.head(CellGrid.key(c, r)); n >= 0; n = _grid.next(n)) {
-                    final int i = _grid.item(n);
-                    if ((x < (_bx[i] + _bw[i])) && ((x + w) > _bx[i]) && (y < (_by[i] + _bh[i]))
-                            && ((y + h) > _by[i])) {
-                        return false;
-                    }
-                }
-            }
+        if (taken(x, y, w, h, col0, col1, row0, row1, ignore)) {
+            return false;
         }
         final int box = addBox(x, y, w, h);
         for (int c = col0; c <= col1; ++c) {
@@ -123,6 +122,40 @@ final class LabelOccupancy {
             }
         }
         return true;
+    }
+
+    private boolean taken(final float x, final float y, final float w, final float h, final int col0, final int col1,
+                          final int row0, final int row1, final int ignore) {
+        for (int c = col0; c <= col1; ++c) {
+            for (int r = row0; r <= row1; ++r) {
+                for (int n = _grid.head(CellGrid.key(c, r)); n >= 0; n = _grid.next(n)) {
+                    final int i = _grid.item(n);
+                    if ((i != ignore) && (x < (_bx[i] + _bw[i])) && ((x + w) > _bx[i]) && (y < (_by[i] + _bh[i]))
+                            && ((y + h) > _by[i])) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether {@link #claim} would grant the rectangle, WITHOUT recording it: for a mark that may still be drawn
+     * another way (a branch's numbers with or without its events).
+     */
+    boolean isFree(final float x, final float y, final float w, final float h) {
+        return isFree(x, y, w, h, -1);
+    }
+
+    /** As {@link #isFree(float, float, float, float)}, the box numbered {@code ignore} not counted. */
+    boolean isFree(final float x, final float y, final float w, final float h, final int ignore) {
+        if ((w <= 0) || (h <= 0) || !BranchObstacles.onCanvas(x) || !BranchObstacles.onCanvas(y)
+                || !BranchObstacles.onCanvas(w) || !BranchObstacles.onCanvas(h)) {
+            return true;
+        }
+        return !taken(x, y, w, h, (int) Math.floor(x / _cell), (int) Math.floor((x + w) / _cell),
+                (int) Math.floor(y / _cell), (int) Math.floor((y + h) / _cell), ignore);
     }
 
     private int addBox(final float x, final float y, final float w, final float h) {
@@ -141,6 +174,11 @@ final class LabelOccupancy {
     }
 
     /** For tests: how many marks have been placed this pass (a box spanning several cells still counts once). */
+    /** How many boxes are recorded: the number the next recorded box gets. */
+    int boxCount() {
+        return _box_count;
+    }
+
     int claimedCountForTest() {
         return _box_count;
     }

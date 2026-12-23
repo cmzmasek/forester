@@ -1333,6 +1333,13 @@ public final class DemoTreesTest {
         if ( stated != 6 ) {
             return note( "branch-events.xml should state 6 events on its branches, states " + stated );
         }
+        // ...and the pair for the "Branch Events" display: offered (and on) for the one, not for the twin; four
+        // branches state the six events, so four texts are drawn
+        if ( !AptxUtil.scanForDataPresence( events ).contains( DisplayOption.SHOW_BRANCH_EVENTS )
+                || AptxUtil.scanForDataPresence( events_none ).contains( DisplayOption.SHOW_BRANCH_EVENTS )
+                || ( BranchEventText.nodesWithEvents( events ).size() != 4 ) ) {
+            return note( "branch-events.xml must offer the Branch Events display for its 4 branches with events, its twin not" );
+        }
         final Phylogeny unrooted = load( "unrooted-node-data.xml" );
         if ( ( unrooted == null ) || !unrooted.isDeclaredUnrooted() || ( Rerooting.refusal( unrooted ) != null )
                 || ( Rerooting.internalNodesWithData( unrooted ) < 3 ) ) {

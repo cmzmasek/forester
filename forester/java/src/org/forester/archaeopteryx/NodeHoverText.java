@@ -294,6 +294,18 @@ final class NodeHoverText {
                 rows.add( at, Row.heading( "Events" ) );
             }
         }
+        // the events the node states of its branch (mutations): the first ten, then how many more
+        final java.util.List<String> branch_events = BranchEventText.eventsOf( n );
+        if ( !branch_events.isEmpty() ) {
+            rows.add( Row.heading( "Branch Events" ) );
+            final int shown = Math.min( BranchEventText.SHOWN_ON_HOVER, branch_events.size() );
+            for( int i = 0; i < shown; ++i ) {
+                rows.add( Row.line( String.valueOf( i + 1 ), branch_events.get( i ) ) );
+            }
+            if ( branch_events.size() > shown ) {
+                rows.add( Row.line( "", "+" + ( branch_events.size() - shown ) + " more" ) );
+            }
+        }
         if ( nd.isHasProperties() ) {
             final int at = rows.size();
             for( final Property p : nd.getProperties().getProperties() ) {

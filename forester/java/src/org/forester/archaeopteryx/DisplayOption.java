@@ -60,7 +60,11 @@ public enum DisplayOption {
     WRITE_BRANCH_LENGTH_VALUES( "Branch Length Values", DefaultState.OFF ),
     SHOW_TAX_RANK( "Taxonomy Rank", DefaultState.OFF ),
     DISPLAY_EXTERNAL_DATA( "Show External Data", DefaultState.ON ),
-    SHORTEN_LABELS( "Shorten Labels", DefaultState.ON );
+    SHORTEN_LABELS( "Shorten Labels", DefaultState.ON ),
+    // The events a file states for its branches (mutations read from an Auspice JSON or a bracket annotation,
+    // any aptx:branch_event), written along each branch. GUESS: a tree that states events opens with them shown,
+    // as in archaeopteryx.js; no other tree offers the checkbox.
+    SHOW_BRANCH_EVENTS( "Branch Events", DefaultState.GUESS );
 
     /** The default state of a display checkbox: ON / OFF, or GUESS (derived from the tree at load
      *  time, e.g. phylogram-vs-cladogram or whether confidence/event data is present). Replaces the

@@ -5182,7 +5182,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private void paintBranchDataRadial(final Graphics2D g, final PhylogenyNode node, final double mid_x,
                                        final double mid_y, final double branch_angle, final boolean to_pdf,
-                                       final boolean to_graphics_file) {
+                                       final boolean to_graphics_file, final int queue_index,
+                                       final boolean events_pass) {
         if (node.isRoot()) {
             return;
         }
@@ -5199,7 +5200,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final String length = (shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
                 && (node.getDistanceToParent() != PhylogenyDataUtil.BRANCH_LENGTH_DEFAULT))
                         ? FORMATTER_BRANCH_LENGTH.format(node.getDistanceToParent()) : "";
-        if (support.isEmpty() && length.isEmpty()) {
+        final String events = events_pass ? BranchEventText.onBranch(node) : ""; // (a pass made only under the switch)
+        if (events_pass ? events.isEmpty() : (support.isEmpty() && length.isEmpty())) {
             return;
         }
         g.setFont(getTreeFontSet().getSmallFont());
@@ -5218,27 +5220,77 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final FontMetrics fm = getTreeFontSet().getFontMetricsSmall();
         final double length_base = radialBranchNumberBaseline(flipped);
         final double support_base = radialBranchNumberBaseline(!flipped);
-        // ONE claim for the pair, covering both line boxes. Not one each: the occupancy map is axis-aligned in
+        // ONE claim for the branch's mark, covering its line boxes. Not one each: the occupancy map is axis-aligned in
         // DEVICE space, and on a diagonal branch the bounds of the two rotated boxes overlap heavily even though
         // the boxes themselves sit on opposite sides of the line -- so a branch's own support refused its own
         // length, and every support value on the canvas disappeared (measured). A branch's numbers are one mark.
-        double top = Double.MAX_VALUE, bottom = -Double.MAX_VALUE, box_w = 0;
-        // the same MAX metrics that place the baselines (radialBranchNumberBaseline), so each line box is flush
-        // against the branch: with the plain ascent/descent the box ended (maxDescent - descent) px short of the
-        // line and the reserved band and the ink could drift apart by that much (a review find, 2026-09-27)
-        if (!length.isEmpty()) {
-            top = Math.min(top, length_base - fm.getMaxAscent());
-            bottom = Math.max(bottom, length_base + fm.getMaxDescent());
-            box_w = Math.max(box_w, fm.stringWidth(length));
-        }
-        if (!support.isEmpty()) {
-            top = Math.min(top, support_base - fm.getMaxAscent());
-            bottom = Math.max(bottom, support_base + fm.getMaxDescent());
-            box_w = Math.max(box_w, fm.stringWidth(support));
-        }
-        final double box_h = bottom - top;
-        final double cy = (top + bottom) / 2.0; // the pair's centre, off the branch line when only one is drawn
         final double sin = Math.sin(m), cos = Math.cos(m);
+        double[] mark = null; // the numbers' line boxes: top, bottom, width, and their ink's top and bottom
+        if (!length.isEmpty() || !support.isEmpty()) {
+            double t = Double.MAX_VALUE, b = -Double.MAX_VALUE, w = 0;
+            // the same MAX metrics that place the baselines (radialBranchNumberBaseline), so each line box is flush
+            // against the branch: with the plain ascent/descent the box ended (maxDescent - descent) px short of the
+            // line and the reserved band and the ink could drift apart by that much (a review find, 2026-09-27)
+            if (!length.isEmpty()) {
+                t = Math.min(t, length_base - fm.getMaxAscent());
+                b = Math.max(b, length_base + fm.getMaxDescent());
+                w = Math.max(w, fm.stringWidth(length));
+            }
+            if (!support.isEmpty()) {
+                t = Math.min(t, support_base - fm.getMaxAscent());
+                b = Math.max(b, support_base + fm.getMaxDescent());
+                w = Math.max(w, fm.stringWidth(support));
+            }
+            // A digits-only number's ink stops at the baseline and starts at the digits' cap height; a bracket or
+            // a slash in a support label reaches the whole line box, and gets it.
+            final String upper = flipped ? support : length; // the number on the local -y side of the branch
+            final String lower = flipped ? length : support;
+            final String at_top = upper.isEmpty() ? lower : upper;
+            final String at_bottom = lower.isEmpty() ? upper : lower;
+            mark = new double[] { t, b, w, t + (digitsOnly(at_top) ? (fm.getMaxAscent() - digitCapHeight(fm)) : 0),
+                    b - (digitsOnly(at_bottom) ? fm.getMaxDescent() : 0) };
+        }
+        // THE BRANCH'S EVENTS (the "Branch Events" switch) are part of the same mark, for the reason given above:
+        // on the length's side of the line, flush against it or a line clear of the length. They are decided in a
+        // SECOND pass over the queue, when every branch's numbers have their place (an earlier branch's events
+        // must not cost a later branch its support value): the mark grows to hold them only where the larger mark
+        // is clear of everything but the place it has (a foreign branch, a drawn label, a mark already placed);
+        // where it is not, or the numbers themselves found no room, the events are left out.
+        if (events_pass) {
+            final int own = _queued_number_state[queue_index];
+            final double events_base = length_base + (length.isEmpty() ? 0 : (flipped ? fm.getHeight() : -fm.getHeight()));
+            final double e_top = events_base - fm.getMaxAscent();
+            final double e_bottom = events_base + fm.getMaxDescent();
+            final double e_w = fm.stringWidth(events);
+            final double[] both = (mark == null) ? new double[] { e_top, e_bottom, e_w, e_top, e_bottom }
+                    : new double[] { Math.min(mark[0], e_top), Math.max(mark[1], e_bottom), Math.max(mark[2], e_w),
+                            flipped ? mark[3] : e_top, flipped ? e_bottom : mark[4] };
+            if (((mark != null) && (own == NUMBERS_REFUSED)) || !radialMarkFree(node, mid_x, mid_y, m, both, own)) {
+                ++_branch_events_refused;
+                return;
+            }
+            final double e_h = both[1] - both[0];
+            final double e_cy = (both[0] + both[1]) / 2.0;
+            final double e_rot_w = Math.abs(both[2] * cos) + Math.abs(e_h * sin);
+            final double e_rot_h = Math.abs(both[2] * sin) + Math.abs(e_h * cos);
+            final float e_x = (float) ((mid_x - (e_cy * sin)) - (e_rot_w / 2));
+            final float e_y = (float) ((mid_y + (e_cy * cos)) - (e_rot_h / 2));
+            _number_occupancy.claim(e_x, e_y, (float) e_rot_w, (float) e_rot_h, own);
+            if ((_radial_visible != null) && !_radial_visible.intersects(e_x - 4, e_y - 4, e_rot_w + 8, e_rot_h + 8)) {
+                return;
+            }
+            final AffineTransform saved = g.getTransform();
+            g.rotate(m, mid_x, mid_y);
+            g.setColor(branchEventColor(node, to_pdf, to_graphics_file));
+            TreePanel.drawString(events, (float) (mid_x - (fm.stringWidth(events) / 2.0)), (float) (mid_y + events_base),
+                    g);
+            g.setTransform(saved);
+            branchEventDrawn(node, e_x, e_y, (float) e_rot_w, (float) e_rot_h);
+            return;
+        }
+        final double top = mark[0], bottom = mark[1], box_w = mark[2], ink_top = mark[3], ink_bottom = mark[4];
+        final double box_h = bottom - top;
+        final double cy = (top + bottom) / 2.0; // the mark's centre, off the branch line when one side is empty
         final double rot_w = Math.abs(box_w * cos) + Math.abs(box_h * sin);
         final double rot_h = Math.abs(box_w * sin) + Math.abs(box_h * cos);
         final float claim_x = (float) ((mid_x - (cy * sin)) - (rot_w / 2));
@@ -5246,15 +5298,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         // A branch is an obstacle exactly as another number is (BranchObstacles): the INK band -- not the line
         // box, which carries 3-5 px of air -- against every line of every OTHER branch, under the same switch as
         // the number-vs-number claim, so with auto-hide off everything is drawn. Asked before claiming, so a
-        // refused number never reserves space against a later one. A digits-only number's ink stops at the
-        // baseline and starts at the digits' cap height; a bracket or a slash in a support label reaches the
-        // whole line box, and gets it.
-        final String upper = flipped ? support : length; // the number on the local -y side of the branch
-        final String lower = flipped ? length : support;
-        final String at_top = upper.isEmpty() ? lower : upper;
-        final String at_bottom = lower.isEmpty() ? upper : lower;
-        final double ink_top = top + (digitsOnly(at_top) ? (fm.getMaxAscent() - digitCapHeight(fm)) : 0);
-        final double ink_bottom = bottom - (digitsOnly(at_bottom) ? fm.getMaxDescent() : 0);
+        // refused number never reserves space against a later one.
         final boolean clear_of_branches = !autoHideCrowdedData() || !_branch_obstacles.crosses(node.getId(), mid_x,
                 mid_y, m, box_w / 2.0, ink_top, ink_bottom, BRANCH_INK_MARGIN_PX);
         // ...and of the tip labels drawn this pass (names outrank numbers, and the labels are painted first)
@@ -5271,8 +5315,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             ++_numbers_off_labels;
             noteMarkDepth(node, false);
         }
+        final int boxes_before = _number_occupancy.boxCount();
         final boolean granted = clear_of_branches && clear_of_labels
                 && claimNumberSpace(node, claim_x, claim_y, (float) rot_w, (float) rot_h);
+        if (_queued_number_state != null) {
+            _queued_number_state[queue_index] = !granted ? NUMBERS_REFUSED
+                    : ((_number_occupancy.boxCount() > boxes_before) ? boxes_before : NUMBERS_NONE);
+        }
         if (_radial_number_claims != null) {
             _radial_number_claims.put(Long.valueOf(node.getId()), new float[] { claim_x, claim_y, (float) rot_w,
                     (float) rot_h, (float) mid_x, (float) mid_y, (float) m, (float) box_w, (float) top,
@@ -5303,6 +5352,29 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setTransform(saved);
     }
 
+    /** Whether a radial branch mark -- { top, bottom, width, ink top, ink bottom } in the frame turned to the
+     *  branch at angle {@code m} round its middle -- would be drawn: always with Auto-hide off, else where it is
+     *  clear of every other branch, of the labels drawn and of the marks placed -- the box numbered {@code own}
+     *  (the branch's own numbers, which the mark grows from) not counted. Records nothing. */
+    private boolean radialMarkFree(final PhylogenyNode node, final double mid_x, final double mid_y, final double m,
+                                   final double[] mark, final int own) {
+        if (!autoHideCrowdedData()) {
+            return true;
+        }
+        final double sin = Math.sin(m), cos = Math.cos(m);
+        final double box_h = mark[1] - mark[0];
+        final double cy = (mark[0] + mark[1]) / 2.0;
+        final double ink_cy = (mark[3] + mark[4]) / 2.0;
+        final double rot_w = Math.abs(mark[2] * cos) + Math.abs(box_h * sin);
+        final double rot_h = Math.abs(mark[2] * sin) + Math.abs(box_h * cos);
+        return !_branch_obstacles.crosses(node.getId(), mid_x, mid_y, m, mark[2] / 2.0, mark[3], mark[4],
+                BRANCH_INK_MARGIN_PX)
+                && !_label_occupancy.overlaps(mid_x - (ink_cy * sin), mid_y + (ink_cy * cos), mark[2] / 2.0,
+                        (mark[4] - mark[3]) / 2.0, m)
+                && _number_occupancy.isFree((float) ((mid_x - (cy * sin)) - (rot_w / 2)),
+                        (float) ((mid_y + (cy * cos)) - (rot_h / 2)), (float) rot_w, (float) rot_h, own);
+    }
+
     /**
      * Where a radial branch number's baseline sits relative to its branch line, in the frame rotated to the branch:
      * the text's LINE box FLUSH against the line, on the local +y side ({@code below}) or the local -y side. The
@@ -5312,6 +5384,185 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     private double radialBranchNumberBaseline(final boolean below) {
         return below ? getTreeFontSet().getSmallMaxAscent() : -getTreeFontSet().getSmallMaxDescent();
+    }
+
+    // ---- branch events ------------------------------------------------------------------------------------------
+    // The events a node states of its branch (BranchEventText: mutations and the like), written along the branch
+    // in the small font under the "Branch Events" switch: the first three, then how many more. A mark like the
+    // branch numbers, and thinned by their rule: it claims its place in the numbers' map in paint order (the tree's
+    // own, root first) and is left out where a tip label, a number or another branch's events are in its way, in a
+    // radial layout a foreign branch too. It reserves no room in the layout. Joint with archaeopteryx.js in WHAT a
+    // branch shows; where it stands is each program's own.
+
+    /** Test hook: when on, every event text DRAWN by a paint is recorded by node id as { x, y, w, h } (the box
+     *  claimed, in device coordinates) -- see {@link #branchEventBoxesForTest()}. */
+    private java.util.Map<Long, float[]> _branch_event_boxes = null;
+    private int                          _branch_events_refused;
+
+    final void recordBranchEventBoxesForTest(final boolean on) {
+        _branch_event_boxes = on ? new java.util.LinkedHashMap<Long, float[]>() : null;
+        _branch_events_refused = 0;
+    }
+
+    final java.util.Map<Long, float[]> branchEventBoxesForTest() {
+        return _branch_event_boxes;
+    }
+
+    /** Test hook: how many event texts the paints since the last {@link #recordBranchEventBoxesForTest} left out. */
+    final int branchEventsRefusedForTest() {
+        return _branch_events_refused;
+    }
+
+    /** Whether the tree this tab navigates from -- the whole tree, also in a subtree view -- states branch events. */
+    final boolean wholeTreeHasBranchEvents() {
+        return Rerooting.hasBranchEvents(wholeTree());
+    }
+
+    private boolean isRectangularFamily() {
+        return (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
+                || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.ROUNDED)
+                || (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.EURO_STYLE);
+    }
+
+    private Color branchEventColor(final PhylogenyNode node, final boolean to_pdf, final boolean to_graphics_file) {
+        final boolean bw = (to_pdf || to_graphics_file) && getOptions().isExportBlackAndWhite();
+        return dimNonMatch(inkColor(to_pdf, to_graphics_file, getTreeColorSet().getSequenceColor()),
+                isInFoundNodes(node), bw);
+    }
+
+    private void branchEventDrawn(final PhylogenyNode node, final float x, final float y, final float w,
+                                  final float h) {
+        if (_branch_event_boxes != null) {
+            _branch_event_boxes.put(Long.valueOf(node.getId()), new float[] { x, y, w, h });
+        }
+    }
+
+    // In the rectangular layouts the events are written AFTER the whole tree, from a queue in the tree's own order
+    // (root side first): every name and every number has its place by then, whichever node it belongs to, and an
+    // event text takes only what they left (a review find, 2026-12-23: written inline, an ancestor's events took
+    // the place of a later branch's support value, and a later node's name was printed across them). The root's
+    // are not written in any layout: beside the root they would stand on a child's branch and read as its own.
+    private final ArrayList<PhylogenyNode> _event_queue                   = new ArrayList<PhylogenyNode>();
+    private final OrientedOccupancy        _vertical_tip_label_occupancy = new OrientedOccupancy();
+    private float                          _event_canvas_right;
+
+    private void queueBranchEvents(final PhylogenyNode node) {
+        if (shows(DisplayOption.SHOW_BRANCH_EVENTS) && isRectangularFamily() && !node.isRoot()) {
+            _event_queue.add(node);
+        }
+    }
+
+    private void paintQueuedBranchEvents(final Graphics2D g, final boolean vertical, final boolean to_pdf,
+                                         final boolean to_graphics_file) {
+        for (final PhylogenyNode node : _event_queue) {
+            if (vertical) {
+                paintBranchEventsRightVertical(g, node, to_pdf, to_graphics_file);
+            } else {
+                paintBranchEvents(g, node, to_pdf, to_graphics_file);
+            }
+        }
+    }
+
+    /** Root top / bottom: the place a tip's drawn label takes, for the events to stay clear of (only asked for
+     *  while events are shown and Auto-hide is on). The tilted label runs from its pivot at the label angle; the
+     *  upright one is centred under (root top) or over (root bottom) the tip. */
+    private void noteVerticalTipLabel(final PhylogenyNode node) {
+        if (!shows(DisplayOption.SHOW_BRANCH_EVENTS) || !autoHideCrowdedData() || !isRectangularFamily()) {
+            return;
+        }
+        final double w = tipLabelTextWidth(node);
+        if (w <= 0) {
+            return;
+        }
+        final Point2D.Double p = new Point2D.Double(labelTextStartX(node), node.getYcoord());
+        _orientation_R.transform(p, p);
+        final double fh = getFontMetricsForLargeDefaultFont().getHeight();
+        final double angle = tipLabelAngle();
+        if (effectiveTipLabelDirection() == Options.TIP_LABEL_DIRECTION.HORIZONTAL) {
+            final double away = (getTreeOrientation() == Options.TREE_ORIENTATION.ROOT_BOTTOM) ? -1 : 1;
+            _vertical_tip_label_occupancy.place(p.x, p.y + (away * fh), w / 2.0, fh, 0);
+        } else {
+            _vertical_tip_label_occupancy.place(p.x + ((w / 2.0) * Math.cos(angle)), p.y + ((w / 2.0) * Math.sin(angle)),
+                    w / 2.0, fh / 2.0, angle);
+        }
+    }
+
+    /**
+     * Rectangular, root left: on the line above the branch, from the branch's start -- after the branch-length
+     * value where that is written.
+     */
+    private void paintBranchEvents(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
+                                   final boolean to_graphics_file) {
+        final String text = BranchEventText.onBranch(node);
+        if (text.isEmpty()) {
+            return;
+        }
+        final FontMetrics fm = getTreeFontSet().getFontMetricsSmall();
+        float x = node.getParent().getXcoord() + branchLengthTextOffset();
+        if (shouldWriteBranchLength(node)) {
+            x += fm.stringWidth(FORMATTER_BRANCH_LENGTH.format(node.getDistanceToParent()) + "  ");
+        }
+        final float baseline = node.getYcoord() - getTreeFontSet().getSmallMaxDescent();
+        final float w = fm.stringWidth(text);
+        final float h = fm.getHeight();
+        // a name outranks an event: every internal node's name placed by this paint (with Auto-hide off no name is
+        // placed, so nothing is in the way); and a text that would leave the canvas is not written at all
+        final boolean name_in_way = _internal_name_occupancy.overlaps(x + (w / 2.0),
+                baseline - ((fm.getMaxAscent() - fm.getMaxDescent()) / 2.0), w / 2.0,
+                (fm.getMaxAscent() + fm.getMaxDescent()) / 2.0, 0);
+        if (name_in_way || ((x + w) > _event_canvas_right) || tipLabelInWayOfNumber(text, x, baseline, w)
+                || !claimNumberSpace(node, x, node.getYcoord() - h, w, h)) {
+            ++_branch_events_refused;
+            return;
+        }
+        if ((_paint_visible != null) && !_paint_visible.intersects(x - 2, node.getYcoord() - (2.0 * h), w + 4, 3.0 * h)) {
+            return; // it has its place; nothing to draw out of view
+        }
+        g.setFont(getTreeFontSet().getSmallFont());
+        g.setColor(branchEventColor(node, to_pdf, to_graphics_file));
+        TreePanel.drawString(text, x, baseline, g);
+        branchEventDrawn(node, x, node.getYcoord() - h, w, h);
+    }
+
+    /**
+     * Root top / bottom: horizontal, to the right of the (on-screen vertical) branch at its middle, on the line
+     * under the support / length written there ({@link #paintBranchDataRightVertical}), or on their line where
+     * the branch has neither. Left out where an internal node's name or a tip's label is in the way (Auto-hide),
+     * or where the text would leave the canvas.
+     */
+    private void paintBranchEventsRightVertical(final Graphics2D g, final PhylogenyNode node, final boolean to_pdf,
+                                                final boolean to_graphics_file) {
+        final String text = BranchEventText.onBranch(node);
+        if (text.isEmpty()) {
+            return;
+        }
+        final Point2D.Double mid = new Point2D.Double((node.getParent().getXcoord() + node.getXcoord()) / 2.0,
+                node.getYcoord());
+        _orientation_R.transform(mid, mid);
+        final FontMetrics fm = getTreeFontSet().getFontMetricsSmall();
+        final float h = fm.getHeight();
+        final boolean numbers = isShowConfidenceValuesForNode(node) || shouldWriteBranchLength(node);
+        final float baseline = (float) ((mid.y + (getTreeFontSet().getSmallMaxAscent() / 2.0)) - 1) + (numbers ? h : 0);
+        final float x = (float) (mid.x + VERTICAL_BRANCH_LABEL_PAD);
+        final float w = fm.stringWidth(text);
+        final float top = baseline - getTreeFontSet().getSmallMaxAscent();
+        // (both name maps are in the base frame, as this text is; with Auto-hide off they hold nothing)
+        final boolean label_in_way = _internal_name_occupancy.overlaps(x + (w / 2.0), top + (h / 2.0), w / 2.0, h / 2.0, 0)
+                || _vertical_tip_label_occupancy.overlaps(x + (w / 2.0), top + (h / 2.0), w / 2.0, h / 2.0, 0);
+        if (label_in_way || ((x + w) > _event_canvas_right) || !claimNumberSpace(node, x, top, w, h)) {
+            ++_branch_events_refused;
+            return;
+        }
+        if ((_paint_visible_device != null) && !_paint_visible_device.intersects(x - 2, top - h, w + 10, 3.0 * h)) {
+            return;
+        }
+        final AffineTransform saved = g.getTransform();
+        g.setTransform(_orientation_base_transform);
+        g.setFont(getTreeFontSet().getSmallFont());
+        g.setColor(branchEventColor(node, to_pdf, to_graphics_file));
+        TreePanel.drawString(text, x, baseline, g);
+        g.setTransform(saved);
+        branchEventDrawn(node, x, top, w, h);
     }
 
     /** Internal-node label for a VERTICAL orientation: horizontal, RIGHT-ALIGNED so it ends just LEFT of the branch,
@@ -6353,10 +6604,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 } else if (isShowConfidenceValuesForNode(node)) {
                     paintConfidenceValues(g, node, to_pdf, to_graphics_file);
                 }
+                queueBranchEvents(node);
             }
             return;
         }
         if (!_lod_layout_pass) {
+            queueBranchEvents(node); // written after the whole tree: every name and number outranks them
             if (node.isExternal()) {
                 ++_external_node_index;
             }
@@ -6460,6 +6713,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 if (isAlignedTipLabel(node)) {
                     drawConnection(node.getXcoord(), labelTextStartX(node), node.getYcoord(), 5, 20, g);
                 }
+                noteVerticalTipLabel(node);
                 if (effectiveTipLabelDirection() == Options.TIP_LABEL_DIRECTION.HORIZONTAL) {
                     // UPRIGHT tip label, centred under (root-top) / over (root-bottom) the tip -- the cleanest look for
                     // short names / sparse trees, and the one a rotated-bitmap export can't produce (its text tilts).
@@ -24363,6 +24617,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _branch_obstacles.reset(cell * 2f); // cells about the size of a number's box, so a query touches a few
         _label_occupancy.reset(cell * 2f);
         _internal_name_occupancy.reset(cell * 2f);
+        _vertical_tip_label_occupancy.reset(cell * 2f);
         _band_name_occupancy.reset(cell * 2f);
         _internal_names_refused = 0;
         _band_names_refused = 0;
@@ -24572,6 +24827,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean skip_unseen = (_paint_visible != null)
                     && (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR)
                     && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
+                    && !shows(DisplayOption.SHOW_BRANCH_EVENTS) // they claim space as the numbers do
                     && (getOptions().getSupportVisualization() == Options.SUPPORT_VISUALIZATION.NONE)
                     && !_record_mark_depths;
             final boolean hide = shows(DisplayOption.DYNAMICALLY_HIDE_DATA) && (dynamic_hiding_factor > 1);
@@ -24594,7 +24850,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // branch and whose labels are tilted (paintBranchDataRightVertical).
             _tl_on = !vertical && !_no_number_label_rule_for_test && autoHideCrowdedData()
                     && isShowExternalDataForThisTab()
-                    && (shows(DisplayOption.WRITE_CONFIDENCE_VALUES) || shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES));
+                    && (shows(DisplayOption.WRITE_CONFIDENCE_VALUES) || shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
+                            || shows(DisplayOption.SHOW_BRANCH_EVENTS));
             if (_tl_refused_for_test != null) {
                 _tl_refused_for_test.clear();
             }
@@ -24615,7 +24872,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             // The support values' claims are remembered from paint to paint -- where nothing else claims into the
             // numbers' map (no branch-length values) and no test records the marks' depths.
             startNumberClaimMemo(!to_pdf && !to_graphics_file && !shows(DisplayOption.WRITE_BRANCH_LENGTH_VALUES)
-                    && !_record_mark_depths && !_no_claim_memo_for_test);
+                    && !shows(DisplayOption.SHOW_BRANCH_EVENTS) && !_record_mark_depths && !_no_claim_memo_for_test);
             try {
                 for (int i = 0; i < _nodes_in_preorder.length; ++i) {
                     _paint_index = i;
@@ -24645,7 +24902,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                             disallow_shortcutting,
                             out_of_view);
                 }
+                _paint_index = -1;
+                _event_canvas_right = ((to_pdf || to_graphics_file) && (graphics_file_width > 0))
+                        ? (graphics_file_x + graphics_file_width) : getWidth();
+                paintQueuedBranchEvents(g, vertical, to_pdf, to_graphics_file);
             } finally {
+                _event_queue.clear();
                 _claim_memo_on = false;
                 _tl_on = false;
                 _lod_no_branches = false;
@@ -25862,6 +26124,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private PhylogenyNode[] _queued_number_nodes = new PhylogenyNode[256];
     private double[]        _queued_number_geometry = new double[256 * 3]; // mid_x, mid_y, branch angle
     private int             _queued_number_count;
+    // while events are shown: what the numbers' pass decided per queued branch -- the number of the box its
+    // numbers claimed, or that it wrote none (or none that holds a place: Auto-hide off), or that they were refused
+    private int[]           _queued_number_state;
+    private static final int NUMBERS_NONE    = -1;
+    private static final int NUMBERS_REFUSED = -2;
 
     private void queueRadialBranchData(final PhylogenyNode node, final double mid_x, final double mid_y,
                                        final double angle) {
@@ -25879,10 +26146,22 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** Paints the numbers queued by this pass's radial painter, in its order, and lets go of the nodes. */
     private void paintQueuedRadialBranchData(final Graphics2D g, final boolean to_pdf,
                                              final boolean to_graphics_file) {
-        for (int i = 0; i < _queued_number_count; ++i) {
-            paintBranchDataRadial(g, _queued_number_nodes[i], _queued_number_geometry[i * 3],
-                    _queued_number_geometry[(i * 3) + 1], _queued_number_geometry[(i * 3) + 2], to_pdf,
-                    to_graphics_file);
+        final boolean events = shows(DisplayOption.SHOW_BRANCH_EVENTS);
+        if (events) {
+            if ((_queued_number_state == null) || (_queued_number_state.length < _queued_number_count)) {
+                _queued_number_state = new int[_queued_number_nodes.length];
+            }
+            java.util.Arrays.fill(_queued_number_state, 0, _queued_number_count, NUMBERS_NONE);
+        } else {
+            _queued_number_state = null;
+        }
+        // the numbers first, every branch's; then the events, for the places the numbers left
+        for (int pass = 0; pass < (events ? 2 : 1); ++pass) {
+            for (int i = 0; i < _queued_number_count; ++i) {
+                paintBranchDataRadial(g, _queued_number_nodes[i], _queued_number_geometry[i * 3],
+                        _queued_number_geometry[(i * 3) + 1], _queued_number_geometry[(i * 3) + 2], to_pdf,
+                        to_graphics_file, i, pass == 1);
+            }
         }
         java.util.Arrays.fill(_queued_number_nodes, 0, _queued_number_count, null); // hold no tree between paints
         _queued_number_count = 0;
