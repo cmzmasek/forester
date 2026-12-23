@@ -60,7 +60,7 @@ final class KeyboardShortcuts {
         final List<ShortcutGroup> groups = new ArrayList<>();
         groups.add( new ShortcutGroup( "View & navigation", List.of(
                 new Shortcut( "Arrow keys", "Scroll the view" ),
-                new Shortcut( "Home  /  Esc", "Fit the whole tree to the window" ),
+                new Shortcut( "Home  /  Esc  /  " + ALT + "C", "Fit the whole tree to the window" ),
                 new Shortcut( "Page Up  /  Page Down", "Increase / decrease the font size" ) ) ) );
         groups.add( new ShortcutGroup( "Zoom", List.of(
                 new Shortcut( ALT + "↑  /  " + ALT + "↓", "Zoom in / out vertically" ),
@@ -68,7 +68,8 @@ final class KeyboardShortcuts {
                 new Shortcut( ALT + "+  /  " + ALT + "−", "Zoom in / out (both axes)" ),
                 new Shortcut( ALT + SHIFT + "+  /  " + ALT + SHIFT + "−", "Increase / decrease the font size" ) ) ) );
         groups.add( new ShortcutGroup( "Layout", List.of(
-                new Shortcut( ALT + "W", "Fit the tree width to the window" ),
+                new Shortcut( ALT + "W", "Fit the tree's width to the window (root top / bottom: its height; "
+                        + "circular / unrooted: flip the label direction)" ),
                 new Shortcut( ALT + "E", "Expand vertically so labels stop overlapping" ),
                 new Shortcut( ALT + "O", "Order (ladderize) the subtrees" ),
                 new Shortcut( ALT + "U", "Uncollapse all collapsed clades" ),

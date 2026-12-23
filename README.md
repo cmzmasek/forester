@@ -20,9 +20,8 @@ for phylogenetic trees.
 >
 > Native installers (macOS `.dmg`, Windows `.msi`, Linux `.deb`) bundle a Java
 > runtime, so there is nothing else to install. The Archaeopteryx **source code**
-> lives in *this* repository (under
-> [`forester/java/src/org/forester/archaeopteryx/`](forester/java/src/org/forester/archaeopteryx));
-> the links above are its user-facing front door and full documentation.
+> lives in *this* repository, under
+> [`forester/java/src/org/forester/archaeopteryx/`](forester/java/src/org/forester/archaeopteryx).
 
 > ### 🧬 Need a tree to look at?
 >
@@ -51,13 +50,12 @@ What's in forester
   BEAST, MrBayes, FigTree, TreeTime and Nextstrain (support values, node ages and
   dates, traits, colors) **by default**; call
   `setParseBeastStyleExtendedTags(false)` on the parser to keep each annotation
-  as a plain `nh:comment` property instead, as earlier versions did. The phyloXML
-  schema is bundled in this repository under `forester/resources/phyloxml_schema/`; the `phyloxml.org`
-  domain is no longer under the format authors' control and should not be used
-  as a source for it. A `Phylogeny` writes itself back out with
-  `toNewHampshire()`, `toNewHampshireX()`, `toNexus()` and `toPhyloXML(level)`;
-  `toAscii()` draws it instead, as plain ASCII for a terminal, which is a quicker
-  way to see what you just parsed than opening a viewer:
+  as a plain `nh:comment` property instead. The phyloXML schema is in this
+  repository under `forester/resources/phyloxml_schema/`; the `phyloxml.org`
+  domain is not under the format authors' control and must not be used as a
+  source for it. A `Phylogeny` writes itself back out with `toNewHampshire()`,
+  `toNewHampshireX()`, `toNexus()` and `toPhyloXML(level)`; `toAscii()` draws it
+  as plain ASCII for a terminal:
 
   ```
   +-- Archosauria
@@ -69,11 +67,9 @@ What's in forester
         `-- Saurischia
   ```
 
-  Structure and names only — a node is named the way `toNewHampshire()` would name
-  it, so a tree carrying its identity in `<taxonomy>` or `<sequence>` rather than
-  in `<name>` still reads. It refuses a tree of more than
-  `Phylogeny.MAX_ASCII_EXTERNAL_NODES` (1000) tips, or one that many nodes deep,
-  rather than flooding a terminal.
+  Structure and names only; a node is named as `toNewHampshire()` would name it.
+  It refuses a tree of more than `Phylogeny.MAX_ASCII_EXTERNAL_NODES` (1000)
+  tips, or one that many nodes deep.
 - **SDI / GSDI / GSDIR** (`org.forester.sdi`) — speciation–duplication inference:
   reconcile a gene tree against a species tree to infer gene duplications and
   speciations.
@@ -99,9 +95,8 @@ java -cp forester.jar org.forester.application.gsdi
 (run with no arguments for usage). Building the jar is described under
 [For Developers](#for-developers).
 
-**`aptx_render`** is the odd one out: rather than analysing a tree it draws one,
-using the same renderer and exporters as Archaeopteryx, so a script produces the
-figure the window would have shown.
+**`aptx_render`** draws a tree with the same renderer and exporters as
+Archaeopteryx, so a script produces the figure the window would show.
 
 ```
 java -cp forester.jar org.forester.application.aptx_render \
@@ -112,9 +107,8 @@ The output format comes from the file extension (`.pdf`, `.svg`, `.eps`, `.png`,
 `.jpg`, `.tiff`). The render starts from documented defaults, the figure saved with a
 phyloXML tree (`-nofigure` ignores it) and the options you pass — never from settings
 saved by the Archaeopteryx GUI — so the same command yields the same figure on any
-machine. It does need a *display*, even though no
-window is shown, because Archaeopteryx's display settings live in its control
-panel; on a headless server run it under `xvfb-run`. The full option list is in
+machine. It needs a *display*, though no window is shown; on a headless server
+run it under `xvfb-run`. The full option list is in
 the [Archaeopteryx user manual](https://github.com/cmzmasek/archaeopteryx#rendering-figures-from-the-command-line),
 or run it with `-help`.
 
@@ -138,7 +132,7 @@ If you use **phyloXML** or the forester libraries, please cite:
 
 For **Archaeopteryx**, see the citation information at
 <https://github.com/cmzmasek/archaeopteryx> (a dedicated publication is in
-preparation; a Zenodo DOI provides a stable, versioned citation).
+preparation).
 
 
 License
@@ -160,8 +154,7 @@ cd forester
 ### Prerequisites
 
 - **JDK 21 or newer** — the build targets `release 21`; an older JDK fails with
-  *"release version 21 not supported"*. (Building the Archaeopteryx installers
-  needs a JDK, not just a JRE, because it uses the JDK's `jpackage`.)
+  *"release version 21 not supported"*.
 - **Apache Ant**.
 
 All Java library dependencies (FlatLaf, OpenPDF, Apache Commons Codec, OpenChart,
@@ -196,13 +189,13 @@ libraries on the classpath:
 java -Duser.dir="$(pwd)" -cp "forester/java/classes:forester/java/resources/*" org.forester.test.Test
 ```
 
-It prints `Failed tests: 0` on success. Many of its tests drive the Archaeopteryx
-window, so run it with a display: without one (headless, as on a CI server) those
-tests pass without doing anything. GitHub runs it on every push to master on Linux, under a
+Its last lines count the successful and the failed tests. Many tests drive the
+Archaeopteryx window, so run it with a display: without one those tests pass
+without doing anything. GitHub runs it on every push to master, on Linux under a
 virtual display (`xvfb-run`) with and without a window manager, and on Windows
 (`.github/workflows/test-suite.yml`). On a high-resolution (Retina) screen add
-`-Dsun.java2d.uiScale=1`, which one label-spacing test needs. Any test class also runs on
-its own (the tests are kept out of the shipped jar), for example:
+`-Dsun.java2d.uiScale=1`. Any test class also runs on its own (the tests are
+kept out of the jar), for example:
 
 ```
 java -Duser.dir="$(pwd)" -cp "forester/java/classes:forester/java/resources/*" org.forester.archaeopteryx.CladeBoxesTest
@@ -211,120 +204,53 @@ java -Duser.dir="$(pwd)" -cp "forester/java/classes:forester/java/resources/*" o
 New or changed code should come with tests — see the existing `*Test` classes for
 the established patterns.
 
-### Packaging the Archaeopteryx installers, and Continuous Integration
+### Installers and continuous integration
 
-The native Archaeopteryx installers are produced with the JDK's **`jpackage`**,
-which bundles a trimmed Java runtime with the app.
-
-#### Building an installer locally
-
-`jpackage` only builds an installer for the **OS it runs on**, so on macOS you can
-build the mac artifacts locally, from `forester/java`:
+The Archaeopteryx installers are built with the JDK's **`jpackage`**, which
+bundles a Java runtime with the app. `jpackage` builds only for the system it
+runs on. On macOS, from `forester/java`:
 
 ```
-ant jpackage-dmg          # -> dist/Archaeopteryx-<version>.dmg (via a self-contained .app)
-ant jpackage-app-image    # -> dist/Archaeopteryx.app only (no .dmg)
+ant jpackage-dmg          # -> dist/Archaeopteryx-<version>.dmg
+ant jpackage-app-image    # -> dist/Archaeopteryx.app only
 ```
 
-Output goes to `forester/java/dist/` (git-ignored). The Ant targets:
+The version comes from `AptxConstants.java`. macOS and Windows reject a bundle
+version with a leading zero, so the bundle's is written without the leading `0.`
+(`0.11.218` → `11.218`); the app's `Info.plist` and the file names carry the real
+one. The icons are in `archaeopteryx_icon_assets/`.
 
-- parse the version from `AptxConstants.java` (the single source of truth);
-- **map the version** for the bundle: macOS and Windows reject a leading-zero
-  major, so the bundle version strips a leading `0.` (`0.9.82` → `9.82`, still
-  correctly ordered across the `0.9.x` / `0.10.x` line). The real, user-visible
-  version is restored into the app's `Info.plist` (so Finder shows `0.9.82`) and
-  used for the `.dmg` / asset filenames;
-- embed the app icon (see `archaeopteryx_icon_assets/`).
+`.github/workflows/installers.yml` builds all four installers when a **version
+tag** (`*.*.*`) is pushed, or on a manual run from the **Actions** tab:
 
-#### The CI workflow
+| Runner | Output |
+|--------|--------|
+| `macos-latest` (Apple Silicon) | `Archaeopteryx-<version>-apple-silicon.dmg` |
+| `macos-15-intel` (Intel) | `Archaeopteryx-<version>-intel.dmg` |
+| `windows-latest` | `.msi` (needs WiX 3, which a step puts on `PATH`) |
+| `ubuntu-latest` | `.deb` (needs `fakeroot`) |
 
-`.github/workflows/installers.yml` builds every platform's installer on
-GitHub-hosted runners — including **both macOS architectures**, since an
-Apple-Silicon `.dmg` will not run on an Intel Mac at all.
+Each mac job checks that its launcher is of the architecture the file name
+states. On a tag push the `release` job attaches the four installers to a GitHub
+Release for the tag, a **prerelease** while the version is `0.x`. Nothing is
+code-signed or notarized, hence the first-launch prompts described on the
+Archaeopteryx site.
 
-- **Both macOS installers stamp the architecture into the file name.** An
-  unlabelled `.dmg` is how an Intel user ends up downloading an Apple-Silicon
-  build and finding it will not open; each mac leg also *asserts* that its
-  launcher really is the architecture it advertises, so a mislabelled installer
-  cannot be published.
-- **Triggers:** pushing a **version tag** (`*.*.*`, e.g. `0.9.83`), or a manual
-  run from the **Actions** tab (`workflow_dispatch`).
-- **Build matrix** (`fail-fast: false`, so each OS reports independently):
+To cut a release: set `VERSION` in `AptxConstants.java`, commit, then tag and push
+the tag (`git tag 0.11.218 && git push origin 0.11.218`).
 
-  | Runner | Output | How |
-  |--------|--------|-----|
-  | `macos-latest` (Apple Silicon) | `Archaeopteryx-<version>-apple-silicon.dmg` | reuses `ant jpackage-dmg` (the exact local target) |
-  | `macos-15-intel` (Intel) | `Archaeopteryx-<version>-intel.dmg` | the same `ant jpackage-dmg`, on a native Intel runner |
-  | `windows-latest` | `.msi` | `ant all` + `jpackage --type msi`; a step puts **WiX 3** on `PATH` (jpackage needs it for `.msi`); the msi is renamed to the real version; Start-menu/desktop shortcuts + install-dir chooser |
-  | `ubuntu-latest` | `.deb` | `ant all` + `jpackage --type deb` (installs `fakeroot`); PNG icon |
+### The Archaeopteryx home page and public downloads
 
-  Each leg uploads its installer as a **run artifact**.
-- **Release job** (`release`): runs **only on a tag push** (`needs: build`),
-  downloads the three artifacts, and creates/updates a **GitHub Release** for the
-  tag with them attached as assets. It is idempotent (`gh release upload
-  --clobber`), marked **prerelease** while the version is `0.x`, and writes notes
-  listing each file plus the unsigned-app caveat. Only this job is granted
-  `contents: write`; the build matrix stays read-only.
-- **App icons** live in `archaeopteryx_icon_assets/` — `.icns` (macOS), `.ico`
-  (Windows), `.png` (Linux); see that folder's README for regenerating the
-  `.icns` from the source SVG.
+The home page <https://cmzmasek.github.io/archaeopteryx/> and the user manual
+are in a separate repository,
+[`cmzmasek/archaeopteryx`](https://github.com/cmzmasek/archaeopteryx): the page is
+`docs/index.html`, served by GitHub Pages from `main` as it is (a push is live
+within about a minute); the manual is its `README.md`. GitHub Pages paths are
+case-sensitive: the URL is the lowercase `…/archaeopteryx/`.
 
-Notes / current limitations:
-
-- Nothing is **code-signed or notarized** yet, hence the first-launch prompts
-  documented on the Archaeopteryx site.
-- There is **no Intel-Mac (`x86_64`) dmg**: GitHub has retired its Intel
-  (`macos-13`) hosted runners, and `jpackage` cannot cleanly cross-build an
-  x86_64 app on an arm64 runner. Intel users run the plain `forester.jar` with
-  their own Java 21+.
-
-#### Cutting an Archaeopteryx release
-
-```
-# 1. bump VERSION in forester/java/src/org/forester/archaeopteryx/AptxConstants.java, then commit
-# 2. tag and push:
-git tag 0.9.83 && git push origin 0.9.83
-```
-
-CI builds the macOS `.dmg`, Windows `.msi`, and Linux `.deb`, and publishes them
-to a GitHub Release for the tag.
-
-### Publishing the Archaeopteryx home page (cmzmasek.github.io/archaeopteryx)
-
-The home page at **<https://cmzmasek.github.io/archaeopteryx/>** is **not** in
-this `forester` repository — it lives in a small, separate repository,
-**[`cmzmasek/archaeopteryx`](https://github.com/cmzmasek/archaeopteryx)**, and is
-served by **GitHub Pages** (classic project site) from that repo's **`main`
-branch, `docs/` folder**. The whole site is a single self-contained
-`docs/index.html`; the Archaeopteryx **user documentation** lives in that repo's
-`README.md`.
-
-To update the site:
-
-```
-git clone https://github.com/cmzmasek/archaeopteryx.git
-cd archaeopteryx
-# edit docs/index.html
-git add docs/index.html
-git commit -m "Site: <what changed>"
-git push origin main
-```
-
-Pushing to `main` triggers a Pages rebuild automatically; the change is live at
-<https://cmzmasek.github.io/archaeopteryx/> within about a minute. There is no
-build step — GitHub Pages serves `docs/index.html` as-is.
-
-> **URL case-sensitivity:** GitHub project-site paths are case-sensitive, so the
-> home URL is the lowercase `…/archaeopteryx/`. Keep every `github.com/cmzmasek`
-> repo reference and the Pages URL lowercase to match.
-
-The site's **Download** button points at that repo's own
-[releases](https://github.com/cmzmasek/archaeopteryx/releases/latest). Those
-installers are produced by a **`release.yml`** workflow **in the
-`cmzmasek/archaeopteryx` repo** (run manually from its **Actions** tab via
-`workflow_dispatch`): it checks out `forester` at a given ref, builds the three
-installers with `jpackage` (the same recipe as this repo's `installers.yml`), and
-publishes them as a GitHub Release there. So a normal `forester` release (tag →
-`installers.yml`) is independent of the home page; to also refresh the site's
-Download button, dispatch that `release.yml` (pass `prerelease=false` so the
-"latest" link updates).
+The page's **Download** button points at that repository's own
+[latest release](https://github.com/cmzmasek/archaeopteryx/releases/latest). Its
+`release.yml` workflow, run by hand from the **Actions** tab, checks out
+`forester` at a given ref, builds the four installers as `installers.yml` does
+and publishes them there (pass `prerelease=false` so that "latest" moves). A
+`forester` tag alone does not change what the home page offers.

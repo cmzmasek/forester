@@ -196,8 +196,8 @@ final class DemoTrees {
                              mf -> openTree( mf, "domain-architectures.xml" ) ) ); // domains auto-enable + fit on load
         demos.add( new Demo( "Alignment next to Tree",
                              "A multiple sequence alignment shown beside the tree as colored residue cells "
-                                     + "(auto-enabled on load; root-left).",
-                             mf -> openTree( mf, "alignment.xml" ) ) ); // the alignment display auto-enables on load
+                                     + "(root-left).",
+                             mf -> openTree( mf, "alignment.xml" ) ) ); // shown through the demo's saved figure
         demos.add( new Demo( "Bat Phylogeny (Taxonomy by Rank)",
                              "A 34-species tree of the bats (Chiroptera): common + scientific names + synonyms at the "
                                      + "tips, every clade annotated by rank, colorized by family -- all offline.",

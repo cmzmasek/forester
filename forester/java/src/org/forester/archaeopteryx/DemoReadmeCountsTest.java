@@ -110,7 +110,7 @@ public final class DemoReadmeCountsTest {
         return ok & ck( checked > 0, "radial-numbers-crowded.xml: precondition -- at least one window size was measured" );
     }
 
-    /** "In the Unrooted layout with Branch Lengths on, every number sits beside its own spoke and none is dropped". */
+    /** "In the Unrooted layout with Branch Length Values on, every number sits beside its own spoke and none is dropped". */
     private static boolean radialNumbersFitOk() throws Exception {
         boolean ok = true;
         int checked = 0;

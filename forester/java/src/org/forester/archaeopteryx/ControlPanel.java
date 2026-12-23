@@ -966,7 +966,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         bold(_font_size_label);
         _font_size_slider = new JSlider(TreeFontSet.MIN_FONT_SIZE, TreeFontSet.MAX_FONT_SIZE,
                 AptxConstants.DEFAULT_TREE_FONT_SIZE);
-        _font_size_slider.setToolTipText("tip-label font size [PageUp/PageDown, Shift +/-, or Ctrl+mousewheel]");
+        _font_size_slider.setToolTipText("tip-label font size [PageUp/PageDown, Alt+Shift +/-, or Ctrl+Shift+mousewheel]");
         // a small preferred width so the slider does not widen the control panel; the full-width GridBag row
         // stretches it to the panel width (set by the comboboxes), like the zoom buttons do
         _font_size_slider.setPreferredSize(new Dimension(10, _font_size_slider.getPreferredSize().height));
@@ -1321,13 +1321,13 @@ final class ControlPanel extends JPanel implements ActionListener {
         switch (which) {
             case DISPLAY_INTERNAL_DATA:
                 _display_internal_data = new JCheckBox(title);
-                _display_internal_data.setToolTipText("To allow or disallow display of internal labels");
+                _display_internal_data.setToolTipText("Show the labels of internal nodes");
                 addJCheckBox(_display_internal_data, ch_panel);
                 add(ch_panel);
                 break;
             case DISPLAY_EXTERNAL_DATA:
                 _display_external_data = new JCheckBox(title);
-                _display_external_data.setToolTipText("To allow or disallow display of external labels");
+                _display_external_data.setToolTipText("Show the labels of external nodes (tips)");
                 addJCheckBox(_display_external_data, ch_panel);
                 add(ch_panel);
                 break;
@@ -1390,13 +1390,13 @@ final class ControlPanel extends JPanel implements ActionListener {
             case USE_STYLE:
                 _use_visual_styles_cb = new JCheckBox(title);
                 getUseVisualStylesCb()
-                        .setToolTipText("To use visual styles (node colors, fonts) and branch colors, if present");
+                        .setToolTipText("Use the visual styles (node colors, fonts) and branch colors the tree carries");
                 addJCheckBox(getUseVisualStylesCb(), ch_panel);
                 add(ch_panel);
                 break;
             case WIDTH_BRANCHES:
                 _width_branches = new JCheckBox(title);
-                _width_branches.setToolTipText("To use branch width values, if present");
+                _width_branches.setToolTipText("Use the branch widths the tree carries");
                 addJCheckBox(_width_branches, ch_panel);
                 add(ch_panel);
                 break;
@@ -1473,23 +1473,19 @@ final class ControlPanel extends JPanel implements ActionListener {
             case DYNAMICALLY_HIDE_DATA:
                 _dynamically_hide_data = new JCheckBox(title);
                 getDynamicallyHideData().setToolTipText(
-                        "Hide crowded data automatically: tip labels when the rows are too close to read them (in "
-                                + "the circular and unrooted layouts: a tip or clade label that would lie across one "
-                                + "already drawn -- tip names first, then clade names, larger clades first; a search "
-                                + "hit's label is always drawn), support/branch-length numbers that would lie across "
-                                + "another number or a label (or, in the circular and unrooted layouts, across "
-                                + "another branch), in the rectangular layouts an internal node's name or a clade "
-                                + "bar's or bracket's name that would lie across another of its kind (the one nearer "
-                                + "the root, or the larger clade, is kept), and support symbols once the rows are "
-                                + "closer than the symbol itself. Nothing is hidden unless something already drawn is "
-                                + "really in its way. "
+                        "Hide what would be drawn across something else: tip labels on rows too close to read "
+                                + "(circular and unrooted: a tip or clade label across one already drawn; a search "
+                                + "hit's label is always drawn), support and branch-length numbers across another "
+                                + "number or a label (circular and unrooted: across another branch too), in the "
+                                + "rectangular layouts an internal node's or a clade bar's or bracket's name across "
+                                + "another of its kind, and support symbols on rows closer than the symbol. "
                                 + "Zoom in and they come back; switch this off to draw everything");
                 addJCheckBox(getDynamicallyHideData(), ch_panel);
                 add(ch_panel);
                 break;
             case NODE_DATA_POPUP:
                 _node_desc_popup_cb = new JCheckBox(title);
-                getNodeDescPopupCb().setToolTipText("To enable mouse rollover display of basic node data");
+                getNodeDescPopupCb().setToolTipText("Show a card of basic node data while the pointer is on a node");
                 addJCheckBox(getNodeDescPopupCb(), ch_panel);
                 add(ch_panel);
                 break;

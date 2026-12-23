@@ -38,9 +38,9 @@ public enum DisplayOption {
     USE_STYLE( "Visual Styles/Branch Colors", DefaultState.ON ),
     WIDTH_BRANCHES( "Branch Widths", DefaultState.OFF ),
     SHOW_DOMAIN_ARCHITECTURES( "Domain Architectures", DefaultState.OFF ),
-    // The alignment drawn beside the tips. GUESS because it really is derived from the tree at load time: a tree
-    // whose tips carry an aligned <mol_seq> opens with the alignment shown (AptxUtil's per-load scan), and a tree
-    // without one never offers the checkbox at all. Off for anything else -- there is nothing to draw.
+    // The alignment drawn beside the tips. GUESS because it is derived from the tree at load time: a tree whose
+    // tips carry an aligned <mol_seq> is OFFERED the checkbox (AptxUtil's per-load scan), unticked unless its
+    // saved figure has it on; a tree without one never offers the checkbox at all.
     SHOW_MSA( "Sequence Alignment", DefaultState.GUESS ),
     // The gene track: each genome's region as arrows beside its tip. GUESS: a tree whose tips carry genome regions
     // (located sequences, two genes or more on a tip) opens with it, as in archaeopteryx.js; no other tree offers it.
