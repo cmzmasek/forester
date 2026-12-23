@@ -900,6 +900,16 @@ final class PropertyColorScheme {
         return null;
     }
 
+    /**
+     * Whether a ref names the field branch events are read from: its local name (the text after the FIRST colon,
+     * or the whole ref when there is none), in any case, is exactly "mutations" -- the Nexus key the reader takes.
+     * forester.js {@code isEventsSourceRef}. It is refused only on a tree that states events
+     * ({@link Rerooting#hasBranchEvents}).
+     */
+    static boolean isEventsSourceRef( final String ref ) {
+        return ref.substring( ref.indexOf( ':' ) + 1 ).toLowerCase( Locale.ROOT ).equals( "mutations" );
+    }
+
     /** Whether a ref must never be offered for visualization. See {@link #excludedRefReason(String)}. */
     static boolean isExcludedRef( final String ref ) {
         return excludedRefReason( ref ) != null;
@@ -1389,6 +1399,13 @@ final class PropertyColorScheme {
         if ( ( tree == null ) || tree.isEmpty() ) {
             return candidates;
         }
+        // THE FIELD THE BRANCH EVENTS WERE READ FROM IS NOT OFFERED (forester.js 38707a6; Christian, 2026-12-22, in
+        // the JS session): on a tree that states events on its branches, a property whose local name is "mutations"
+        // (TreeTime's Nexus annotation, kept as treetime:mutations beside the events made of it) repeats the
+        // events, one list per node, and was the only candidate on a TreeTime tree: it opened coloured by a legend
+        // with a row per node. It stays a label field, a search field and in files; without events the name is a
+        // field like any other.
+        final boolean events_source_refused = Rerooting.hasBranchEvents( tree );
         int total = 0;
         final Map<String, VisStats> stats = new LinkedHashMap<String, VisStats>();
         final Map<String, String> offered_refs = new HashMap<String, String>(); // ref -> its candidate id, "" = excluded
@@ -1420,7 +1437,9 @@ final class PropertyColorScheme {
                             // and the answer is a handful of regular expressions over the ref alone
                             String id = offered_refs.get( p.getRef() );
                             if ( id == null ) {
-                                id = isExcludedRef( p.getRef() ) ? "" : ( "prop:" + p.getRef() );
+                                id = ( isExcludedRef( p.getRef() )
+                                        || ( events_source_refused && isEventsSourceRef( p.getRef() ) ) ) ? ""
+                                                : ( "prop:" + p.getRef() );
                                 offered_refs.put( p.getRef(), id );
                             }
                             if ( !id.isEmpty() ) {

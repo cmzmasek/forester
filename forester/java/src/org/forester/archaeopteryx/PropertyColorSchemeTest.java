@@ -64,7 +64,29 @@ public final class PropertyColorSchemeTest {
                 && testUniquenessTiersAndOpening() && testRankPriority() && testNumericGrammarAndFolding()
                 && testMultiValuedAndAppliesTo()
                 && testViewSummarizesNotReclassifies() && testEditKeepsValuedChoice() && testFoldToEmptyIsNoValue()
-                && testContractFixtures();
+                && testContractFixtures() && testEventsSourceRef();
+    }
+
+    /**
+     * The name of the field branch events are read from, in literals: the local name is the text after the FIRST
+     * colon (a second colon belongs to it), compared whole and in any case. The fixture trees hold no ref with two
+     * colons and none without one.
+     */
+    private static boolean testEventsSourceRef() {
+        final String[] yes = { "treetime:mutations", "x:Mutations", "MUTATIONS", "mutations", ":mutations" };
+        final String[] no = { "x:Mutations_Count", "x:mutation", "mutations:x", "a:b:mutations", "a:mutations:b",
+                "x:my_mutations", "x: mutations", "" };
+        for( final String ref : yes ) {
+            if ( !PropertyColorScheme.isEventsSourceRef( ref ) ) {
+                return fail( "events source: \"" + ref + "\" must be the events' source field" );
+            }
+        }
+        for( final String ref : no ) {
+            if ( PropertyColorScheme.isEventsSourceRef( ref ) ) {
+                return fail( "events source: \"" + ref + "\" must not be the events' source field" );
+            }
+        }
+        return true;
     }
 
     // ---- orderLegendEntries edge cases (formerly covered via legendValues/capEntries) ----
@@ -1685,7 +1707,7 @@ public final class PropertyColorSchemeTest {
      * THE ACCEPTANCE TEST: both Archaeopteryx.js contract fixtures, run through the desktop's own phyloXML parser and
      * classifier -- the NAMES (vis-contract.tsv: verdict, label, deprioritization, the rank priority) and the DATA
      * (vis-trees.tsv + vis-trees/*.xml: every column, the 15th being {@code high}). Copied from the JS repo's
-     * test/fixtures (at ac1bcb1: the two-priority regeneration of 2026-10-27, six rank_priority trees) into
+     * test/fixtures (at 38707a6: three events_source trees, 2026-12-22; before it ac1bcb1) into
      * forester/test_data/vis_contract/. When they regenerate, recopy; never edit a row to make this pass. The row
      * counts are pinned so a truncated copy cannot pass.
      */
@@ -1777,8 +1799,8 @@ public final class PropertyColorSchemeTest {
                     }
                 }
             }
-            if ( data_rows != 66 ) {
-                return fail( "data fixture: expected 66 rows, read " + data_rows );
+            if ( data_rows != 75 ) {
+                return fail( "data fixture: expected 75 rows, read " + data_rows );
             }
         }
         catch ( final Exception e ) {
