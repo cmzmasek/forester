@@ -90,6 +90,8 @@ public final class HpdBarRenderTest {
                     tp.setPhylogenyGraphicsType( Options.PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR );
                     tp.getControlPanel().setTreeDisplayType( Options.PHYLOGENY_DISPLAY_TYPE.UNALIGNED_PHYLOGRAM );
                     final int w = 900, h = 460;
+                    // the bars are looked for by their blue: no branch may wear the Color-by field's blue
+                    tp.getControlPanel().setCheckbox( DisplayOption.COLOR_BRANCHES, false );
                     frame.showWhole();
                     tp.setSize( w, h );
                     tp.calcParametersForPainting( w, h );

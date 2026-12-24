@@ -441,6 +441,22 @@ final class PropertyColorScheme {
         return ( _candidate != null ) ? v : foldLabel( v, _truncate_at, _element_slot ); // a candidate value is folded already
     }
 
+    /**
+     * What tells two nodes' colors apart under this scheme, or null where {@link #colorFor} gives none: the row a
+     * categorical value is grouped under, the number under a gradient. Two nodes with equal keys wear one color.
+     */
+    Object colorKey( final PhylogenyNode node ) {
+        final String v = nodeValue( node );
+        if ( _gradient ) {
+            return parseNumber( v );
+        }
+        if ( ForesterUtil.isEmpty( v ) ) {
+            return null;
+        }
+        final String key = groupKey( v );
+        return _key_to_color.containsKey( key ) ? key : null;
+    }
+
     /** A node's value of this scheme's field: as its candidate grouped it, else the plain first value. */
     private String nodeValue( final PhylogenyNode node ) {
         return ( _candidate != null ) ? visualizationNodeValue( node, _candidate ) : valueFor( node, _ref );

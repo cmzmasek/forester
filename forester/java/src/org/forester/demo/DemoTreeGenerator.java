@@ -108,6 +108,7 @@ public final class DemoTreeGenerator {
     public static void writeAll( final File dir ) throws IOException, PhyloXmlDataFormatException {
         write( dir, "size-by-property.xml", sizeByPropertyTree() );
         write( dir, "color-by-property.xml", colorByPropertyTree() );
+        write( dir, "color-branches.xml", colorBranchesTree() );
         write( dir, "color-by-rank-priority.xml", colorByRankPriorityTree( false ) );
         write( dir, "color-by-rank-priority-sparse.xml", colorByRankPriorityTree( true ) );
         write( dir, "annotation-columns.xml", annotationColumnsTree() );
@@ -1768,6 +1769,46 @@ public final class DemoTreeGenerator {
                              + "two environmental samples carry no host. Try Color by: host (a distinct color per "
                              + "host; the legend's dashed 'no value' row counts the host-less tips) or Color by: "
                              + "year (a numeric gradient)." );
+    }
+
+    // ----- "Color Branches": the Color-by field paints the branches. Five named clades, one per case of the rule:
+    //       humans (one value: colored), birds (one value, nested: colored all the way down), mixed (two values:
+    //       default ink), gap (one value and a tip without one: default ink), inferred (two values under a node
+    //       that states its own: the node's).
+    private static Phylogeny colorBranchesTree() {
+        final PhylogenyNode humans = named( "humans", clade( 0.05, host( "A/Texas/2012", "Human" ),
+                                                             host( "A/Perth/2014", "Human" ), host( "A/Kansas/2017", "Human" ) ) );
+        final PhylogenyNode birds = named( "birds", clade( 0.03, host( "A/duck/Hunan/2011", "Avian" ),
+                                                           host( "A/goose/Qinghai/2013", "Avian" ),
+                                                           named( "birds_inner", clade( 0.02, host( "A/chicken/Anhui/2016", "Avian" ),
+                                                                                        host( "A/teal/Egypt/2018", "Avian" ) ) ) ) );
+        final PhylogenyNode mixed = named( "mixed", clade( 0.03, host( "A/Ohio/2015", "Human" ),
+                                                           host( "A/swine/Ohio/2015", "Swine" ) ) );
+        final PhylogenyNode gap = named( "gap", clade( 0.05, host( "A/swine/Iowa/2019", "Swine" ),
+                                                       host( "A/swine/Minnesota/2020", "Swine" ),
+                                                       host( "A/environment/Iowa/2020", null ) ) );
+        final PhylogenyNode inferred = named( "inferred", clade( 0.05, host( "A/bat/Peru/2010", "Bat" ),
+                                                                 host( "A/Lima/2011", "Human" ) ) );
+        cat( inferred, "data:host", "Bat" ); // an inferred ancestral host
+        final PhylogenyNode root = clade( 0, humans, clade( 0.04, birds, mixed ), gap, inferred );
+        return tree( root, "Color Branches (demo)",
+                     "Synthetic influenza tree, one clade per case of the rule. 'Color by: host' paints a branch in "
+                             + "the color of its node's own host, else of the one host everything below it shares: "
+                             + "humans and birds are colored, mixed (two hosts) and gap (a tip without a host) keep "
+                             + "the default color, and inferred wears the host its own node states." );
+    }
+
+    private static PhylogenyNode host( final String name, final String host ) {
+        final PhylogenyNode n = leaf( name );
+        if ( host != null ) {
+            cat( n, "data:host", host );
+        }
+        return n;
+    }
+
+    private static PhylogenyNode named( final String name, final PhylogenyNode n ) {
+        n.setName( name );
+        return n;
     }
 
     private static PhylogenyNode hostYear( final String name, final String host, final int year ) {

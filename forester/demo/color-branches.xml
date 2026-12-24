@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyloxml xmlns="http://www.phyloxml.org">
+<phylogeny rooted="true" rerootable="true">
+  <name>Color Branches (demo)</name>
+  <description>Synthetic influenza tree, one clade per case of the rule. &apos;Color by: host&apos; paints a branch in the color of its node&apos;s own host, else of the one host everything below it shares: humans and birds are colored, mixed (two hosts) and gap (a tip without a host) keep the default color, and inferred wears the host its own node states.</description>
+  <clade>
+    <branch_length>0.0</branch_length>
+    <clade>
+      <name>humans</name>
+      <branch_length>0.05</branch_length>
+      <clade>
+        <name>A/Texas/2012</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+      </clade>
+      <clade>
+        <name>A/Perth/2014</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+      </clade>
+      <clade>
+        <name>A/Kansas/2017</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.04</branch_length>
+      <clade>
+        <name>birds</name>
+        <branch_length>0.03</branch_length>
+        <clade>
+          <name>A/duck/Hunan/2011</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+        </clade>
+        <clade>
+          <name>A/goose/Qinghai/2013</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+        </clade>
+        <clade>
+          <name>birds_inner</name>
+          <branch_length>0.02</branch_length>
+          <clade>
+            <name>A/chicken/Anhui/2016</name>
+            <branch_length>0.02</branch_length>
+            <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+          </clade>
+          <clade>
+            <name>A/teal/Egypt/2018</name>
+            <branch_length>0.02</branch_length>
+            <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+          </clade>
+        </clade>
+      </clade>
+      <clade>
+        <name>mixed</name>
+        <branch_length>0.03</branch_length>
+        <clade>
+          <name>A/Ohio/2015</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        </clade>
+        <clade>
+          <name>A/swine/Ohio/2015</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
+        </clade>
+      </clade>
+    </clade>
+    <clade>
+      <name>gap</name>
+      <branch_length>0.05</branch_length>
+      <clade>
+        <name>A/swine/Iowa/2019</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
+      </clade>
+      <clade>
+        <name>A/swine/Minnesota/2020</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
+      </clade>
+      <clade>
+        <name>A/environment/Iowa/2020</name>
+        <branch_length>0.02</branch_length>
+      </clade>
+    </clade>
+    <clade>
+      <name>inferred</name>
+      <branch_length>0.05</branch_length>
+      <property ref="data:host" datatype="xsd:string" applies_to="node">Bat</property>
+      <clade>
+        <name>A/bat/Peru/2010</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Bat</property>
+      </clade>
+      <clade>
+        <name>A/Lima/2011</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+      </clade>
+    </clade>
+  </clade>
+</phylogeny>
+</phyloxml>

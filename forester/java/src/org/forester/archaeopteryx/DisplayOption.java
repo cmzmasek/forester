@@ -64,7 +64,10 @@ public enum DisplayOption {
     // The events a file states for its branches (mutations read from an Auspice JSON or a bracket annotation,
     // any aptx:branch_event), written along each branch. GUESS: a tree that states events opens with them shown,
     // as in archaeopteryx.js; no other tree offers the checkbox.
-    SHOW_BRANCH_EVENTS( "Branch Events", DefaultState.GUESS );
+    SHOW_BRANCH_EVENTS( "Branch Events", DefaultState.GUESS ),
+    // The Color-by field paints the branches as well as the labels and tip marks, as in archaeopteryx.js. Offered
+    // where the tree has a field to color by.
+    COLOR_BRANCHES( "Color Branches", DefaultState.ON );
 
     /** The default state of a display checkbox: ON / OFF, or GUESS (derived from the tree at load
      *  time, e.g. phylogram-vs-cladogram or whether confidence/event data is present). Replaces the

@@ -210,6 +210,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JCheckBox _show_msa_cb;
     private JCheckBox _show_genes_cb;
     private JCheckBox _show_branch_events_cb;
+    private JCheckBox _color_branches_cb;
     private JCheckBox _show_node_names;
     private JCheckBox _shorten_labels_cb;
     private JCheckBox _show_properties_cb;
@@ -816,6 +817,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         addDisplayCheckbox(DisplayOption.DISPLAY_EXTERNAL_DATA);
         addDisplayCheckbox(DisplayOption.USE_STYLE);
         addDisplayCheckbox(DisplayOption.WIDTH_BRANCHES);
+        addDisplayCheckbox(DisplayOption.COLOR_BRANCHES);
         final JLabel label = new JLabel("Display Data:");
         bold(label);
         add(label);
@@ -1421,6 +1423,17 @@ final class ControlPanel extends JPanel implements ActionListener {
                                 + "(rectangular root-left only). Column width, the conservation track and its measure "
                                 + "are in Settings > Overlays");
                 addJCheckBox(_show_msa_cb, ch_panel);
+                add(ch_panel);
+                break;
+            case COLOR_BRANCHES:
+                _color_branches_cb = new JCheckBox(title);
+                _color_branches_cb.setToolTipText(
+                        "Paint a branch in the \"Color by\" color of what it leads to: its node's own value, else the "
+                                + "one value everything below it shares. A clade of mixed values, or one holding a "
+                                + "tip without a value, keeps the default color. While it is on, the tree's own "
+                                + "branch colors are not shown; Colorize Subtrees, once applied, paints the branches "
+                                + "instead");
+                addJCheckBox(_color_branches_cb, ch_panel);
                 add(ch_panel);
                 break;
             case SHOW_BRANCH_EVENTS:
@@ -2337,6 +2350,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case SHOW_MSA:                      return _show_msa_cb;
             case SHOW_GENES:                    return _show_genes_cb;
             case SHOW_BRANCH_EVENTS:            return _show_branch_events_cb;
+            case COLOR_BRANCHES:                return _color_branches_cb;
             case WRITE_BRANCH_LENGTH_VALUES:    return _write_branch_length_values;
             case SHOW_SEQ_NAMES:                return _show_seq_names;
             case SHOW_GENE_NAMES:               return _show_gene_names;
@@ -2376,6 +2390,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             case SHOW_MSA:                       return isShowMsa();
             case SHOW_GENES:                     return isShowGenes();
             case SHOW_BRANCH_EVENTS:             return isShowBranchEvents();
+            case COLOR_BRANCHES:                 return (_color_branches_cb != null) && _color_branches_cb.isSelected();
             case WRITE_BRANCH_LENGTH_VALUES:     return isWriteBranchLengthValues();
             case SHOW_SEQ_NAMES:                 return isShowSeqNames();
             case SHOW_GENE_NAMES:                return isShowGeneNames();
@@ -2819,6 +2834,14 @@ final class ControlPanel extends JPanel implements ActionListener {
                             : COLOR_BY_PROPERTY_NONE);
         }
         _color_by_property_cb.addActionListener(this);
+        // "Color Branches" is offered where there is a field to color by
+        final JPanel branches = _checkbox_panels.get(DisplayOption.COLOR_BRANCHES);
+        final boolean offered = _color_by_property_cb.getItemCount() > 1;
+        if ((branches != null) && (branches.isVisible() != offered)) {
+            branches.setVisible(offered);
+            revalidate();
+            repaint();
+        }
     }
 
     /** Demo gallery: colour the current tree by a property, reflected in the "Color by" dropdown. Populates the box,

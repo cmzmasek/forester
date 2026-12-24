@@ -4056,6 +4056,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 // per-tab: branch events are shown where the tree states any, as it opened
                 // (the WHOLE tree is asked, as when it opened: a subtree view may show none)
                 tp.setShows(DisplayOption.SHOW_BRANCH_EVENTS, tp.wholeTreeHasBranchEvents());
+                tp.setShows(DisplayOption.COLOR_BRANCHES, true); // per-tab: the Color-by field paints the branches
                 tp.resetTimeAxisToAutoDerive(); // per-tab: drop any Time-Axis override -> back to auto-derive
                 tp.resetBranchLengthModeToDefault(); // per-tab: back to the TIME branch-length view (Auspice trees)
                 tp.clearAnnotationColumns(); // per-tab: drop any Tools>Annotation Fields selection (fresh install has none)

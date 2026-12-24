@@ -86,6 +86,7 @@ public final class DemoTreesTest {
         ok &= hasCategoricalRef( "color-by-property.xml", "data:host" );
         ok &= hasNumericRef( "color-by-property.xml", "data:year" );
         ok &= hasHostlessTip( "color-by-property.xml" ); // feeds the legend's dashed "no value" row
+        ok &= colorBranchesOk( "color-branches.xml" );
         ok &= colorByRankPriorityPairOk( "color-by-rank-priority.xml", "color-by-rank-priority-sparse.xml" );
         // annotation columns: categorical + numeric + text properties
         ok &= hasCategoricalRef( "annotation-columns.xml", "data:host" );
@@ -2175,6 +2176,46 @@ public final class DemoTreesTest {
     }
 
     /** The color-by demo must keep at least one tip WITHOUT a host, so the legend's "no value" row shows. */
+    /** color-branches.xml: one named clade per case of the rule (one host; one host, nested; two hosts; one host and
+     *  a tip without; two hosts under a node stating its own). What is drawn is ColorBranchesTest's. */
+    private static boolean colorBranchesOk( final String file_name ) {
+        final Phylogeny phy = load( file_name );
+        if ( phy == null ) {
+            return false;
+        }
+        final String[][] want = { { "humans", "[Human]", "0" }, { "birds", "[Avian]", "0" }, { "birds_inner", "[Avian]", "0" },
+                { "mixed", "[Human, Swine]", "0" }, { "gap", "[Swine]", "1" }, { "inferred", "[Bat, Human]", "0" } };
+        for( final String[] w : want ) {
+            final PhylogenyNode clade;
+            try {
+                clade = phy.getNode( w[ 0 ] );
+            }
+            catch ( final Exception e ) {
+                return note( file_name + ": no clade named " + w[ 0 ] );
+            }
+            final java.util.Set<String> hosts = new java.util.TreeSet<String>();
+            int without = 0;
+            for( final PhylogenyNode tip : clade.getAllExternalDescendants() ) {
+                final String h = PropertyColorScheme.valueFor( tip, "data:host" );
+                if ( h == null ) {
+                    ++without;
+                }
+                else {
+                    hosts.add( h );
+                }
+            }
+            if ( !hosts.toString().equals( w[ 1 ] ) || ( without != Integer.parseInt( w[ 2 ] ) ) ) {
+                return note( file_name + ": clade " + w[ 0 ] + " must hold hosts " + w[ 1 ] + " and " + w[ 2 ]
+                        + " tip(s) without one, got " + hosts + " and " + without );
+            }
+            final String own = PropertyColorScheme.valueFor( clade, "data:host" );
+            if ( "inferred".equals( w[ 0 ] ) ? !"Bat".equals( own ) : ( own != null ) ) {
+                return note( file_name + ": only the node inferred states a host of its own (Bat); " + w[ 0 ] + " states " + own );
+            }
+        }
+        return true;
+    }
+
     private static boolean hasHostlessTip( final String file_name ) {
         final Phylogeny phy = load( file_name );
         if ( phy == null ) {

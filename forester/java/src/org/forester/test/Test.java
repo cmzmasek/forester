@@ -1489,6 +1489,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Color Branches (the Color-by field paints the branches): ");
+        if (org.forester.archaeopteryx.ColorBranchesTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("External node deletion (order-independent root length): ");
         if (org.forester.phylogeny.ExternalNodeDeletionTest.test()) {
             System.out.println("OK.");

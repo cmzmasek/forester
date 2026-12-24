@@ -141,6 +141,9 @@ public final class PropertyDotAutoHideTest {
                 }
                 tp.setTreeOrientation( TREE_ORIENTATION.ROOT_LEFT );
                 layRows( tp );
+                // what is deliberately not drawn (the branches, which the field colors too, are not this test's:
+                // a tip's branch ends where its dot would be)
+                mp.getControlPanel().setCheckbox( DisplayOption.COLOR_BRANCHES, false );
                 // what is deliberately not drawn
                 mp.getControlPanel().checkboxForTest( DisplayOption.DISPLAY_EXTERNAL_DATA ).doClick();
                 if ( tp.isShowExternalDataForThisTab() ) {

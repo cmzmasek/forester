@@ -555,10 +555,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         layoutPass(g, to_pdf, hide, dynamic_hiding_factor, to_graphics_file, disallow_shortcutting);
         final boolean styles = shows(DisplayOption.USE_STYLE);
+        final boolean field = fieldPaintsBranches();
         for (int i = n - 1; i >= 0; --i) {
             final PhylogenyNode node = nodes[i];
             float max_x = node.getXcoord();
-            boolean keep = styles && (PhylogenyMethods.getBranchColorValue(node) != null);
+            // (branches the Color-by field paints need no keeping: a subtree of one value has its line in that
+            // color, a mixed one in the default ink, as its own branch is)
+            boolean keep = styles && !field && (PhylogenyMethods.getBranchColorValue(node) != null);
             if (!node.isCollapse()) {
                 for (int k = 0, c = i + 1; k < node.getNumberOfDescendants(); ++k) {
                     max_x = Math.max(max_x, _lod_max_x[c]);
@@ -2076,6 +2079,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 && !node.isExternal() && node.getBranchData().isHasConfidences()
                 && (PhylogenyMethods.getConfidenceValue(node) >= 0.0)) {
             g.setColor(supportBranchColor(node, to_pdf));
+        } else if (fieldPaintsBranches()) {
+            final Color c = fieldBranchColor(node);
+            g.setColor((c != null) ? c
+                    : to_pdf ? getTreeColorSet().getBranchColorForPdf() : getTreeColorSet().getBranchColor());
         } else if (shows(DisplayOption.USE_STYLE) && (PhylogenyMethods.getBranchColorValue(node) != null)) {
             g.setColor(PhylogenyMethods.getBranchColorValue(node));
         } else if (to_pdf) {
@@ -2083,6 +2090,74 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         } else {
             g.setColor(getTreeColorSet().getBranchColor());
         }
+    }
+
+    // ---- the branches, by the Color-by field (as archaeopteryx.js: visBranchValues / branchColorOf) -----------------
+    // A branch wears the Color-by color of what it leads to: its node's own value where the node carries one (a
+    // tip, an internal node with an inferred value), else the one value all its children's branches share. A clade
+    // of mixed values, or one holding a tip without a value, keeps the default ink down to where it becomes uniform:
+    // a colored branch says "everything below is this". Worked out once for the tree shown, collapsed clades
+    // included, and again for a new scheme (every edit, and every change of field, mode or color, builds one) or tree.
+    private Map<Long, Color>    _field_branch_colors   = null;
+    private PropertyColorScheme _field_branch_scheme   = null;
+    private Phylogeny           _field_branch_tree     = null;
+    private int                 _field_branch_builds   = 0;
+
+    /** Whether the Color-by field is what paints the branches now: "Color Branches" on, a field coloring, and
+     *  Colorize Subtrees not applied (its colors are the branches' while it is). */
+    final boolean fieldPaintsBranches() {
+        return shows(DisplayOption.COLOR_BRANCHES) && isColorByProperty() && (_branch_rank_colorize_rank == null);
+    }
+
+    /** The Color-by color of the branch into {@code node}, or null for the default ink. */
+    final Color fieldBranchColor(final PhylogenyNode node) {
+        if ((node == null) || (_property_color_scheme == null) || (_phylogeny == null)) {
+            return null;
+        }
+        if ((_field_branch_colors == null) || (_field_branch_scheme != _property_color_scheme)
+                || (_field_branch_tree != _phylogeny)) {
+            _field_branch_colors = fieldBranchColors(_phylogeny, _property_color_scheme);
+            _field_branch_scheme = _property_color_scheme;
+            _field_branch_tree = _phylogeny;
+            ++_field_branch_builds;
+        }
+        return _field_branch_colors.get(node.getId());
+    }
+
+    /** Test hook: how often the branch colors have been worked out. */
+    final int fieldBranchBuildsForTest() {
+        return _field_branch_builds;
+    }
+
+    /** By node id, the color of the branch into each node that has one under {@code scheme}; children before their
+     *  parent, without recursion. */
+    static Map<Long, Color> fieldBranchColors(final Phylogeny phy, final PropertyColorScheme scheme) {
+        final Map<Long, Color> colors = new HashMap<>();
+        final Map<Long, Object> keys = new HashMap<>();
+        for (final PhylogenyNodeIterator it = phy.iteratorPostorder(); it.hasNext();) {
+            final PhylogenyNode n = it.next();
+            Object key = scheme.colorKey(n);
+            Color c = null;
+            if (key != null) {
+                c = scheme.colorFor(n);
+            } else if (n.getNumberOfDescendants() > 0) {
+                final Long first = n.getChildNode(0).getId();
+                key = keys.get(first);
+                for (int i = 1; (key != null) && (i < n.getNumberOfDescendants()); ++i) {
+                    if (!key.equals(keys.get(n.getChildNode(i).getId()))) {
+                        key = null;
+                    }
+                }
+                if (key != null) {
+                    c = colors.get(first);
+                }
+            }
+            if ((key != null) && (c != null)) {
+                keys.put(n.getId(), key);
+                colors.put(n.getId(), c);
+            }
+        }
+        return colors;
     }
 
     /**
@@ -23280,6 +23355,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 return getTreeColorSet().getDuplicationOrSpeciationColor();
             }
         }
+        if (fieldPaintsBranches()) {
+            return fieldBranchColor(node); // the file's branch color is not shown, so it is not what glows
+        }
         if (shows(DisplayOption.USE_STYLE)) {
             final Color branch = PhylogenyMethods.getBranchColorValue(node);
             if ((branch != null) && !branch.equals(getTreeColorSet().getBranchColor())) {
@@ -23466,6 +23544,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final Color getGraphicsForNodeBoxWithColorForParentBranch(final PhylogenyNode node) {
+        if (fieldPaintsBranches()) {
+            final Color c = fieldBranchColor(node);
+            return (c != null) ? c : getTreeColorSet().getBranchColor();
+        }
         if (shows(DisplayOption.USE_STYLE) && (PhylogenyMethods.getBranchColorValue(node) != null)) {
             return (PhylogenyMethods.getBranchColorValue(node));
         } else {
