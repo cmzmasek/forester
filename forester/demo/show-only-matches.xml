@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyloxml xmlns="http://www.phyloxml.org">
+<phylogeny rooted="true" rerootable="true">
+  <name>Show Only Matches (demo)</name>
+  <description>Synthetic influenza tree for the search as a filter. Tick &apos;Show Only Matches&apos; under &apos;Search Options&apos; and search: &apos;swine_2009&apos; names a clade, shown whole; &apos;Asia&apos; is stated by two tips and by the node inferred, which stands for the two tips below it that state no region; &apos;Europe&apos; is stated by three tips and by the node moved, which stands for its one tip without a region.</description>
+  <clade>
+    <branch_length>0.0</branch_length>
+    <clade>
+      <name>swine_2009</name>
+      <branch_length>0.05</branch_length>
+      <clade>
+        <name>A/swine/Iowa/2009</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+      </clade>
+      <clade>
+        <name>A/swine/Ohio/2009</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+      </clade>
+      <clade>
+        <name>A/Mexico/2009</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.03</branch_length>
+      <clade>
+        <name>inferred</name>
+        <branch_length>0.04</branch_length>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">Asia</property>
+        <clade>
+          <name>A/Hanoi/2011</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Asia</property>
+        </clade>
+        <clade>
+          <name>A/Paris/2012</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+        </clade>
+        <clade>
+          <name>A/isolate_17/2012</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        </clade>
+        <clade>
+          <name>A/isolate_22/2013</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        </clade>
+        <clade>
+          <name>moved</name>
+          <branch_length>0.03</branch_length>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+          <clade>
+            <name>A/Rome/2014</name>
+            <branch_length>0.02</branch_length>
+            <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+            <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+          </clade>
+          <clade>
+            <name>A/isolate_31/2014</name>
+            <branch_length>0.02</branch_length>
+            <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+          </clade>
+        </clade>
+      </clade>
+      <clade>
+        <name>birds</name>
+        <branch_length>0.06</branch_length>
+        <clade>
+          <name>A/duck/Hunan/2011</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Asia</property>
+        </clade>
+        <clade>
+          <name>A/goose/Berlin/2013</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+        </clade>
+        <clade>
+          <name>A/teal/Cairo/2018</name>
+          <branch_length>0.02</branch_length>
+          <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
+          <property ref="data:region" datatype="xsd:string" applies_to="node">Africa</property>
+        </clade>
+      </clade>
+    </clade>
+    <clade>
+      <branch_length>0.07</branch_length>
+      <clade>
+        <name>A/Perth/2014</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">Oceania</property>
+      </clade>
+      <clade>
+        <name>A/Kansas/2017</name>
+        <branch_length>0.02</branch_length>
+        <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+        <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+      </clade>
+    </clade>
+  </clade>
+</phylogeny>
+</phyloxml>

@@ -355,6 +355,86 @@ final class SearchField {
         return _property_ref;
     }
 
+    // ---- what a hit on an internal node stands for (Show Only Matches; SearchTips has the rule) ----------------
+
+    private static final java.util.regex.Pattern COMPANION = java.util.regex.Pattern
+            .compile( "^(.+?)(?:[._]set(?:[._]prob)?|[._]prob|[._]confidence|[._]entropy)$" );
+
+    /**
+     * Whether a value in this field, found on an internal node, speaks of the node's whole CLADE: its name, its
+     * taxon, an event on its branch, a number of its own (branch length, support, size, children, depth, distance)
+     * or its type. Any other field (a metadata field, a sequence field) states something a file may state on tips
+     * and ancestors alike, and an ancestor then stands only for the tips that say nothing in it. As in
+     * Archaeopteryx.js (the {@code clade} flag of forester.js's search fields).
+     */
+    boolean namesClade() {
+        switch ( _kind ) {
+            case NDF_FIELD:
+                return ( _ndf == NDF.NodeName ) || ( _ndf == NDF.TaxonomyCode ) || ( _ndf == NDF.TaxonomyCommonName )
+                        || ( _ndf == NDF.TaxonomyScientificName ) || ( _ndf == NDF.TaxonomyIdentifier )
+                        || ( _ndf == NDF.TaxonomySynonym ) || ( _ndf == NDF.TaxonomicLineage );
+            case BRANCH_EVENTS:
+            case BRANCH_LENGTH:
+            case CONFIDENCE:
+            case CLADE_SIZE:
+            case NUM_CHILDREN:
+            case DEPTH:
+            case DISTANCE_TO_ROOT:
+            case NODE_TYPE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * For a metadata field that describes the uncertainty of another ({@code region_set}, {@code region_set_prob},
+     * {@code location.set}, {@code location.prob}, which a reconstruction states on ancestors only): the ref of
+     * the trait itself, else null. A tip stating the trait has spoken in its companions too.
+     */
+    String companionOf() {
+        if ( _kind != Kind.PROPERTY ) {
+            return null;
+        }
+        final java.util.regex.Matcher m = COMPANION.matcher( _property_ref );
+        return m.matches() ? m.group( 1 ) : null;
+    }
+
+    /** The text node-data fields {@link #anyText()} reads, each as a field of its own, in its order. */
+    static List<SearchField> anyTextNdfParts() {
+        final List<SearchField> out = new ArrayList<>();
+        for ( final NDF ndf : TEXT_NDFS ) {
+            out.add( ofNdf( ndf ) );
+        }
+        return out;
+    }
+
+    /** The refs of the metadata fields {@link #anyText()} reads on {@code node}, each once, in the node's order. */
+    static List<String> anyTextPropertyRefs( final PhylogenyNode node ) {
+        final List<String> out = new ArrayList<>();
+        if ( ( node == null ) || ( node.getNodeData().getProperties() == null ) ) {
+            return out;
+        }
+        for ( final Property p : node.getNodeData().getProperties().getProperties() ) {
+            if ( ( p != null ) && !TreePanelUtil.isInternalPropertyRef( p.getRef() ) && !out.contains( p.getRef() ) ) {
+                out.add( p.getRef() );
+            }
+        }
+        return out;
+    }
+
+    /** Whether {@code node} carries a non-blank value under the property {@code ref}. */
+    static boolean statesProperty( final PhylogenyNode node, final String ref ) {
+        final List<String> out = new ArrayList<>();
+        collectPropertyStrings( node, ref, out );
+        for ( final String v : out ) {
+            if ( !ForesterUtil.isEmpty( v ) && !v.trim().isEmpty() ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ---- extraction -----------------------------------------------------------------------------------------
 
     /** The string value(s) of this field on {@code node} (empty for a numeric field or when the node has no

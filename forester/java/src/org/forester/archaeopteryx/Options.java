@@ -255,6 +255,7 @@ final public class Options {
     private boolean _graphics_export_visible_only;
     private CONFIDENCE_FROM_INTERNAL_LABELS _confidence_from_internal_labels;
     private boolean _inverse_search_result;
+    private boolean _show_only_matches;
     private boolean _match_whole_terms_only;
     private boolean _search_with_regex;
     private double _min_confidence_fraction;
@@ -488,6 +489,7 @@ final public class Options {
         _node_label_direction = NODE_LABEL_DIRECTION.RADIAL;
         _found_color = FOUND_COLOR.ELECTRIC_VIOLET;
         _inverse_search_result = false;
+        _show_only_matches = false;
         _number_of_digits_after_comma_for_confidence_values = AptxConstants.NUMBER_OF_DIGITS_AFTER_COMMA_FOR_CONFIDENCE_VALUES_DEFAULT;
         _nh_parsing_replace_underscores = false;
         // Raster (PNG/JPG/TIFF/...) export multiplier: the figure is re-rendered onto an N-times-larger
@@ -652,6 +654,15 @@ final public class Options {
 
     final CONFIDENCE_FROM_INTERNAL_LABELS getConfidenceFromInternalLabels() {
         return _confidence_from_internal_labels;
+    }
+
+    /** Show Only Matches: the search as a filter (the checkbox under the search options). */
+    final boolean isShowOnlyMatches() {
+        return _show_only_matches;
+    }
+
+    final void setShowOnlyMatches(final boolean show_only_matches) {
+        _show_only_matches = show_only_matches;
     }
 
     final boolean isInverseSearchResult() {

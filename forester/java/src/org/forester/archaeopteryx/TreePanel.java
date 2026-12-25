@@ -1994,6 +1994,23 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * @param t an instance of a Phylogeny
      */
     public final void setTree(final Phylogeny t) {
+        if (t != _phylogeny) {
+            // another tree: the narrowing was the old one's (its tips are put back; its searches narrow the new one)
+            if (_tip_filter_owed) {
+                _tip_filter_tree_replaced = true; // (undo, redo: lifted before the tree was replaced)
+            }
+            if (isTipFilterOn()) {
+                _tip_filter.lift();
+                _phylogeny.externalNodesHaveChanged();
+                _phylogeny.clearHashIdToNodeMap();
+                _phylogeny.recalculateNumberOfExternalDescendants(true);
+                _tip_filter_owed = true;
+                _tip_filter_tree_replaced = true;
+                javax.swing.SwingUtilities.invokeLater(this::settleTipFilter);
+            }
+            _tip_filter = null;
+            _tip_filter_no_match = -1;
+        }
         setNodeInPreorderToNull(); // also clears any stale branch-hover preview
         _phylogeny = t;
         invalidateAlignmentLength(); // new data: the memo must not outlive the tree it was measured from
@@ -2737,8 +2754,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         setNodeInPreorderToNull();
-        setCutOrCopiedTree(_phylogeny.copy(node));
-        final List<PhylogenyNode> nodes = PhylogenyMethods.getAllDescendants(node);
+        // the clade as the tree has it: every tip of it, whatever Show Only Matches shows
+        setCutOrCopiedTree(readWholeTree(() -> _phylogeny.copy(node)));
+        final List<PhylogenyNode> nodes = readWholeTree(() -> PhylogenyMethods.getAllDescendants(node));
         final Set<Long> node_ids = new HashSet<>(nodes.size());
         for (final PhylogenyNode n : nodes) {
             node_ids.add(n.getId());
@@ -2765,6 +2783,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final private void cutSubtree(final PhylogenyNode node) {
+        if (isTipFilterOn()) {
+            return; // (greyed in the menu, with TIPS_HELD_BACK) the clade may hold tips that are not shown
+        }
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED) {
             errorMessageNoCutCopyPasteInUnrootedDisplay();
             return;
@@ -2886,6 +2907,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final private void deleteNodeOrSubtree(final PhylogenyNode node) {
+        if (isTipFilterOn()) {
+            return; // (greyed in the menu, with TIPS_HELD_BACK) the clade may hold tips that are not shown
+        }
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED) {
             errorMessageNoCutCopyPasteInUnrootedDisplay();
             return;
@@ -3934,8 +3958,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 return isCanCollapse() && !node.isExternal() && !node.isRoot(); // collapse() skips the root
             case UNCOLLAPSE_ALL:
                 return isCanUncollapseAll(node);
-            case SWAP:
-                return node.getNumberOfDescendants() == 2;
+            case SWAP: // (the children the tree has, not those Show Only Matches shows)
+                return readWholeTree(() -> node.getNumberOfDescendants() == 2);
             case ORDER_SUBTREE:
                 return !node.isExternal();
             case COLOR_SUBTREE:
@@ -3951,13 +3975,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             case OPEN_TAX_WEB:
                 return isCanOpenTaxWeb(node);
             case CUT_SUBTREE:
-                return isCanCut(node);
+                return isCanCut(node) && !isTipFilterOn();
             case COPY_SUBTREE:
                 return isCanCopy();
             case PASTE_SUBTREE:
                 return isCanPaste();
             case DELETE:
-                return isCanDelete() && !(node.isRoot() && (node.getNumberOfDescendants() != 1));
+                return isCanDelete() && !isTipFilterOn() && !(node.isRoot() && (node.getNumberOfDescendants() != 1));
             case ADD_NEW_NODE:
                 return getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.UNROOTED; // as addEmptyNode refuses
             default:
@@ -4002,13 +4026,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 return node.getNodeData().isHasTaxonomy() ? NO_TAXONOMY_PAGE : "this node has no taxonomy";
             case OPEN_PDB_WEB:
                 return NO_PDB_ENTRY;
+            case CUT_SUBTREE:
+            case DELETE:
+                if (unrooted) {
+                    return NOT_IN_UNROOTED;
+                }
+                return isTipFilterOn() ? TIPS_HELD_BACK : null;
             case UNCOLLAPSE_ALL:
             case COLOR_SUBTREE:
-            case CUT_SUBTREE:
             case COPY_SUBTREE:
             case PASTE_SUBTREE:
             case ADD_NEW_NODE:
-            case DELETE:
                 return unrooted ? NOT_IN_UNROOTED : null;
             default:
                 return null;
@@ -4016,6 +4044,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     private static final String NOT_IN_UNROOTED = "not in the unrooted layout";
+    static final String TIPS_HELD_BACK = "not while Show Only Matches holds tips back: show every tip first";
     static final String NO_TAXONOMY_PAGE = "no identifier, scientific name or code that names a page";
     static final String NO_PDB_ENTRY = "no PDB identifier: no accession, cross-reference or metadata field names one";
     private static final String NO_DEEPER_SUBTREE = "no deeper subtree view: move up one level first";
@@ -4029,7 +4058,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     /** The tree's boring shared tip-name prefix (see {@link AptxUtil#commonNamePrefix}), cached per tree. */
     String commonNamePrefix() {
         if (_common_name_prefix_for != _phylogeny) {
-            _common_name_prefix = AptxUtil.commonNamePrefix(_phylogeny);
+            // (every tip, also those Show Only Matches holds back: a filter changes no label)
+            _common_name_prefix = readWholeTree(() -> AptxUtil.commonNamePrefix(_phylogeny));
             _common_name_prefix_for = _phylogeny;
         }
         return _common_name_prefix;
@@ -5490,7 +5520,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Whether the tree this tab navigates from -- the whole tree, also in a subtree view -- states branch events. */
     final boolean wholeTreeHasBranchEvents() {
-        return Rerooting.hasBranchEvents(wholeTree());
+        return readWholeTree(() -> Rerooting.hasBranchEvents(wholeTree())); // a tip held back may state the only one
     }
 
     private boolean isRectangularFamily() {
@@ -8776,7 +8806,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     boolean isBranchLengthToggleApplicable() {
         final Phylogeny whole = wholeTree();
         if ( _branch_length_toggle_for != whole ) {
-            _branch_length_toggle_applicable = BranchLengthLayout.isApplicable( whole, timeLengths() );
+            // (every tip, also those Show Only Matches holds back: one tree, one answer)
+            _branch_length_toggle_applicable = readWholeTree( () -> BranchLengthLayout.isApplicable( whole, timeLengths() ) );
             _branch_length_toggle_for = whole;
         }
         return _branch_length_toggle_applicable;
@@ -8866,6 +8897,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ( ( mode == null ) || ( mode == branchLengthMode() ) || ( _phylogeny == null ) || _phylogeny.isEmpty() ) {
             return;
         }
+        workOnWholeTree(); // the lengths of EVERY branch change, also those of tips Show Only Matches holds back
         // Asked of the tree AS IT IS NOW, not of the identity-keyed cache: the node editor changes a tree in place,
         // and ONE rate taken away leaves it without a divergence layout. The way BACK to time is never refused --
         // whatever the tree has lost since, time gives back the lengths kept when it left time, a branch with none
@@ -9082,7 +9114,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final boolean time_div = isBranchLengthToggleApplicable();
         if ((whole != _clock_plot_offered_for) || (_clock_plot_offered_epoch != _clock_plot_epoch)
                 || (_clock_plot_offered_time_div != time_div)) {
-            _clock_plot_offered = ClockPlot.kind(whole, time_div) != null;
+            _clock_plot_offered = readWholeTree(() -> ClockPlot.kind(whole, time_div) != null);
             _clock_plot_offered_for = whole;
             _clock_plot_offered_epoch = _clock_plot_epoch;
             _clock_plot_offered_time_div = time_div;
@@ -9641,6 +9673,94 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         g.setColor(getTreeColorSet().getBranchLengthColor());
         g.drawString(label, x, y);
         g.setFont(saved);
+    }
+
+    private Rectangle _tip_filter_chip_close = null; // the chip's close control as last painted on screen
+
+    /** What the chip says: "40 of 13,246 tips shown" while tips are held back; "No tip matches: all 17 shown" where
+     *  the switch is on and its search speaks for no tip; else null. The wording is Archaeopteryx.js's. */
+    final String tipFilterChipText() {
+        final int[] c = tipFilterCounts();
+        if (c != null) {
+            return String.format(java.util.Locale.US, "%,d of %,d %s shown", c[0], c[1], (c[1] == 1) ? "tip" : "tips");
+        }
+        return (_tip_filter_no_match >= 0)
+                ? String.format(java.util.Locale.US, "No tip matches: all %,d shown", _tip_filter_no_match) : null;
+    }
+
+    private Rectangle _tip_filter_chip_bounds = null; // the chip as the LAST paint drew it, screen or picture
+
+    /** Test hook: the chip as the last paint (screen or picture) drew it, or null where it drew none. */
+    final Rectangle tipFilterChipBoundsForTest() {
+        return _tip_filter_chip_bounds;
+    }
+
+    /** Test hook: the chip's close control as last painted on screen, or null. */
+    final Rectangle tipFilterChipCloseForTest() {
+        return _tip_filter_chip_close;
+    }
+
+    /**
+     * The chip of Show Only Matches, in the top right corner where the legends start: it claims the corner, and a
+     * legend at its default spot stands under it. On screen it has a control that switches the filter off; a
+     * picture has the count without the control, and no note about a search that hid nothing.
+     */
+    final private void paintTipFilterChip(final Graphics2D g, final Rectangle bounds, final boolean to_pdf,
+                                          final boolean to_graphics_file) {
+        final boolean to_screen = !(to_pdf || to_graphics_file);
+        if (to_screen) {
+            _tip_filter_chip_close = null;
+        }
+        _tip_filter_chip_bounds = null;
+        final String text = tipFilterChipText();
+        if ((text == null) || (!to_screen && !isTipFilterOn())) {
+            return;
+        }
+        final Font saved = g.getFont();
+        final Stroke saved_stroke = g.getStroke();
+        g.setFont(getTreeFontSet().getSmallFont());
+        final FontMetrics fm = g.getFontMetrics();
+        final int pad = 4;
+        final int box = to_screen ? fm.getAscent() : 0; // the close control's square
+        final int tw = fm.stringWidth(text);
+        final int w = pad + tw + (to_screen ? pad + box : 0) + pad;
+        final int h = fm.getHeight() + pad;
+        final int x = Math.max(bounds.x, (bounds.x + bounds.width) - w - LEGEND_EDGE_INSET);
+        final int y = bounds.y + LEGEND_EDGE_INSET;
+        _tip_filter_chip_bounds = new Rectangle(x, y, w, h);
+        if (_default_legend_claims != null) {
+            _default_legend_claims.add(new Rectangle(x, y, w, h));
+        }
+        final Color bg = getTreeColorSet().getBackgroundColor();
+        final Color ink = scaleInkColor(to_pdf, to_graphics_file);
+        g.setColor(new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 235));
+        g.fillRoundRect(x, y, w, h, 6, 6);
+        g.setStroke(STROKE_1);
+        g.setColor(new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), 128));
+        g.drawRoundRect(x, y, w, h, 6, 6);
+        g.setColor(ink);
+        g.drawString(text, x + pad, y + (pad / 2) + fm.getAscent());
+        if (to_screen) {
+            final int cx = x + pad + tw + pad;
+            final int cy = y + ((h - box) / 2);
+            _tip_filter_chip_close = new Rectangle(cx - 2, y, box + pad + 2, h);
+            final int r = Math.max(2, Math.round(box * 0.3f));
+            final int mx = cx + (box / 2);
+            final int my = cy + (box / 2);
+            final Object aa = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawLine(mx - r, my - r, mx + r, my + r);
+            g.drawLine(mx + r, my - r, mx - r, my + r);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, (aa != null) ? aa : RenderingHints.VALUE_ANTIALIAS_DEFAULT);
+        }
+        g.setStroke(saved_stroke);
+        g.setFont(saved);
+    }
+
+    /** Whether the point is on the chip's close control. */
+    private boolean isOnTipFilterChipClose(final int x, final int y) {
+        return (_tip_filter_chip_close != null) && _tip_filter_chip_close.contains(x, y);
     }
 
     /** Draws the small "Time tree" badge at the top-right of the drawing region (viewport-fixed on screen, the export
@@ -13164,7 +13284,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     java.util.List<PropertyColorScheme.VisCandidate> getVisualizationCandidates() {
         if (_vis_candidates == null) {
-            _vis_candidates = PropertyColorScheme.visualizationCandidates(wholeTree());
+            // (a filter is a view too: every tip is asked, also those Show Only Matches holds back)
+            _vis_candidates = readWholeTree(() -> PropertyColorScheme.visualizationCandidates(wholeTree()));
         }
         return _vis_candidates;
     }
@@ -13205,7 +13326,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 : PropertyColorScheme.findCandidate(_vis_candidates, _size_by_property_ref);
         chosen.add(color);
         chosen.add(size);
-        _vis_candidates = PropertyColorScheme.visualizationCandidatesKeeping(wholeTree(), chosen);
+        _vis_candidates = readWholeTree(() -> PropertyColorScheme.visualizationCandidatesKeeping(wholeTree(), chosen));
         if ((color != null) && (PropertyColorScheme.findCandidate(_vis_candidates, _color_by_property_ref) == null)) {
             _color_by_property_ref = null; // no value left anywhere: back to the default
         }
@@ -16173,7 +16294,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             return;
         }
         _annotation_view_specs = columnSpecsForView();
-        _annotation_columns = new AnnotationColumns(_phylogeny, _annotation_view_specs, _annotation_color_memory);
+        // (the columns and their scales are the tree's: every tip, also those Show Only Matches holds back)
+        _annotation_columns = readWholeTree(
+                () -> new AnnotationColumns(_phylogeny, _annotation_view_specs, _annotation_color_memory));
         if ((focused != null) && (_annotation_view_specs != drawn_before)) { // the same list: the same columns
             _focused_annotation_column = -1;
             for (int i = 0; i < _annotation_columns.size(); ++i) {
@@ -16282,6 +16405,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * async data tools (Fetch, Infer) in the {@code tools} sub-package can checkpoint at their EDT commit.
      */
     public void pushUndoCheckpoint(final String label) {
+        workOnWholeTree(); // the step remembers every tip, and the edit that follows gets them
         if ((_phylogeny != null) && !_phylogeny.isEmpty()) {
             rememberTimeLengthsBeforeAChange();
             _history.checkpoint(_phylogeny, label, isEdited(), branchLengthMode(), timeLengths());
@@ -16308,6 +16432,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * real change instead of leaving a spurious no-op entry. {@code pre_state} must be an independent copy.
      */
     void pushUndoSnapshot(final Phylogeny pre_state, final boolean was_edited, final String label) {
+        workOnWholeTree();
         if ((pre_state != null) && !pre_state.isEmpty()) {
             _history.checkpoint(pre_state, label, was_edited, branchLengthMode(), timeLengths());
             fadeClipboardHighlight();
@@ -16333,6 +16458,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Restores the previous tree state; returns true if something was undone. */
     boolean undo() {
+        workOnWholeTree();
         final TreeHistory.Snapshot s = _history.undo(_phylogeny, isEdited(), branchLengthMode(), timeLengths());
         if (s == null) {
             return false;
@@ -16343,6 +16469,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Re-applies the last undone state; returns true if something was redone. */
     boolean redo() {
+        workOnWholeTree();
         final TreeHistory.Snapshot s = _history.redo(_phylogeny, isEdited(), branchLengthMode(), timeLengths());
         if (s == null) {
             return false;
@@ -19094,15 +19221,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if ((_gene_tree_regions == null) || (_gene_facts_for != whole)) {
             final List<GeneRegions.Region> out = new ArrayList<>();
             if ((whole != null) && !whole.isEmpty()) {
-                for (final PhylogenyNodeIterator it = whole.iteratorPreorder(); it.hasNext();) {
-                    final PhylogenyNode n = it.next();
-                    if (n.isExternal()) {
-                        final GeneRegions.Region r = geneRegion(n);
-                        if (r != null) {
-                            out.add(r);
+                readWholeTree(() -> { // every tip, also those Show Only Matches holds back
+                    for (final PhylogenyNodeIterator it = whole.iteratorPreorder(); it.hasNext();) {
+                        final PhylogenyNode n = it.next();
+                        if (n.isExternal()) {
+                            final GeneRegions.Region r = geneRegion(n);
+                            if (r != null) {
+                                out.add(r);
+                            }
                         }
                     }
-                }
+                    return null;
+                });
             }
             _gene_tree_regions = out;
             _gene_facts_for = whole;
@@ -21380,6 +21510,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
         if (isOnGreyedLegendRow(event.getX(), event.getY())) {
             return ONLY_IN_COLLAPSED; // first: the legends are painted over the alignment
+        }
+        if (isOnTipFilterChipClose(event.getX(), event.getY())) {
+            return isTipFilterOn() ? "Show every tip again" : "Turn Show Only Matches off";
         }
         final MsaCell cell = msaCellAt(event.getX(), event.getY());
         if (cell == null) {
@@ -23838,8 +23971,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
 
     /** Why the current tree must not be re-rooted ({@link Rerooting#refusal}), or null when it may be. */
     String rerootRefusal() {
-        final String why = Rerooting.refusal(_phylogeny);
-        if ((why == null) && (wholeTree() != _phylogeny) && Rerooting.hasBranchEvents(wholeTree())) {
+        final String why = readWholeTree(() -> Rerooting.refusal(_phylogeny)); // every tip is asked
+        if ((why == null) && (wholeTree() != _phylogeny) && wholeTreeHasBranchEvents()) {
             // events are asked of the WHOLE tree: a subtree view without any is still part of a tree that states some
             return Rerooting.BRANCH_EVENTS;
         }
@@ -23869,6 +24002,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     // Before re-rooting a tree whose internal nodes carry data: re-roots a COPY the same way and, when that changes
     // the clade of any data-carrying node, warns with the counts (Re-root / Cancel). True to go ahead.
     private boolean confirmRerootDespiteNodeData(final java.util.function.Consumer<Phylogeny> reroot) {
+        workOnWholeTree(); // the question is about every node, also those Show Only Matches holds back
         final int with_data = Rerooting.internalNodesWithData(_phylogeny);
         if (with_data == 0) {
             return true;
@@ -24008,6 +24142,10 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final void mouseClicked(final MouseEvent e) {
+        if (isOnTipFilterChipClose(e.getX(), e.getY()) && SwingUtilities.isLeftMouseButton(e)) {
+            getControlPanel().setShowOnlyMatches(false); // the chip's control: every tip again
+            return;
+        }
         if (getOptions().isShowOverview() && isOvOn() && isInOv()) {
             final double w_ratio = getVisibleRect().width / getOvRectangle().getWidth();
             final double h_ratio = getVisibleRect().height / getOvRectangle().getHeight();
@@ -25328,6 +25466,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final Rectangle categorical_bounds = legend_to_screen ? getVisibleRect()
                     : new Rectangle(graphics_file_x, graphics_file_y, graphics_file_width, graphics_file_height - strip_h);
             _room_above_tree = roomAboveTreeForLegends(categorical_bounds, legend_to_screen);
+            // "40 of 13,246 tips shown", at the head of the legends: every layout, and in a picture too (a picture
+            // of a filtered tree says it is one). It claims the corner, so a legend at its default spot stands under it
+            paintTipFilterChip(g, categorical_bounds, to_pdf, to_graphics_file);
             if (draw_annotation_legend || draw_color_legend) {
                 // the shared slot: a header-focused annotation-column legend wins (the user just clicked it), else the
                 // property-color legend
@@ -26951,7 +27092,239 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _y_distance = y;
     }
 
+    // ---- Show Only Matches: the search as a filter (TipFilter has the mechanism, SearchTips the rule) -----------
+    //
+    // While the tree is narrowed, _phylogeny is still THE tree, with the lists of children on the way to the tips
+    // shown narrowed to them. THE RULE FOR ANYTHING NEW: what must see the WHOLE tree and changes nothing in its
+    // shape (a search, a file, a copy) goes through readWholeTree(); what may CHANGE it calls workOnWholeTree()
+    // first (pushUndoCheckpoint does), and the tree is narrowed again once the event is over.
+    private TipFilter _tip_filter          = null; // null: every tip is shown
+    private int       _tip_filter_no_match = -1;   // the tips, where the switch is on and a search speaks for none
+    private boolean   _tip_filter_owed     = false; // lifted for work on the whole tree: to be narrowed again
+    private int       _tip_filter_changes  = 0;
+    private boolean   _tip_filter_fit_owed      = false; // the view was fitted while the tree was lifted for work
+    private boolean   _tip_filter_tree_replaced = false; // ... or another tree came (undo, redo): its hits are gone
+    private boolean   _tip_filter_keep_view     = false; // the next narrowing leaves the zoom alone
+
+    /** The view is being fitted: where that happens while the tree is lifted for work, it is fitted again on the
+     *  tips shown once the tree is narrowed again. */
+    final void fitRanWhileLifted() {
+        if (_tip_filter_owed) {
+            _tip_filter_fit_owed = true;
+        }
+    }
+
+    /** Whether tips are held back now. */
+    final boolean isTipFilterOn() {
+        return (_tip_filter != null) && _tip_filter.isNarrowed();
+    }
+
+    /** { tips shown, tips of the tree } while tips are held back, else null. */
+    final int[] tipFilterCounts() {
+        return isTipFilterOn() ? new int[] { _tip_filter.shown(), _tip_filter.total() } : null;
+    }
+
+    /** The tips of the view where Show Only Matches is on and its search speaks for none of them, else -1. */
+    final int tipFilterNoMatch() {
+        return _tip_filter_no_match;
+    }
+
+    /** Test hook: how often the set of tips shown has changed. */
+    final int tipFilterChangesForTest() {
+        return _tip_filter_changes;
+    }
+
+    private void fixCachesAfterTipFilter() {
+        _phylogeny.externalNodesHaveChanged();
+        _phylogeny.clearHashIdToNodeMap();
+        _phylogeny.recalculateNumberOfExternalDescendants(true);
+    }
+
+    /**
+     * READS the whole tree: {@code fn} sees every tip and must change nothing in the tree's shape; the same
+     * narrowing is put back afterwards.
+     */
+    final <T> T readWholeTree(final java.util.function.Supplier<T> fn) {
+        if (!isTipFilterOn()) {
+            return fn.get();
+        }
+        _tip_filter.lift();
+        fixCachesAfterTipFilter();
+        try {
+            return fn.get();
+        }
+        finally {
+            _tip_filter.narrowAgain();
+            fixCachesAfterTipFilter();
+        }
+    }
+
+    /**
+     * What follows may CHANGE the tree (an edit, a re-rooting, an undo): it gets the whole tree, and the tree is
+     * narrowed afresh once the event that asked is over ({@link #settleTipFilter()}).
+     */
+    final void workOnWholeTree() {
+        if (!isTipFilterOn()) {
+            return;
+        }
+        liftTipFilter();
+        _tip_filter_owed = true;
+        javax.swing.SwingUtilities.invokeLater(this::settleTipFilter);
+    }
+
+    private void liftTipFilter() {
+        if (isTipFilterOn()) {
+            _tip_filter.lift();
+            setNodeInPreorderToNull();
+            fixCachesAfterTipFilter();
+        }
+    }
+
+    /** Narrows a tree lifted by {@link #workOnWholeTree()} again, by running its searches; while a dialog that
+     *  blocks the window is open the work may not be over, and this waits. */
+    final void settleTipFilter() {
+        if (!_tip_filter_owed) {
+            return;
+        }
+        for (final java.awt.Window w : java.awt.Window.getWindows()) {
+            if (w.isShowing() && (w instanceof java.awt.Dialog) && ((java.awt.Dialog) w).isModal()) {
+                final javax.swing.Timer t = new javax.swing.Timer(150, e -> settleTipFilter());
+                t.setRepeats(false);
+                t.start();
+                return;
+            }
+        }
+        _tip_filter_owed = false;
+        final boolean replaced = _tip_filter_tree_replaced;
+        final boolean fit = _tip_filter_fit_owed;
+        _tip_filter_tree_replaced = false;
+        _tip_filter_fit_owed = false;
+        final TipFilter was = _tip_filter;
+        _tip_filter = null;
+        if ((getMainPanel() != null) && (getMainPanel().getCurrentTreePanel() == this) && (getControlPanel() != null)) {
+            if (replaced && getControlPanel().isShowOnlyMatches()) {
+                // another tree (undo, redo): its hits were dropped with the old one. The searches run again, so that
+                // highlight, counter and the tips shown agree, and the zoom stays as an undo leaves it
+                _tip_filter_keep_view = !fit;
+                try {
+                    getControlPanel().searchAgainForTipFilter();
+                }
+                finally {
+                    _tip_filter_keep_view = false;
+                }
+            }
+            else {
+                getControlPanel().narrowToSearches(this, was, true);
+                if (fit && isTipFilterOn()) {
+                    getControlPanel().showWhole(); // the work fitted every tip: now the tips shown
+                }
+            }
+        }
+        else if (was != null) {
+            afterTipFilterChange(false);
+        }
+    }
+
+    /** Every tip again, whatever the searches say (Reset to Defaults: the switch is off). */
+    final void showEveryTip() {
+        if ((_tip_filter != null) || (_tip_filter_no_match >= 0)) {
+            _tip_filter_owed = false;
+            showOnlyTips(null, false, _tip_filter, false);
+            repaint();
+        }
+    }
+
+    /** Before a search: it looks at every tip. Returns the narrowing lifted, for {@link #showOnlyTips}. */
+    final TipFilter liftTipFilterForSearch() {
+        final TipFilter was = _tip_filter;
+        liftTipFilter();
+        _tip_filter = null;
+        _tip_filter_owed = false;
+        return was;
+    }
+
+    /**
+     * After a search: narrows the tree to {@code tips} (null or empty: nothing is held back). {@code asked}: whether
+     * the switch is on and a search asks something, for the note that it matches no tip. {@code was}: the narrowing
+     * lifted before; where the new one is the same, the view stays as it is, else it is fitted. {@code after_work}:
+     * the tree was lifted for work on it, so what is measured from the tips shown is measured again either way.
+     */
+    final void showOnlyTips(final Set<PhylogenyNode> tips, final boolean asked, final TipFilter was,
+                            final boolean after_work) {
+        liftTipFilter();
+        _tip_filter = null;
+        _tip_filter_no_match = -1;
+        if (asked && (_phylogeny != null) && !_phylogeny.isEmpty()) {
+            _tip_filter = TipFilter.narrow(_phylogeny, tips);
+            if ((_tip_filter == null) && !anyOfTheseTips(tips)) {
+                _tip_filter_no_match = TipFilter.countTips(_phylogeny);
+            }
+        }
+        if ((was == null) && (_tip_filter == null)) {
+            return;
+        }
+        if ((_tip_filter != null) && _tip_filter.sameAs(was)) {
+            if (after_work) {
+                afterTipFilterChange(false);
+            }
+            else {
+                fixCachesAfterTipFilter();
+                setNodeInPreorderToNull();
+            }
+            return;
+        }
+        afterTipFilterChange(!_tip_filter_keep_view);
+    }
+
+    private boolean anyOfTheseTips(final Set<PhylogenyNode> tips) {
+        if ((tips == null) || tips.isEmpty()) {
+            return false;
+        }
+        for (final PhylogenyNodeIterator it = _phylogeny.iteratorPreorder(); it.hasNext(); ) {
+            final PhylogenyNode n = it.next();
+            if (n.isExternal() && tips.contains(n)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The tips shown have changed: what is measured from them is measured again, as on entering a subtree view. */
+    private void afterTipFilterChange(final boolean fit) {
+        ++_tip_filter_changes;
+        setNodeInPreorderToNull();
+        fixCachesAfterTipFilter();
+        resetNodeIdToDistToLeafMap();
+        updateSetOfCollapsedExternalNodes();
+        dropSupportLabelMemo();
+        ++_tree_epoch;
+        ++_clock_plot_epoch;
+        _break_cap_for = null;
+        _smooth_judged_tree = null;
+        _memory_image = null;
+        _annotation_col_widths = null; // measured from the tips shown; the columns themselves stay the tree's
+        invalidateAlignmentLength();
+        invalidateGeneFacts();
+        calculateLongestExtNodeInfo();
+        recalculateMaxDistanceToRoot();
+        resetPreferredSize();
+        rebuildPropertyDisplays();
+        rebuildCladeBands();
+        if (getControlPanel() != null) {
+            getControlPanel().updateDomainStructureEvaluethresholdDisplay();
+        }
+        updateButtonToUncollapseAll();
+        markTreeWindowsStale();
+        if (fit && (getMainPanel() != null) && (getMainPanel().getCurrentTreePanel() == this)
+                && (getControlPanel() != null)) {
+            getControlPanel().showWhole();
+        }
+        repaint();
+    }
+
     final void subTree(final PhylogenyNode clicked_node) {
+        liftTipFilter(); // a view is entered on the whole tree; its searches narrow it again
+        _tip_filter = null;
         if (getPhylogenyGraphicsType() == PHYLOGENY_GRAPHICS_TYPE.UNROOTED) {
             JOptionPane.showMessageDialog(this,
                     "Cannot get a sub/super tree in unrooted display",
@@ -27018,6 +27391,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final void superTree() {
+        liftTipFilter(); // the view's narrowing ends with the view
+        _tip_filter = null;
         setNodeInPreorderToNull();
         final int top = _subtree_index - 1; // the slot subTree() filled on the way down
         final PhylogenyNode temp_root = _sub_phylogenies_temp_roots[top];
@@ -27095,6 +27470,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     final void swap(final PhylogenyNode node) {
+        workOnWholeTree(); // the node's children are counted as the tree has them, not as Show Only Matches shows them
         if (node.isExternal() || (node.getNumberOfDescendants() < 2)) {
             return;
         }

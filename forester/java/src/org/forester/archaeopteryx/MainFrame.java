@@ -194,6 +194,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     static final String CIRCULAR_TYPE_CBMI_LABEL = "Circular";
     static final String SEARCH_CASE_SENSITIVE_LABEL = "Match Case";
     static final String INVERSE_SEARCH_RESULT_LABEL = "Inverse";
+    static final String SHOW_ONLY_MATCHES_LABEL = "Show Only Matches";
     static final String DISPLAY_SCALE_LABEL = "Scale";
     static final String SHOW_TREE_NAME_LABEL = "Tree Name";
     static final String DISPLAY_SCALE_GRID_LABEL = "Scale Grid Lines";
@@ -498,6 +499,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     @Override
     public void actionPerformed(final ActionEvent e) {
         final Object o = e.getSource();
+        wholeTreeFor(o);
 
         if (o == _exit_item) {
             close();
@@ -1202,6 +1204,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             final int count = getMainPanel().getTabbedPane().getTabCount();
             final List<Phylogeny> trees = new ArrayList<>();
             for (int i = 0; i < count; ++i) {
+                getMainPanel().getTreePanels().get(i).workOnWholeTree(); // the file holds every tip of every tab
                 final Phylogeny phy = getMainPanel().getPhylogeny(i);
                 if (ForesterUtil.isEmpty(phy.getName())
                         && !ForesterUtil.isEmpty(getMainPanel().getTabbedPane().getTitleAt(i))) {
@@ -3205,6 +3208,9 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     /** EDT-only: build the induced taxonomy species tree from the gene tips' (now-resolved) lineages, install it and
      *  run the existing GSDIR. {@code fetch_error} is non-null if an online resolve partially failed. */
     private void buildTaxonomySpeciesTreeAndReconcile(final TaxonomicLineageService service, final String fetch_error) {
+        if (getCurrentTreePanel() != null) {
+            getCurrentTreePanel().workOnWholeTree(); // (this can run long after the menu entry: an online lookup)
+        }
         final Phylogeny gene_tree = _mainpanel.getCurrentPhylogeny();
         if ((gene_tree == null) || gene_tree.isEmpty()) {
             return;
@@ -3329,6 +3335,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
      */
     ReportWindow runInternalTaxaCheck(final TreePanel tp, final TaxonomicLineageService service,
                                       final String fetch_error) {
+        tp.workOnWholeTree(); // (this can run long after the menu entry: an online lookup) every tip is audited
         final Phylogeny phy = tp.getPhylogeny();
         final java.util.List<InternalTaxonomyAudit.Finding> findings = InternalTaxonomyAudit
                 .audit(phy, TreePanelUtil.tipLineages(phy, service), service);
@@ -4040,6 +4047,9 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         // 4. theme -> shipped default (FlatLaf light); re-inits the L&F and restyles every open window live
         setDarkMode(false);
         if (getMainPanel() != null) {
+            for (final TreePanel tp : getMainPanel().getTreePanels()) {
+                tp.showEveryTip(); // Show Only Matches is off again: no tab holds a tip back
+            }
             final Options.PHYLOGENY_GRAPHICS_TYPE type = getOptions().getPhylogenyGraphicsType();
             // 5. per-tab: turn property "Color by" OFF (default palette) AND apply the reset tree style to the live
             //    tree -- the TreePanel caches its own graphics type, so resetting Options alone would leave e.g. a
@@ -4337,10 +4347,55 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         }
     }
 
+    /**
+     * Show Only Matches narrows the tree for the picture only: a menu entry gets the WHOLE tree, unless it is a
+     * switch of how the tree is shown or one of the entries that look at the picture (a fit, a picture file, the
+     * tables of the tips shown, the help). A new entry is on the safe side without being listed: a tool that edits,
+     * roots or writes the tree must see every tip. The tree is narrowed again when the entry's work is over
+     * ({@link TreePanel#workOnWholeTree()}).
+     */
+    private void wholeTreeFor(final Object item) {
+        final TreePanel tp = getCurrentTreePanel();
+        if ((tp == null) || !tp.isTipFilterOn() || looksAtThePictureOnly(item)) {
+            return;
+        }
+        tp.workOnWholeTree();
+    }
+
+    /** The menu entries that leave the tree alone and may see it narrowed ({@link #wholeTreeFor}). */
+    boolean looksAtThePictureOnly(final Object item) {
+        if ((item instanceof JCheckBoxMenuItem) || (item instanceof JRadioButtonMenuItem)) {
+            return true;
+        }
+        for (final Object view : new Object[] { _exit_item, _fit_to_window_item, _control_panel_item, _full_screen_item,
+                _clustergram_item, _find_next_hit_item, _find_prev_hit_item, _about_item, _keyboard_shortcuts_item,
+                _cheat_sheet_item, _references_item, _help_item, _website_item, _aptxjs_website_item,
+                _update_available_item, _write_to_pdf_item, _write_to_jpg_item, _write_to_tif_item, _write_to_png_item,
+                _copy_image_to_clipboard_item, _write_to_svg_item, _write_to_eps_item, _export_seqs_fasta_item,
+                _export_node_data_item, _clade_bands_jmi, _annotation_columns_jmi, _undo_item, _redo_item, _open_item,
+                _new_item, _close_item, _load_species_tree_item }) {
+            if ((view != null) && (view == item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean writeAsNewHampshire(final TreePanel tp, final Options op, boolean exception, final File file) {
         try {
             final PhylogenyWriter writer = new PhylogenyWriter();
-            writer.toNewHampshire(tp.getPhylogeny(), true, op.getNhConversionSupportValueStyle(), file);
+            final IOException[] failed = { null }; // a tree file holds every tip, whatever Show Only Matches shows
+            tp.readWholeTree(() -> {
+                try {
+                    writer.toNewHampshire(tp.getPhylogeny(), true, op.getNhConversionSupportValueStyle(), file);
+                } catch (final IOException e) {
+                    failed[0] = e;
+                }
+                return null;
+            });
+            if (failed[0] != null) {
+                throw failed[0];
+            }
         } catch (final Exception e) {
             exception = true;
             exceptionOccuredDuringSaveAs(e, tp, tp);
@@ -4351,7 +4406,18 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     static boolean writeAsNexus(final TreePanel tp, final Options op, boolean exception, final File file) {
         try {
             final PhylogenyWriter writer = new PhylogenyWriter();
-            writer.toNexus(file, tp.getPhylogeny(), op.getNhConversionSupportValueStyle());
+            final IOException[] failed = { null };
+            tp.readWholeTree(() -> {
+                try {
+                    writer.toNexus(file, tp.getPhylogeny(), op.getNhConversionSupportValueStyle());
+                } catch (final IOException e) {
+                    failed[0] = e;
+                }
+                return null;
+            });
+            if (failed[0] != null) {
+                throw failed[0];
+            }
         } catch (final Exception e) {
             exception = true;
             exceptionOccuredDuringSaveAs(e, tp, tp);
@@ -4364,7 +4430,18 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             tp.syncTimeAxisConfigToTree(); // embed the per-tree Time-Axis config (only if it deviates from auto-derive)
             tp.syncFigureToTree(); // ...and the figure, so reopening the file gives back what was on screen
             final PhylogenyWriter writer = new PhylogenyWriter();
-            writer.toPhyloXML(file, tp.getPhylogeny(), 0);
+            final IOException[] failed = { null };
+            tp.readWholeTree(() -> {
+                try {
+                    writer.toPhyloXML(file, tp.getPhylogeny(), 0);
+                } catch (final IOException e) {
+                    failed[0] = e;
+                }
+                return null;
+            });
+            if (failed[0] != null) {
+                throw failed[0];
+            }
         } catch (final Exception e) {
             exception = true;
             exceptionOccuredDuringSaveAs(e, tp, tp);
@@ -5320,13 +5397,16 @@ public abstract class MainFrame extends JPanel implements ActionListener {
         final List<PhylogenyNode> all = phy.getExternalNodes();
         final TreePanel tp = _mainpanel.getCurrentTreePanel();
         final boolean from_subtree = (tp != null) && tp.isCurrentTreeIsSubtree();
+        final int[] shown = (tp != null) ? tp.tipFilterCounts() : null; // Show Only Matches: the table of the tips shown
         final String all_desc = all.size() + " external nodes"
-                + (from_subtree ? " in the currently displayed subtree" : "");
+                + (from_subtree ? " in the currently displayed subtree" : "")
+                + ((shown != null) ? " (the tips shown, of " + shown[1] + ")" : "");
+        final boolean not_all = from_subtree || (shown != null); // the file's name then says how many
         final List<PhylogenyNode> selected = (tp == null) ? new ArrayList<>()
                 : NodeDataExporter.selectedExternalTips(phy, tp.getFoundNodesAsListOfPhylogenyNodes());
         if (selected.isEmpty()) {
             // no selection -> whole displayed tree, no prompt; restricted only if that tree is a sub-tree
-            return new ExportScope(all, all_desc, from_subtree);
+            return new ExportScope(all, all_desc, not_all);
         }
         final List<PhylogenyNode> not_selected = NodeDataExporter.complementExternalTips(all, selected);
         final Object[] options = {"Selected tips (" + selected.size() + ")",
@@ -5357,7 +5437,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
             case 1:
                 return new ExportScope(not_selected, not_selected.size() + " not-selected tips", true);
             case 2:
-                return new ExportScope(all, all_desc, from_subtree);
+                return new ExportScope(all, all_desc, not_all);
             default:
                 return null; // Cancel or dialog closed
         }

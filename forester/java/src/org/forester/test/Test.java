@@ -1497,6 +1497,22 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Search tips (the tips a search speaks for; narrowing a tree to some of its tips): ");
+        if (org.forester.archaeopteryx.SearchTipsTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
+        System.out.print("Show Only Matches (the search as a filter): ");
+        if (org.forester.archaeopteryx.ShowOnlyMatchesTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("External node deletion (order-independent root length): ");
         if (org.forester.phylogeny.ExternalNodeDeletionTest.test()) {
             System.out.println("OK.");

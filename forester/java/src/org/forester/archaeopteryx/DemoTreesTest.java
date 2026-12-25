@@ -87,6 +87,7 @@ public final class DemoTreesTest {
         ok &= hasNumericRef( "color-by-property.xml", "data:year" );
         ok &= hasHostlessTip( "color-by-property.xml" ); // feeds the legend's dashed "no value" row
         ok &= colorBranchesOk( "color-branches.xml" );
+        ok &= showOnlyMatchesOk( "show-only-matches.xml" );
         ok &= colorByRankPriorityPairOk( "color-by-rank-priority.xml", "color-by-rank-priority-sparse.xml" );
         // annotation columns: categorical + numeric + text properties
         ok &= hasCategoricalRef( "annotation-columns.xml", "data:host" );
@@ -2176,6 +2177,35 @@ public final class DemoTreesTest {
     }
 
     /** The color-by demo must keep at least one tip WITHOUT a host, so the legend's "no value" row shows. */
+    /** show-only-matches.xml: the tips each search its text names speaks for, and the 14 its README row counts from.
+     *  What the window shows is ShowOnlyMatchesTest's. */
+    private static boolean showOnlyMatchesOk( final String file_name ) {
+        final Phylogeny phy = load( file_name );
+        if ( phy == null ) {
+            return false;
+        }
+        if ( phy.getNumberOfExternalNodes() != 14 ) {
+            return note( file_name + ": 14 tips expected, got " + phy.getNumberOfExternalNodes() );
+        }
+        final String[][] want = {
+                { "swine_2009", "A/Mexico/2009, A/swine/Iowa/2009, A/swine/Ohio/2009" },
+                { "Asia", "A/Hanoi/2011, A/duck/Hunan/2011, A/isolate_17/2012, A/isolate_22/2013" },
+                { "Europe", "A/Paris/2012, A/Rome/2014, A/goose/Berlin/2013, A/isolate_31/2014" },
+                { "Swine", "A/Mexico/2009, A/swine/Iowa/2009, A/swine/Ohio/2009" }, // the clade's name has the word
+                { "Avian", "A/duck/Hunan/2011, A/goose/Berlin/2013, A/teal/Cairo/2018" } };
+        for( final String[] w : want ) {
+            final java.util.Set<String> got = new java.util.TreeSet<String>();
+            for( final PhylogenyNode tip : SearchTips.tips( phy, SearchTips.Query.of( SearchField.anyText(), SearchMode.CONTAINS,
+                                                                                         w[ 0 ], null, false ) ) ) {
+                got.add( tip.getName() );
+            }
+            if ( !String.join( ", ", got ).equals( w[ 1 ] ) ) {
+                return note( file_name + ": a search for " + w[ 0 ] + " must speak for " + w[ 1 ] + ", got " + got );
+            }
+        }
+        return true;
+    }
+
     /** color-branches.xml: one named clade per case of the rule (one host; one host, nested; two hosts; one host and
      *  a tip without; two hosts under a node stating its own). What is drawn is ColorBranchesTest's. */
     private static boolean colorBranchesOk( final String file_name ) {

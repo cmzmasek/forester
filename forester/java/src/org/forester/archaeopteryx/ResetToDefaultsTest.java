@@ -146,6 +146,7 @@ public final class ResetToDefaultsTest {
         o.setMatchWholeTermsOnly( true );
         o.setSearchWithRegex( true );
         o.setInverseSearchResult( true );
+        o.setShowOnlyMatches( true );
         o.setSearchProperties( false );
 
         // the 18 the fixture used to leave at their defaults, so the comparison after the reset said nothing about
@@ -372,6 +373,8 @@ public final class ResetToDefaultsTest {
         ok &= eq( "searchWholeWords", o.isMatchWholeTermsOnly(), def.isMatchWholeTermsOnly() );
         ok &= eq( "searchRegex", o.isSearchWithRegex(), def.isSearchWithRegex() );
         ok &= eq( "searchInverse", o.isInverseSearchResult(), def.isInverseSearchResult() );
+        ok &= eq( "showOnlyMatches", o.isShowOnlyMatches(), def.isShowOnlyMatches() );
+        ok &= eq( "showOnlyMatches default OFF", def.isShowOnlyMatches(), false );
         ok &= eq( "searchProperties", o.isSearchProperties(), def.isSearchProperties() );
         return ok;
     }
@@ -501,6 +504,14 @@ public final class ResetToDefaultsTest {
                         inverse_cb.setSelected( true );
                         o.setInverseSearchResult( true );
                     }
+                    final javax.swing.AbstractButton only_matches_cb = findButton( cp, MainFrame.SHOW_ONLY_MATCHES_LABEL );
+                    if ( only_matches_cb == null ) {
+                        fail( ok, "could not find the control-panel Show Only Matches checkbox" );
+                    }
+                    else {
+                        only_matches_cb.setSelected( true );
+                        o.setShowOnlyMatches( true );
+                    }
                     // a settings file exists (so we can prove reset deletes it)
                     new GuiPreferences().saveFrom( o );
                     if ( !Files.exists( settings ) ) {
@@ -561,6 +572,9 @@ public final class ResetToDefaultsTest {
                     }
                     if ( o.isInverseSearchResult() ) {
                         fail( ok, "Options.inverseSearchResult must reset to false" );
+                    }
+                    if ( ( cp.isShowOnlyMatches() ) || o.isShowOnlyMatches() ) {
+                        fail( ok, "'Show Only Matches' must be off after reset, the checkbox and the option" );
                     }
                     // 3e. the LIVE tree's graphics type was reset (a circular tree must not stay circular)
                     if ( tp.getPhylogenyGraphicsType() != PHYLOGENY_GRAPHICS_TYPE.RECTANGULAR ) {

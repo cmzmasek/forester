@@ -109,6 +109,7 @@ public final class DemoTreeGenerator {
         write( dir, "size-by-property.xml", sizeByPropertyTree() );
         write( dir, "color-by-property.xml", colorByPropertyTree() );
         write( dir, "color-branches.xml", colorBranchesTree() );
+        write( dir, "show-only-matches.xml", showOnlyMatchesTree() );
         write( dir, "color-by-rank-priority.xml", colorByRankPriorityTree( false ) );
         write( dir, "color-by-rank-priority-sparse.xml", colorByRankPriorityTree( true ) );
         write( dir, "annotation-columns.xml", annotationColumnsTree() );
@@ -1796,6 +1797,44 @@ public final class DemoTreeGenerator {
                              + "the color of its node's own host, else of the one host everything below it shares: "
                              + "humans and birds are colored, mixed (two hosts) and gap (a tip without a host) keep "
                              + "the default color, and inferred wears the host its own node states." );
+    }
+
+    // ----- "Show Only Matches": the search as a filter. One clade per case of the rule: swine_2009 (a clade found by
+    //       its NAME is shown whole, its human tip too), inferred (a region stated on an ancestor stands for the tips
+    //       below that state none: Asia above a tip in Asia, one in Europe and two silent ones) and, inside it, moved
+    //       (a nearer ancestor stating another region ends the claim: Europe above a tip in Europe and a silent one).
+    private static Phylogeny showOnlyMatchesTree() {
+        final PhylogenyNode swine = named( "swine_2009", clade( 0.05, hostRegion( "A/swine/Iowa/2009", "Swine", "America" ),
+                                                                hostRegion( "A/swine/Ohio/2009", "Swine", "America" ),
+                                                                hostRegion( "A/Mexico/2009", "Human", "America" ) ) );
+        final PhylogenyNode moved = named( "moved", clade( 0.03, hostRegion( "A/Rome/2014", "Human", "Europe" ),
+                                                           hostRegion( "A/isolate_31/2014", "Human", null ) ) );
+        cat( moved, "data:region", "Europe" ); // an inferred location
+        final PhylogenyNode inferred = named( "inferred", clade( 0.04, hostRegion( "A/Hanoi/2011", "Human", "Asia" ),
+                                                                 hostRegion( "A/Paris/2012", "Human", "Europe" ),
+                                                                 hostRegion( "A/isolate_17/2012", "Human", null ),
+                                                                 hostRegion( "A/isolate_22/2013", "Human", null ), moved ) );
+        cat( inferred, "data:region", "Asia" ); // an inferred location
+        final PhylogenyNode birds = named( "birds", clade( 0.06, hostRegion( "A/duck/Hunan/2011", "Avian", "Asia" ),
+                                                           hostRegion( "A/goose/Berlin/2013", "Avian", "Europe" ),
+                                                           hostRegion( "A/teal/Cairo/2018", "Avian", "Africa" ) ) );
+        final PhylogenyNode root = clade( 0, swine, clade( 0.03, inferred, birds ),
+                                          clade( 0.07, hostRegion( "A/Perth/2014", "Human", "Oceania" ),
+                                                 hostRegion( "A/Kansas/2017", "Human", "America" ) ) );
+        return tree( root, "Show Only Matches (demo)",
+                     "Synthetic influenza tree for the search as a filter. Tick 'Show Only Matches' under 'Search "
+                             + "Options' and search: 'swine_2009' names a clade, shown whole; 'Asia' is stated by two "
+                             + "tips and by the node inferred, which stands for the two tips below it that state no "
+                             + "region; 'Europe' is stated by three tips and by the node moved, which stands for its "
+                             + "one tip without a region." );
+    }
+
+    private static PhylogenyNode hostRegion( final String name, final String host, final String region ) {
+        final PhylogenyNode n = host( name, host );
+        if ( region != null ) {
+            cat( n, "data:region", region );
+        }
+        return n;
     }
 
     private static PhylogenyNode host( final String name, final String host ) {

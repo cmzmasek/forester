@@ -323,7 +323,9 @@ final class TreeTextFrame extends JFrame {
             final org.forester.phylogeny.PhylogenyNode.NH_CONVERSION_SUPPORT_VALUE_STYLE style = ( ( _tree_panel != null )
                     && ( _tree_panel.getOptions() != null ) ) ? _tree_panel.getOptions().getNhConversionSupportValueStyle()
                             : org.forester.phylogeny.PhylogenyNode.NH_CONVERSION_SUPPORT_VALUE_STYLE.NONE;
-            text = TreeText.render( phy, f, style );
+            // the tree as a file would hold it: every tip, whatever Show Only Matches shows
+            text = ( _tree_panel != null ) ? _tree_panel.readWholeTree( () -> TreeText.render( phy, f, style ) )
+                    : TreeText.render( phy, f, style );
             _texts.put( f, text );
             fill( pane, text, f );
         }

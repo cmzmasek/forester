@@ -941,6 +941,9 @@ public final class MainFrameApplication extends MainFrame {
         }
         final int index_a = indices[0];
         final int index_b = indices[1];
+        // both trees whole: Show Only Matches may hold tips back in either tab, the current one or not
+        getMainPanel().getTreePanels().get(index_a).workOnWholeTree();
+        getMainPanel().getTreePanels().get(index_b).workOnWholeTree();
         final Phylogeny phy_a = getMainPanel().getPhylogeny(index_a);
         final Phylogeny phy_b = getMainPanel().getPhylogeny(index_b);
         if ((phy_a == null) || (phy_b == null) || phy_a.isEmpty() || phy_b.isEmpty()) {

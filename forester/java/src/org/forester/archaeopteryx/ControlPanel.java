@@ -756,7 +756,9 @@ final class ControlPanel extends JPanel implements ActionListener {
             return new ArrayList<String>();
         }
         final Phylogeny phy = (getMainPanel() == null) ? null : getMainPanel().getCurrentPhylogeny();
-        return SearchField.distinctValues(phy, f);
+        final TreePanel tp = (getMainPanel() == null) ? null : getMainPanel().getCurrentTreePanel();
+        // a search looks at every tip, also those Show Only Matches holds back: so do its suggestions
+        return (tp == null) ? SearchField.distinctValues(phy, f) : tp.readWholeTree(() -> SearchField.distinctValues(phy, f));
     }
 
     /** Whether a key does NOT modify the query text -- arrows / caret navigation, and the autocomplete popup's
@@ -1612,6 +1614,9 @@ final class ControlPanel extends JPanel implements ActionListener {
             if ( _search_inverse_cb != null ) {
                 _search_inverse_cb.setSelected( o.isInverseSearchResult() );
             }
+            if ( _search_only_matches_cb != null ) {
+                _search_only_matches_cb.setSelected( o.isShowOnlyMatches() );
+            }
         }
         _search_controls_adjusting = true;
         try {
@@ -2138,6 +2143,9 @@ final class ControlPanel extends JPanel implements ActionListener {
         if ((tree == null) || tree.isEmpty()) {
             return;
         }
+        // a search looks at every tip of the view, the ones Show Only Matches holds back too
+        final TreePanel tp = main_panel.getCurrentTreePanel();
+        final TipFilter was = (tp != null) ? tp.liftTipFilterForSearch() : null;
         if (combineActive()) {
             runCombinedSearch(tree);
             _search_was_combined = true;
@@ -2148,9 +2156,85 @@ final class ControlPanel extends JPanel implements ActionListener {
         } else {
             independentSearch(box_a);
         }
+        if (tp != null) {
+            narrowToSearches(tp, was, false);
+        }
         updateCombineControlVisibility();
         updateSearchFieldValidity(box_a);
         repaintTreeAfterSearch(); // light: only the highlight changed (no full layout recalc)
+    }
+
+    /**
+     * Show Only Matches: narrows {@code tp}'s tree, WHOLE as it is handed in, to the tips its searches speak for
+     * ({@link SearchTips}) and the tips selected by hand or by a tool (the found tips). Two boxes: the tips both
+     * speak for under "A AND B", else the tips either does. Under Inverse the tips among a box's hits alone count.
+     * Switched off, or with nothing asked, every tip is shown.
+     */
+    void narrowToSearches(final TreePanel tp, final TipFilter was, final boolean after_work) {
+        final Phylogeny tree = tp.getPhylogeny();
+        if (!isShowOnlyMatches() || (tree == null) || tree.isEmpty()) {
+            tp.showOnlyTips(null, false, was, after_work);
+            return;
+        }
+        final Set<PhylogenyNode> a = tipsSpokenFor(true, tree);
+        final Set<PhylogenyNode> b = tipsSpokenFor(false, tree);
+        Set<PhylogenyNode> tips = null;
+        if ((a != null) && (b != null)) {
+            tips = a;
+            if (combineModeIndex() == 1) {
+                tips.retainAll(b);
+            } else {
+                tips.addAll(b);
+            }
+        } else if (a != null) {
+            tips = a;
+        } else if (b != null) {
+            tips = b;
+        }
+        // (the searches alone: a node selected by hand is highlighted, and holds no tip back)
+        tp.showOnlyTips(tips, tips != null, was, after_work);
+    }
+
+    /** The tips one search box speaks for; null where the box asks nothing. */
+    private Set<PhylogenyNode> tipsSpokenFor(final boolean box_a, final Phylogeny tree) {
+        final JTextField tf = box_a ? _search_tf_0 : _search_tf_1;
+        if ((tf == null) || ForesterUtil.isEmptyTrimmed(tf.getText())) {
+            return null;
+        }
+        final SearchField f = (SearchField) (box_a ? _search_field_0 : _search_field_1).getSelectedItem();
+        final SearchMode m = (SearchMode) (box_a ? _search_mode_0 : _search_mode_1).getSelectedItem();
+        final String range = (box_a ? _search_range_tf_0 : _search_range_tf_1).getText();
+        final boolean case_sensitive = (_search_case_sensitive_cb != null) && _search_case_sensitive_cb.isSelected();
+        final SearchTips.Query q = SearchTips.Query.of(f, m, tf.getText().trim(), range, case_sensitive);
+        if (q == null) {
+            return null;
+        }
+        if ((_search_inverse_cb != null) && _search_inverse_cb.isSelected()) {
+            final Set<Long> hits = rawFoundSet(box_a, tree);
+            final Set<PhylogenyNode> tips = java.util.Collections
+                    .newSetFromMap(new java.util.IdentityHashMap<PhylogenyNode, Boolean>());
+            for (final PhylogenyNodeIterator it = tree.iteratorPreorder(); it.hasNext(); ) {
+                final PhylogenyNode n = it.next();
+                if (n.isExternal() && hits.contains(n.getId())) {
+                    tips.add(n);
+                }
+            }
+            return tips;
+        }
+        return SearchTips.tips(tree, q);
+    }
+
+    /** Whether Show Only Matches is ticked. */
+    boolean isShowOnlyMatches() {
+        return (_search_only_matches_cb != null) && _search_only_matches_cb.isSelected();
+    }
+
+    /** Ticks or unticks Show Only Matches as a click does. */
+    void setShowOnlyMatches(final boolean on) {
+        if ((_search_only_matches_cb != null) && (_search_only_matches_cb.isSelected() != on)) {
+            _search_only_matches_cb.setSelected(on);
+            searchOptionChanged();
+        }
     }
 
     /** The independent (single-box) search: compute the box's own found set from its field/mode/value -- the default,
@@ -2211,6 +2295,11 @@ final class ControlPanel extends JPanel implements ActionListener {
     /** Re-runs BOTH search boxes (after a display or shared-option change). In combine mode a single search0() already
      *  recomputes the combined A&cap;B/A&cup;B for both boxes, so search1() is skipped -- otherwise the full combined
      *  search would run twice. */
+    /** After Undo or Redo with Show Only Matches on: the searches again, on the tree that came. */
+    void searchAgainForTipFilter() {
+        reRunSearches();
+    }
+
     private void reRunSearches() {
         search0();
         if (!combineActive()) {
@@ -2907,6 +2996,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     // "Visible" was retired.) The two checkboxes drive the Options state that the searches read.
     private JCheckBox _search_case_sensitive_cb;
     private JCheckBox _search_inverse_cb;
+    private JCheckBox _search_only_matches_cb;
     private JComboBox<SearchField> _search_field_0;
     private JComboBox<SearchField> _search_field_1;
     private JComboBox<SearchMode> _search_mode_0;
@@ -2956,13 +3046,25 @@ final class ControlPanel extends JPanel implements ActionListener {
                 searchOptionChanged();
             }
         };
-        for (final JCheckBox cb : new JCheckBox[] { _search_case_sensitive_cb, _search_inverse_cb }) {
+        _search_only_matches_cb = new JCheckBox(MainFrame.SHOW_ONLY_MATCHES_LABEL);
+        _search_only_matches_cb.setToolTipText(MainFrame.SHOW_ONLY_MATCHES_LABEL
+                + ": take every tip the search does not speak for out of the picture and lay the tree out on the rest."
+                + " A tip speaks for itself; a found clade (by name, taxonomy, branch event or a number of its own) is"
+                + " shown whole; a value found on an ancestor in another field shows only the tips below that state"
+                + " none. The tree is not changed: files, edits and re-rooting use every tip");
+        if (o != null) {
+            _search_only_matches_cb.setSelected(o.isShowOnlyMatches());
+        }
+        for (final JCheckBox cb : new JCheckBox[] { _search_case_sensitive_cb, _search_inverse_cb,
+                _search_only_matches_cb }) {
             cb.setFocusPainted(false);
             cb.setMargin(new Insets(0, 0, 0, 0)); // trim vertical padding so the checkboxes pack tightly
             cb.addActionListener(l);
         }
         nextRowGap(CHECKBOX_GAP);
         add(searchOptionsRow(_search_case_sensitive_cb, _search_inverse_cb));
+        nextRowGap(CHECKBOX_GAP);
+        add(_search_only_matches_cb);
     }
 
     /** A field selector (what a query is matched against) for one search box. Seeded with the static text fields;
@@ -3127,7 +3229,9 @@ final class ControlPanel extends JPanel implements ActionListener {
             return;
         }
         _search_fields_root_free = root_free;
-        final List<SearchField> fields = SearchField.availableFields(phy, root_free);
+        // (every tip, also those Show Only Matches holds back: a search looks at the whole tree)
+        final List<SearchField> fields = (tp == null) ? SearchField.availableFields(phy, root_free)
+                : tp.readWholeTree(() -> SearchField.availableFields(phy, root_free));
         // the signature includes each field's KIND (numeric vs string), not just its label, so a custom property
         // that flips numeric<->string (e.g. re-import changes its values) repopulates rather than keeping a stale
         // field of the wrong kind.
@@ -3388,6 +3492,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         final Options o = getOptions();
         o.setSearchCaseSensitive(_search_case_sensitive_cb.isSelected());
         o.setInverseSearchResult(_search_inverse_cb.isSelected());
+        o.setShowOnlyMatches(_search_only_matches_cb.isSelected());
         reRunSearches();
     }
 
@@ -4077,6 +4182,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             return;
         }
         finishSmoothMove();
+        getCurrentTreePanel().fitRanWhileLifted();
         getCurrentTreePanel().setFitOwed(false); // this is it
         getCurrentTreePanel().updateSetOfCollapsedExternalNodes();
         displayedPhylogenyMightHaveChanged(true);
