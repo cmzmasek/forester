@@ -88,6 +88,9 @@ public final class DemoTreesTest {
         ok &= hasHostlessTip( "color-by-property.xml" ); // feeds the legend's dashed "no value" row
         ok &= colorBranchesOk( "color-branches.xml" );
         ok &= showOnlyMatchesOk( "show-only-matches.xml" );
+        // ... with a date on every tip, for the From / To sliders, and a region to colour by
+        ok &= hasNumericRef( "show-only-matches.xml", "data:num_date" );
+        ok &= hasCategoricalRef( "show-only-matches.xml", "data:region" );
         ok &= colorByRankPriorityPairOk( "color-by-rank-priority.xml", "color-by-rank-priority-sparse.xml" );
         // annotation columns: categorical + numeric + text properties
         ok &= hasCategoricalRef( "annotation-columns.xml", "data:host" );

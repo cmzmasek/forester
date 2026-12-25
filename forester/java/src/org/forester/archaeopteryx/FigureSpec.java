@@ -76,6 +76,15 @@ final class FigureSpec {
     private static final String K_COLUMNS      = "columns";       // ref:type:shape:normalized|...
     private static final String K_SHOW_PREFIX  = "show.";         // + DisplayOption.name()
     private static final String K_LABEL_DIR    = "labeldirection"; // NODE_LABEL_DIRECTION (radial layouts)
+    // Show Only Matches, written only while the tree is shown through it: the switch and the searches that say which
+    // tips are shown. A box is label~MODE~value~value2 (ControlPanel.searchStateForFigure); combine is
+    // independent | and | or. A figure without onlymatches says nothing about the searches.
+    private static final String K_ONLY_MATCHES   = "onlymatches";
+    private static final String K_SEARCH_A       = "search.a";
+    private static final String K_SEARCH_B       = "search.b";
+    private static final String K_SEARCH_COMBINE = "search.combine";
+    private static final String K_SEARCH_CASE    = "search.matchcase";
+    private static final String K_SEARCH_INVERSE = "search.inverse";
 
     private final Map<String, String> _values = new LinkedHashMap<String, String>();
 
@@ -124,6 +133,19 @@ final class FigureSpec {
         f.put( K_CLADE_NAMES, tp.isCladeBoxLabels() ? "labels" : "legend" );
         f.put( K_LABEL_PROPS, joinList( tp.getLabelPropertyRefs() ) );
         f.put( K_COLUMNS, joinColumns( tp.getAnnotationColumnSpecs() ) );
+        final String[] ask = tp.tipFilterAsk(); // { A, B, combine, match case, inverse }; null: every tip is shown
+        if ( ask != null ) {
+            f.put( K_ONLY_MATCHES, "true" );
+            if ( !ForesterUtil.isEmpty( ask[ 0 ] ) ) {
+                f.put( K_SEARCH_A, ask[ 0 ] );
+            }
+            if ( !ForesterUtil.isEmpty( ask[ 1 ] ) ) {
+                f.put( K_SEARCH_B, ask[ 1 ] );
+            }
+            f.put( K_SEARCH_COMBINE, ask[ 2 ] );
+            f.put( K_SEARCH_CASE, ask[ 3 ] );
+            f.put( K_SEARCH_INVERSE, ask[ 4 ] );
+        }
         return f;
     }
 
@@ -210,6 +232,14 @@ final class FigureSpec {
         }
         else {
             tp.clearCladeBands();
+        }
+        // Show Only Matches: the searches go into the window's search boxes (this tab is the one in front) and the
+        // tree is narrowed by them, as when the figure was saved. A figure that does not say so leaves them alone.
+        if ( Boolean.parseBoolean( get( K_ONLY_MATCHES ) ) && ( tp.getControlPanel() != null )
+                && ( tp.getMainPanel() != null ) && ( tp.getMainPanel().getCurrentTreePanel() == tp ) ) {
+            tp.getControlPanel().applyFigureSearch( get( K_SEARCH_A ), get( K_SEARCH_B ), get( K_SEARCH_COMBINE ),
+                                                    Boolean.parseBoolean( get( K_SEARCH_CASE ) ),
+                                                    Boolean.parseBoolean( get( K_SEARCH_INVERSE ) ) );
         }
     }
 

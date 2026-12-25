@@ -2,7 +2,7 @@
 <phyloxml xmlns="http://www.phyloxml.org">
 <phylogeny rooted="true" rerootable="true">
   <name>Show Only Matches (demo)</name>
-  <description>Synthetic influenza tree for the search as a filter. Tick &apos;Show Only Matches&apos; under &apos;Search Options&apos; and search: &apos;swine_2009&apos; names a clade, shown whole; &apos;Asia&apos; is stated by two tips and by the node inferred, which stands for the two tips below it that state no region; &apos;Europe&apos; is stated by three tips and by the node moved, which stands for its one tip without a region.</description>
+  <description>Synthetic influenza tree for the search as a filter. Tick &apos;Show Only Matches&apos; under &apos;Search Options&apos; and search: &apos;swine_2009&apos; names a clade, shown whole; &apos;Asia&apos; is stated by two tips and by the node inferred, which stands for the two tips below it that state no region; &apos;Europe&apos; is stated by three tips and by the node moved, which stands for its one tip without a region. Every tip has a date (data:num_date, a decimal year): the From and To sliders under &apos;Dates&apos; show only the tips of a time span. With the tree coloured by region, a click on a count in the legend shows only that row&apos;s tips, and the regions not among the tips shown stay in the legend, dimmed.</description>
   <clade>
     <branch_length>0.0</branch_length>
     <clade>
@@ -13,18 +13,21 @@
         <branch_length>0.02</branch_length>
         <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
         <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+        <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2009.30</property>
       </clade>
       <clade>
         <name>A/swine/Ohio/2009</name>
         <branch_length>0.02</branch_length>
         <property ref="data:host" datatype="xsd:string" applies_to="node">Swine</property>
         <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+        <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2009.35</property>
       </clade>
       <clade>
         <name>A/Mexico/2009</name>
         <branch_length>0.02</branch_length>
         <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
         <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+        <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2009.25</property>
       </clade>
     </clade>
     <clade>
@@ -38,22 +41,26 @@
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
           <property ref="data:region" datatype="xsd:string" applies_to="node">Asia</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2011.20</property>
         </clade>
         <clade>
           <name>A/Paris/2012</name>
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
           <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2012.40</property>
         </clade>
         <clade>
           <name>A/isolate_17/2012</name>
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2012.70</property>
         </clade>
         <clade>
           <name>A/isolate_22/2013</name>
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2013.15</property>
         </clade>
         <clade>
           <name>moved</name>
@@ -64,11 +71,13 @@
             <branch_length>0.02</branch_length>
             <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
             <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+            <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2014.10</property>
           </clade>
           <clade>
             <name>A/isolate_31/2014</name>
             <branch_length>0.02</branch_length>
             <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
+            <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2014.60</property>
           </clade>
         </clade>
       </clade>
@@ -80,18 +89,21 @@
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
           <property ref="data:region" datatype="xsd:string" applies_to="node">Asia</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2011.80</property>
         </clade>
         <clade>
           <name>A/goose/Berlin/2013</name>
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
           <property ref="data:region" datatype="xsd:string" applies_to="node">Europe</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2013.50</property>
         </clade>
         <clade>
           <name>A/teal/Cairo/2018</name>
           <branch_length>0.02</branch_length>
           <property ref="data:host" datatype="xsd:string" applies_to="node">Avian</property>
           <property ref="data:region" datatype="xsd:string" applies_to="node">Africa</property>
+          <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2018.90</property>
         </clade>
       </clade>
     </clade>
@@ -102,12 +114,14 @@
         <branch_length>0.02</branch_length>
         <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
         <property ref="data:region" datatype="xsd:string" applies_to="node">Oceania</property>
+        <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2014.45</property>
       </clade>
       <clade>
         <name>A/Kansas/2017</name>
         <branch_length>0.02</branch_length>
         <property ref="data:host" datatype="xsd:string" applies_to="node">Human</property>
         <property ref="data:region" datatype="xsd:string" applies_to="node">America</property>
+        <property ref="data:num_date" datatype="xsd:decimal" applies_to="node">2017.05</property>
       </clade>
     </clade>
   </clade>

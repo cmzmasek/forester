@@ -1804,29 +1804,37 @@ public final class DemoTreeGenerator {
     //       below that state none: Asia above a tip in Asia, one in Europe and two silent ones) and, inside it, moved
     //       (a nearer ancestor stating another region ends the claim: Europe above a tip in Europe and a silent one).
     private static Phylogeny showOnlyMatchesTree() {
-        final PhylogenyNode swine = named( "swine_2009", clade( 0.05, hostRegion( "A/swine/Iowa/2009", "Swine", "America" ),
-                                                                hostRegion( "A/swine/Ohio/2009", "Swine", "America" ),
-                                                                hostRegion( "A/Mexico/2009", "Human", "America" ) ) );
-        final PhylogenyNode moved = named( "moved", clade( 0.03, hostRegion( "A/Rome/2014", "Human", "Europe" ),
-                                                           hostRegion( "A/isolate_31/2014", "Human", null ) ) );
+        final PhylogenyNode swine = named( "swine_2009", clade( 0.05, dated( hostRegion( "A/swine/Iowa/2009", "Swine", "America" ), "2009.30" ),
+                                                                dated( hostRegion( "A/swine/Ohio/2009", "Swine", "America" ), "2009.35" ),
+                                                                dated( hostRegion( "A/Mexico/2009", "Human", "America" ), "2009.25" ) ) );
+        final PhylogenyNode moved = named( "moved", clade( 0.03, dated( hostRegion( "A/Rome/2014", "Human", "Europe" ), "2014.10" ),
+                                                           dated( hostRegion( "A/isolate_31/2014", "Human", null ), "2014.60" ) ) );
         cat( moved, "data:region", "Europe" ); // an inferred location
-        final PhylogenyNode inferred = named( "inferred", clade( 0.04, hostRegion( "A/Hanoi/2011", "Human", "Asia" ),
-                                                                 hostRegion( "A/Paris/2012", "Human", "Europe" ),
-                                                                 hostRegion( "A/isolate_17/2012", "Human", null ),
-                                                                 hostRegion( "A/isolate_22/2013", "Human", null ), moved ) );
+        final PhylogenyNode inferred = named( "inferred", clade( 0.04, dated( hostRegion( "A/Hanoi/2011", "Human", "Asia" ), "2011.20" ),
+                                                                 dated( hostRegion( "A/Paris/2012", "Human", "Europe" ), "2012.40" ),
+                                                                 dated( hostRegion( "A/isolate_17/2012", "Human", null ), "2012.70" ),
+                                                                 dated( hostRegion( "A/isolate_22/2013", "Human", null ), "2013.15" ), moved ) );
         cat( inferred, "data:region", "Asia" ); // an inferred location
-        final PhylogenyNode birds = named( "birds", clade( 0.06, hostRegion( "A/duck/Hunan/2011", "Avian", "Asia" ),
-                                                           hostRegion( "A/goose/Berlin/2013", "Avian", "Europe" ),
-                                                           hostRegion( "A/teal/Cairo/2018", "Avian", "Africa" ) ) );
+        final PhylogenyNode birds = named( "birds", clade( 0.06, dated( hostRegion( "A/duck/Hunan/2011", "Avian", "Asia" ), "2011.80" ),
+                                                           dated( hostRegion( "A/goose/Berlin/2013", "Avian", "Europe" ), "2013.50" ),
+                                                           dated( hostRegion( "A/teal/Cairo/2018", "Avian", "Africa" ), "2018.90" ) ) );
         final PhylogenyNode root = clade( 0, swine, clade( 0.03, inferred, birds ),
-                                          clade( 0.07, hostRegion( "A/Perth/2014", "Human", "Oceania" ),
-                                                 hostRegion( "A/Kansas/2017", "Human", "America" ) ) );
+                                          clade( 0.07, dated( hostRegion( "A/Perth/2014", "Human", "Oceania" ), "2014.45" ),
+                                                 dated( hostRegion( "A/Kansas/2017", "Human", "America" ), "2017.05" ) ) );
         return tree( root, "Show Only Matches (demo)",
                      "Synthetic influenza tree for the search as a filter. Tick 'Show Only Matches' under 'Search "
                              + "Options' and search: 'swine_2009' names a clade, shown whole; 'Asia' is stated by two "
                              + "tips and by the node inferred, which stands for the two tips below it that state no "
                              + "region; 'Europe' is stated by three tips and by the node moved, which stands for its "
-                             + "one tip without a region." );
+                             + "one tip without a region. Every tip has a date (data:num_date, a decimal year): the "
+                             + "From and To sliders under 'Dates' show only the tips of a time span. With the tree coloured "
+                             + "by region, a click on a count in the legend shows only that row's tips, and the regions "
+                             + "not among the tips shown stay in the legend, dimmed." );
+    }
+
+    private static PhylogenyNode dated( final PhylogenyNode n, final String decimal_year ) {
+        num( n, "data:num_date", decimal_year );
+        return n;
     }
 
     private static PhylogenyNode hostRegion( final String name, final String host, final String region ) {

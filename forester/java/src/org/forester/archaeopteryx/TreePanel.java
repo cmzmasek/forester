@@ -9707,6 +9707,13 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      */
     final private void paintTipFilterChip(final Graphics2D g, final Rectangle bounds, final boolean to_pdf,
                                           final boolean to_graphics_file) {
+        paintTipFilterChip(g, bounds, to_pdf, to_graphics_file, null);
+    }
+
+    /** @param head the box of the legend that heads the legends and was moved by hand: the chip stands on it, and so
+     *              moves with it; null: the legends' corner */
+    final private void paintTipFilterChip(final Graphics2D g, final Rectangle bounds, final boolean to_pdf,
+                                          final boolean to_graphics_file, final Rectangle head) {
         final boolean to_screen = !(to_pdf || to_graphics_file);
         if (to_screen) {
             _tip_filter_chip_close = null;
@@ -9725,10 +9732,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         final int tw = fm.stringWidth(text);
         final int w = pad + tw + (to_screen ? pad + box : 0) + pad;
         final int h = fm.getHeight() + pad;
-        final int x = Math.max(bounds.x, (bounds.x + bounds.width) - w - LEGEND_EDGE_INSET);
-        final int y = bounds.y + LEGEND_EDGE_INSET;
+        final int x = (head != null) ? Math.max(bounds.x, Math.min(head.x, (bounds.x + bounds.width) - w))
+                : Math.max(bounds.x, (bounds.x + bounds.width) - w - LEGEND_EDGE_INSET);
+        final int y = (head != null) ? Math.max(bounds.y, head.y - h - 4) : (bounds.y + LEGEND_EDGE_INSET);
         _tip_filter_chip_bounds = new Rectangle(x, y, w, h);
-        if (_default_legend_claims != null) {
+        if ((head == null) && (_default_legend_claims != null)) {
             _default_legend_claims.add(new Rectangle(x, y, w, h));
         }
         final Color bg = getTreeColorSet().getBackgroundColor();
@@ -11317,6 +11325,155 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return greyed ? TreePanelUtil.blend(c, getBackground(), LEGEND_GREYED_BLEND) : c;
     }
 
+    /** What hovering a legend row says whose value Show Only Matches took out of the picture. */
+    static final String         NOT_AMONG_TIPS_SHOWN = "not among the tips shown";
+
+    /** A place in a legend of the last screen paint that says something on hover, and (a count) shows only that row's
+     *  tips on a click. */
+    static final class LegendHit {
+
+        final Rectangle bounds;
+        final String    label; // the row
+        final String    hover;
+        final boolean   count; // a row's count: a click shows only its tips
+
+        LegendHit(final Rectangle bounds, final String label, final String hover, final boolean count) {
+            this.bounds = bounds;
+            this.label = label;
+            this.hover = hover;
+            this.count = count;
+        }
+    }
+    private Rectangle                 _last_legend_box_rect  = null; // the legend box drawn last in this pass
+    private java.util.List<LegendHit> _legend_hits           = new java.util.ArrayList<>();
+    private java.util.List<LegendHit> _legend_hits_recording = null;
+    // under Show Only Matches: the Color-by scheme over EVERY tip of the view (the rows the filter took out, their
+    // counts and colours), and those rows, most tips first
+    private PropertyColorScheme       _property_color_scheme_whole = null;
+    private Map<String, Integer>      _legend_filtered_out         = null;
+    // what drawPropertyColorLegend hands the one drawCategoricalLegend call it makes: the rows the filter took out,
+    // and the search field a click on a row's count would ask (null: none)
+    private java.util.Set<String>     _legend_rows_filtered_pending = null;
+    private SearchField               _legend_count_field_pending   = null;
+    private java.util.Set<String>     _legend_rows_filtered         = java.util.Collections.emptySet();
+
+    /** The legend place under ({@code x}, {@code y}) in the last screen paint: a row's count before the row. */
+    private LegendHit legendHitAt(final int x, final int y, final boolean counts_only) {
+        LegendHit row = null;
+        for (final LegendHit h : _legend_hits) {
+            if (h.bounds.contains(x, y)) {
+                if (h.count) {
+                    return h;
+                }
+                row = h;
+            }
+        }
+        return counts_only ? null : row;
+    }
+
+    /** Test hook: where the last screen paint drew the legend of the shared slot. */
+    final Rectangle sharedLegendBoundsForTest() {
+        return _shared_slot.bounds;
+    }
+
+    /** Test hook: the hover and click places of the last screen paint's legends. */
+    final java.util.List<LegendHit> legendHitsForTest() {
+        return _legend_hits;
+    }
+
+    /**
+     * Under Show Only Matches, the Color-by values the filter took out of the picture: those the view's tips carry
+     * with the filter lifted and none of the tips shown does, with the count they have over every tip, most tips
+     * first. Empty without a filter and under a gradient. archaeopteryx.js {@code legendFilteredOutRows}.
+     */
+    final Map<String, Integer> filteredOutLegendRows() {
+        if (!isTipFilterOn() || (_property_color_scheme_whole == null) || (_property_color_scheme == null)
+                || _property_color_scheme_whole.isGradient() || _property_color_scheme.isGradient()) {
+            return java.util.Collections.emptyMap();
+        }
+        if (_legend_filtered_out == null) {
+            final java.util.Set<String> shown = new java.util.HashSet<>(_property_color_scheme.getValueKeys().values());
+            final java.util.List<Map.Entry<String, Integer>> out = new java.util.ArrayList<>();
+            for (final Map.Entry<String, Integer> e : _property_color_scheme_whole.getValueCounts().entrySet()) {
+                if (!shown.contains(_property_color_scheme_whole.getValueKeys().get(e.getKey()))) {
+                    out.add(e);
+                }
+            }
+            out.sort((a, b) -> {
+                final int by_count = b.getValue() - a.getValue();
+                if (by_count != 0) {
+                    return by_count;
+                }
+                final int by_name = a.getKey().toLowerCase(java.util.Locale.ROOT)
+                        .compareTo(b.getKey().toLowerCase(java.util.Locale.ROOT));
+                return (by_name != 0) ? by_name : a.getKey().compareTo(b.getKey());
+            });
+            final Map<String, Integer> rows = new java.util.LinkedHashMap<>();
+            for (final Map.Entry<String, Integer> e : out) {
+                rows.put(e.getKey(), e.getValue());
+            }
+            _legend_filtered_out = rows;
+        }
+        return _legend_filtered_out;
+    }
+
+    /** The search field a click on a count of the Color-by legend asks: the field's own, where the search offers one
+     *  (a property; not a taxonomy or sequence slot); else null. */
+    private SearchField legendRowField() {
+        if ((_property_color_scheme == null) || (getControlPanel() == null)
+                || PropertyColorScheme.isElementSlot(_property_color_scheme.getRef())) {
+            return null;
+        }
+        return getControlPanel().searchFieldForProperty(_property_color_scheme.getRef());
+    }
+
+    /**
+     * The search that finds exactly one Color-by legend row's tips, as { field label, mode, value }, or null where
+     * the search has no field for it. A row is a GROUP of spellings: the search names every spelling the tree holds
+     * for it, whole value, as a regular expression; a number is asked for by value. archaeopteryx.js
+     * {@code legendRowSearch}.
+     */
+    final Object[] legendRowSearch(final String label) {
+        final SearchField field = legendRowField();
+        if ((field == null) || (label == null)) {
+            return null;
+        }
+        if (field.isNumeric()) {
+            return (SearchMatcher.parseFiniteDouble(label) == null) ? null
+                    : new Object[] { field.label(), SearchMode.EQ, label };
+        }
+        final PropertyColorScheme scheme = ((_property_color_scheme_whole != null) && isTipFilterOn())
+                ? _property_color_scheme_whole : _property_color_scheme;
+        final java.util.List<String> spellings = readWholeTree(() -> scheme.spellingsOf(_phylogeny, label));
+        if (spellings.isEmpty()) {
+            return null;
+        }
+        final StringBuilder sb = new StringBuilder("^\\s*");
+        if (spellings.size() > 1) {
+            sb.append("(?:");
+        }
+        for (int i = 0; i < spellings.size(); ++i) {
+            if (i > 0) {
+                sb.append('|');
+            }
+            // a run of blanks as \s+: the search folds blanks in what is typed, not in the value
+            sb.append(spellings.get(i).replaceAll("[.*+?^${}()|\\[\\]\\\\]", "\\\\$0").replaceAll("\\s+", "\\\\s+"));
+        }
+        if (spellings.size() > 1) {
+            sb.append(')');
+        }
+        sb.append("\\s*$");
+        return new Object[] { field.label(), SearchMode.REGEX, sb.toString() };
+    }
+
+    /** A click on a legend row's count: Search A asks for that row, and only its tips are shown. */
+    final void showOnlyLegendRow(final String label) {
+        final Object[] ask = legendRowSearch(label);
+        if ((ask != null) && getControlPanel().setSearchBox(true, (String) ask[0], (SearchMode) ask[1], (String) ask[2], "")) {
+            getControlPanel().showOnlyBySearch(true);
+        }
+    }
+
     /** Notes where a greyed legend row stands, for the hover text -- a screen paint only. */
     private void noteGreyedLegendRow(final int x, final int baseline, final int width, final FontMetrics fm) {
         if (_greyed_legend_rows_recording != null) {
@@ -11834,9 +11991,17 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             repaint();
             return;
         }
+        final LegendHit count = legendHitAt(e.getX(), e.getY(), true);
+        if (count != null) {
+            if (e.getClickCount() == 1) {
+                showOnlyLegendRow(count.label); // a row's count: only its tips
+            }
+            return;
+        }
         final String value = legendValueAt(e);
         if (value != null) {
-            if (e.getClickCount() == 1) {
+            // (a row Show Only Matches took out has no mark on screen to recolour)
+            if ((e.getClickCount() == 1) && !((_slot == _shared_slot) && _legend_rows_filtered.contains(value))) {
                 chooseColorForValue(value); // left-click a value row -> set its color
             }
         } else if (e.getClickCount() == 2) {
@@ -12908,6 +13073,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _default_legend_claims = null;
         final java.util.List<Rectangle> saved_greyed = _greyed_legend_rows_recording;
         _greyed_legend_rows_recording = null;
+        final java.util.List<LegendHit> saved_hits = _legend_hits_recording;
+        _legend_hits_recording = null;
+        final java.util.Set<String> saved_filtered = _legend_rows_filtered;
         // ...and the legend strip's pass: a legend measured during it (for its column, say) is measured as it stands at
         // the right edge, in one column -- only the strip's own planning measures the strip's form
         final Point saved_strip_origin = _legend_strip_origin;
@@ -12928,6 +13096,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _gene_legend_bounds = saved_gene;
             _default_legend_claims = saved_claims;
             _greyed_legend_rows_recording = saved_greyed;
+            _legend_hits_recording = saved_hits;
+            _legend_rows_filtered = saved_filtered;
         }
     }
 
@@ -13350,6 +13520,8 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
      * legend rows are greyed ({@link PropertyColorScheme#isOnlyInCollapsedClades}).
      */
     void rebuildPropertyColorScheme() {
+        _property_color_scheme_whole = null;
+        _legend_filtered_out = null;
         if ((_color_by_property_ref == null) || (_phylogeny == null) || _phylogeny.isEmpty()) {
             _property_color_scheme = null;
             _color_by_name_colors = java.util.Collections.emptyMap();
@@ -13378,6 +13550,16 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final Boolean chosen = _color_mode_overrides.get(_color_by_property_ref);
             final Boolean forced = Boolean.valueOf(band.isSwitchable() && (chosen != null)
                     ? chosen.booleanValue() : band.defaultsToGradient());
+            // under Show Only Matches the scheme over EVERY tip comes first: it deals the colours, so a value has the
+            // colour it would have without the filter, and it holds the rows the filter took out (the legend lists
+            // them dimmed, with the count they have over every tip)
+            if (isTipFilterOn()) {
+                final Map<String, Color> memory_f = memory;
+                final int[] next_f = next;
+                _property_color_scheme_whole = readWholeTree(() -> new PropertyColorScheme(_phylogeny,
+                        _color_by_property_ref, _property_color_overrides.get(_color_by_property_ref),
+                        _color_palette_name, memory_f, next_f, forced, candidate));
+            }
             _property_color_scheme = new PropertyColorScheme(_phylogeny, _color_by_property_ref,
                     _property_color_overrides.get(_color_by_property_ref), _color_palette_name, memory, next,
                     forced, candidate);
@@ -14255,9 +14437,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                               final int pad, final String title, final FontMetrics fm, final boolean draggable,
                               final boolean size_legend) {
         _last_legend_box_size = new Dimension(box_w, box_h);
+        _last_legend_box_rect = new Rectangle(x, y, box_w, box_h);
         if (_greyed_legend_rows_recording != null) { // a legend drawn on top of another covers its greyed rows
             final Rectangle box = new Rectangle(x, y, box_w, box_h);
             _greyed_legend_rows_recording.removeIf(r -> box.contains(r.getCenterX(), r.getCenterY()));
+        }
+        if (_legend_hits_recording != null) {
+            final Rectangle box = new Rectangle(x, y, box_w, box_h);
+            _legend_hits_recording.removeIf(h -> box.contains(h.bounds.getCenterX(), h.bounds.getCenterY()));
         }
         if (draggable) {
             final Rectangle b = new Rectangle(x, y, box_w, box_h);
@@ -14293,7 +14480,9 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (_property_color_scheme == null) {
             return;
         }
-        if (_property_color_scheme.isEmpty()) {
+        // the rows Show Only Matches took out: on screen only (a picture lists what it shows)
+        final Map<String, Integer> out = draggable ? filteredOutLegendRows() : java.util.Collections.emptyMap();
+        if (_property_color_scheme.isEmpty() && out.isEmpty()) {
             // the chosen field has no value on any tip on screen: it stays chosen, and its legend is just the "no
             // value" row -- not an error, and not a fall back to the default
             noteLegendSubject("prop:" + _property_color_scheme.getRef());
@@ -14303,16 +14492,36 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     _property_color_scheme.isMissingOnlyInCollapsedClades());
             return;
         }
-        if (_property_color_scheme.isGradient()) {
+        if (_property_color_scheme.isGradient() && out.isEmpty()) {
             drawPropertyColorGradientLegend(g, bounds, draggable,
                     "Color by: " + visualizationLabel(_property_color_scheme.getRef()),
                     _property_color_scheme, _property_color_scheme.missingCount(), isColorBySwitchable());
             return;
         }
         noteLegendSubject("prop:" + _property_color_scheme.getRef());
-        final Map<String, Integer> counts = _property_color_scheme.getValueCounts();
-        final Map<String, Color> values = orderedLegend(_property_color_scheme.getValueColors(), counts);
-        final int more = _property_color_scheme.numberOfValues() - values.size();
+        Map<String, Integer> counts = _property_color_scheme.getValueCounts();
+        Map<String, Color> values = orderedLegend(_property_color_scheme.getValueColors(), counts);
+        int more = _property_color_scheme.numberOfValues() - values.size();
+        if (!out.isEmpty()) {
+            // after the rows shown, as many as the legend has room for (all of them once it is expanded); the rows
+            // shown, their counts and their order are untouched
+            final int room = (_slot.max_entries >= LEGEND_SHOW_ALL) ? out.size()
+                    : Math.max(0, _slot.max_entries - values.size());
+            values = new java.util.LinkedHashMap<>(values);
+            counts = new HashMap<>(counts);
+            final java.util.Set<String> filtered = new java.util.HashSet<>();
+            for (final Map.Entry<String, Integer> e : out.entrySet()) {
+                if (filtered.size() >= room) {
+                    break;
+                }
+                values.put(e.getKey(), _property_color_scheme_whole.getValueColors().get(e.getKey()));
+                counts.put(e.getKey(), e.getValue());
+                filtered.add(e.getKey());
+            }
+            more += out.size() - filtered.size();
+            _legend_rows_filtered_pending = filtered;
+        }
+        _legend_count_field_pending = draggable ? legendRowField() : null;
         final String title = "Color by: " + visualizationLabel(_property_color_scheme.getRef());
         drawCategoricalLegend(g, bounds, draggable, title, values, counts, more,
                 _property_color_scheme.missingCount(), isColorBySwitchable(),
@@ -14562,6 +14771,15 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                                        final Map<String, Integer> counts, final int more, final int missing,
                                        final boolean mode_chip, final java.util.function.Predicate<String> greyed,
                                        final boolean missing_greyed) {
+        // (handed over by drawPropertyColorLegend for this one call)
+        final java.util.Set<String> filtered = (_legend_rows_filtered_pending != null) ? _legend_rows_filtered_pending
+                : java.util.Collections.emptySet();
+        final SearchField count_field = _legend_count_field_pending;
+        _legend_rows_filtered_pending = null;
+        _legend_count_field_pending = null;
+        if (draggable && (_slot == _shared_slot)) {
+            _legend_rows_filtered = filtered;
+        }
         final int shown = values.size();
         // shrunk with its font only where the font was shrunk to keep the legend's column (fitLegendFontToColumn)
         final double k = legendGeometryScale();
@@ -14663,9 +14881,28 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         for (final Map.Entry<String, Color> e : values.entrySet()) {
             final int ex = x + pad + listLegendColumnX(col_w, entry % col_w.length, col_gap);
             final int eb = baseline + (((entry / col_w.length) + 1) * row_h);
-            final boolean grey = greyed.test(e.getKey());
-            if (grey) {
+            final boolean out = filtered.contains(e.getKey());
+            final boolean grey = out || greyed.test(e.getKey());
+            if (out) {
+                if (_legend_hits_recording != null) {
+                    _legend_hits_recording.add(new LegendHit(
+                            new Rectangle(ex, eb - fm.getAscent(), entry_w[entry], fm.getHeight()), e.getKey(),
+                            NOT_AMONG_TIPS_SHOWN, false));
+                }
+            } else if (grey) {
                 noteGreyedLegendRow(ex, eb, entry_w[entry], fm);
+            }
+            final Integer n = (counts == null) ? null : counts.get(e.getKey());
+            if ((count_field != null) && (n != null) && (_legend_hits_recording != null)
+                    && (!count_field.isNumeric() || (SearchMatcher.parseFiniteDouble(e.getKey()) != null))) {
+                // the count shows only that row's tips on a click: the number alone, so the name still recolours
+                final int count_w = fm.stringWidth("(" + n + ")");
+                _legend_hits_recording.add(new LegendHit(
+                        new Rectangle((ex + entry_w[entry]) - count_w - 2, eb - fm.getAscent(), count_w + 4, fm.getHeight()),
+                        e.getKey(),
+                        "show only the " + (((grey && !out) || (n < 1)) ? "tips" : (n == 1) ? "tip"
+                                : (String.format(java.util.Locale.US, "%,d", n) + " tips")) + " with \"" + e.getKey() + "\"",
+                        true));
             }
             g.setColor(legendInk(e.getValue(), grey));
             g.fillRect(ex, eb - fm.getAscent() + ((fm.getAscent() - swatch) / 2) + 1, swatch, swatch);
@@ -21508,8 +21745,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         if (event == null) {
             return null;
         }
+        final LegendHit legend_hit = legendHitAt(event.getX(), event.getY(), false);
+        if (legend_hit != null) {
+            return legend_hit.hover; // first: the legends are painted over the alignment
+        }
         if (isOnGreyedLegendRow(event.getX(), event.getY())) {
-            return ONLY_IN_COLLAPSED; // first: the legends are painted over the alignment
+            return ONLY_IN_COLLAPSED;
         }
         if (isOnTipFilterChipClose(event.getX(), event.getY())) {
             return isTipFilterOn() ? "Show every tip again" : "Turn Show Only Matches off";
@@ -25457,6 +25698,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             final boolean draw_color_legend = hasColorByPropertyLegend();
             final boolean legend_to_screen = !(to_pdf || to_graphics_file);
             _greyed_legend_rows_recording = legend_to_screen ? new java.util.ArrayList<>() : null;
+            _legend_hits_recording = legend_to_screen ? new java.util.ArrayList<>() : null;
             // a fixed-size export's legend strip (legendStripPlan) at the bottom of the page: the legends it holds go
             // there (each default spot asks stripSpot before the room above the tree -- the strip was kept for them),
             // every other one stays in the frame above it
@@ -25468,7 +25710,14 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             _room_above_tree = roomAboveTreeForLegends(categorical_bounds, legend_to_screen);
             // "40 of 13,246 tips shown", at the head of the legends: every layout, and in a picture too (a picture
             // of a filtered tree says it is one). It claims the corner, so a legend at its default spot stands under it
-            paintTipFilterChip(g, categorical_bounds, to_pdf, to_graphics_file);
+            // ... unless the legend that heads them was moved by hand: then the chip stands on that legend
+            final LegendSlot head_slot = (draw_annotation_legend || draw_color_legend) ? _shared_slot
+                    : (hasRankLegend() && !rankLegendRepeatsColorBy()) ? _rank_slot : null;
+            final boolean chip_on_head = (head_slot != null) && (head_slot.offset != null);
+            if (!chip_on_head) {
+                paintTipFilterChip(g, categorical_bounds, to_pdf, to_graphics_file);
+            }
+            _last_legend_box_rect = null;
             if (draw_annotation_legend || draw_color_legend) {
                 // the shared slot: a header-focused annotation-column legend wins (the user just clicked it), else the
                 // property-color legend
@@ -25484,12 +25733,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             } else {
                 _shared_slot.bounds = null; // nothing in the shared slot -> no stale hit region
             }
+            if (chip_on_head && (head_slot == _shared_slot)) {
+                paintTipFilterChip(g, categorical_bounds, to_pdf, to_graphics_file, _last_legend_box_rect);
+            }
             // the rank legend in its OWN slot, beside the shared one (both on screen at once); drawn after it, so it
             // stacks below it at its default corner and is on top for a click
             if (hasRankLegend()) {
                 inSlot(_rank_slot, () -> drawRankLegend(lg, categorical_bounds, legend_to_screen));
             } else {
                 _rank_slot.bounds = null;
+            }
+            if (chip_on_head && (head_slot == _rank_slot)) {
+                paintTipFilterChip(g, categorical_bounds, to_pdf, to_graphics_file, _last_legend_box_rect);
             }
             // "Size by" has its OWN legend (a separate, independently placed key), drawn last so it can appear
             // ALONGSIDE the color/rank legend -- the whole point of the combined color+size figure. Its size dots now
@@ -25526,9 +25781,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
             }
             if (legend_to_screen) {
                 _greyed_legend_rows = _greyed_legend_rows_recording;
+                _legend_hits = _legend_hits_recording;
             }
         } finally {
             _greyed_legend_rows_recording = null;
+            _legend_hits_recording = null;
             if (lg != g) {
                 lg.dispose();
             }
@@ -27105,6 +27362,18 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     private boolean   _tip_filter_fit_owed      = false; // the view was fitted while the tree was lifted for work
     private boolean   _tip_filter_tree_replaced = false; // ... or another tree came (undo, redo): its hits are gone
     private boolean   _tip_filter_keep_view     = false; // the next narrowing leaves the zoom alone
+
+    // the searches behind the narrowing, as a figure keeps them (ControlPanel.searchStateForFigure); null: every tip
+    private String[]  _tip_filter_ask           = null;
+
+    /** The searches Show Only Matches narrows this tree by, for its figure; null while every tip is shown. */
+    final String[] tipFilterAsk() {
+        return _tip_filter_ask;
+    }
+
+    final void setTipFilterAsk(final String[] ask) {
+        _tip_filter_ask = ask;
+    }
 
     /** The view is being fitted: where that happens while the tree is lifted for work, it is fitted again on the
      *  tips shown once the tree is narrowed again. */

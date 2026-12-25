@@ -457,6 +457,45 @@ final class PropertyColorScheme {
         return _key_to_color.containsKey( key ) ? key : null;
     }
 
+    /**
+     * Every spelling {@code tree} holds for the legend row {@code label}, trimmed, in code order: the values of this
+     * field, on any node whose row it is, that fold into the row ("human", "Homo sapiens" under Human). Empty for an
+     * element slot and for a label that is no row. forester.js / archaeopteryx.js {@code legendRowSearch}.
+     */
+    List<String> spellingsOf( final Phylogeny tree, final String label ) {
+        final String key = _value_to_key.get( label );
+        final java.util.TreeSet<String> seen = new java.util.TreeSet<String>();
+        if ( ( key == null ) || _element_slot ) {
+            return new ArrayList<String>();
+        }
+        for( final org.forester.phylogeny.iterators.PhylogenyNodeIterator it = tree.iteratorPreorder(); it.hasNext(); ) {
+            final PhylogenyNode n = it.next();
+            if ( !key.equals( colorKeyOf( n ) ) || ( n.getNodeData().getProperties() == null ) ) {
+                continue;
+            }
+            for( final Property p : n.getNodeData().getProperties().getProperties() ) {
+                // of several values on one node only those of this row
+                if ( _ref.equals( p.getRef() ) && isNodeScopedProperty( p ) && key.equals( rowKeyOfRaw( p.getValue() ) ) ) {
+                    seen.add( jsTrim( p.getValue() ) );
+                }
+            }
+        }
+        return new ArrayList<String>( seen );
+    }
+
+    /** The key of the row one raw value of this (property) field folds into; null where it folds to nothing. */
+    private String rowKeyOfRaw( final String raw ) {
+        String v = jsClean( raw );
+        if ( v == null ) {
+            return null;
+        }
+        if ( ( _candidate != null ) && ( _candidate._canon != null ) ) {
+            v = _candidate.groupOf( v );
+        }
+        final String label = displayLabel( v );
+        return label.isEmpty() ? null : label.toLowerCase( Locale.ROOT );
+    }
+
     /** A node's value of this scheme's field: as its candidate grouped it, else the plain first value. */
     private String nodeValue( final PhylogenyNode node ) {
         return ( _candidate != null ) ? visualizationNodeValue( node, _candidate ) : valueFor( node, _ref );

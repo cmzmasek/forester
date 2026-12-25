@@ -1660,6 +1660,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             _search_controls_adjusting = false;
         }
         updateCombineControlVisibility();
+        syncDateFilter();
         updateNodeSizeSlider(); // Reset to Defaults restored the node size: show it
         updateTreeShareSlider(); // ...and the tree's share of the width
     }
@@ -2161,7 +2162,306 @@ final class ControlPanel extends JPanel implements ActionListener {
         }
         updateCombineControlVisibility();
         updateSearchFieldValidity(box_a);
+        syncDateFilter(); // a range typed into Search B, a cleared box: the sliders follow
         repaintTreeAfterSearch(); // light: only the highlight changed (no full layout recalc)
+    }
+
+    // ---- The date sliders -------------------------------------------------------------------
+    // Offered where the tree has a NUMERIC date field: a metadata field whose local name is num_date (an Auspice or
+    // TreeTime tree: a decimal year), with two or more different values on the tips. They are a hand on the search,
+    // not a filter of their own: a move sets Search B to a range of that field and turns Show Only Matches on.
+    // As archaeopteryx.js (setupDateFilter, syncDateFilter, dateSliderMoved, applyDateFilter).
+    static final int                                DATE_SLIDER_STEPS = 1000;
+    private static final java.util.regex.Pattern    DATE_FIELD        = java.util.regex.Pattern
+            .compile("(^|:)num_date$", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private JPanel            _date_filter_panel;
+    private JLabel            _date_filter_readout;
+    private JSlider           _date_from_slider;
+    private JSlider           _date_to_slider;
+    private SearchField       _date_filter_field;   // null: no sliders for the tree shown
+    private double            _date_filter_min;
+    private double            _date_filter_max;
+    private boolean           _date_sliders_being_set;
+    private javax.swing.Timer _date_filter_timer;
+
+    private void setupDateFilter() {
+        _date_filter_panel = new JPanel();
+        _date_filter_panel.setLayout(new javax.swing.BoxLayout(_date_filter_panel, javax.swing.BoxLayout.Y_AXIS));
+        _date_filter_panel.setBackground(getBackground());
+        final JLabel header = new JLabel("Dates:");
+        bold(header);
+        header.setAlignmentX(Component.LEFT_ALIGNMENT);
+        _date_filter_readout = new JLabel(" ");
+        _date_filter_readout.setAlignmentX(Component.LEFT_ALIGNMENT);
+        _date_filter_readout.setToolTipText("Dates: the days the From and To sliders stand on");
+        _date_from_slider = makeDateSlider(true);
+        _date_to_slider = makeDateSlider(false);
+        _date_filter_panel.add(header);
+        _date_filter_panel.add(_date_filter_readout);
+        _date_filter_panel.add(dateSliderRow("From", _date_from_slider));
+        _date_filter_panel.add(dateSliderRow("To", _date_to_slider));
+        _date_filter_panel.setVisible(false);
+        nextRowGap(TIGHT_GAP);
+        add(_date_filter_panel);
+    }
+
+    private JSlider makeDateSlider(final boolean from) {
+        final JSlider s = new JSlider(0, DATE_SLIDER_STEPS, from ? 0 : DATE_SLIDER_STEPS);
+        s.setToolTipText((from ? "From: show only the tips dated on or after this day."
+                : "To: show only the tips dated on or before this day.")
+                + " Sets Search B to a range of the tree's date field and turns Show Only Matches on");
+        s.setPreferredSize(new Dimension(10, s.getPreferredSize().height));
+        s.setBackground(getBackground());
+        s.setFocusable(false);
+        s.addChangeListener(e -> {
+            if (!_date_sliders_being_set) {
+                dateSliderMoved(from, !s.getValueIsAdjusting());
+            }
+        });
+        return s;
+    }
+
+    private JPanel dateSliderRow(final String name, final JSlider slider) {
+        final JPanel row = new JPanel(new BorderLayout(4, 0));
+        row.setBackground(getBackground());
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        final JLabel l = new JLabel(name);
+        l.setPreferredSize(new Dimension(Math.max(l.getPreferredSize().width, new JLabel("From").getPreferredSize().width),
+                l.getPreferredSize().height));
+        row.add(l, BorderLayout.WEST);
+        row.add(slider, BorderLayout.CENTER);
+        return row;
+    }
+
+    /** The date field of the tree shown (among its search {@code fields}) and the range of its tips' dates; the
+     *  sliders are shown where there is one and the tips are not all on one date. */
+    private void refreshDateFilter(final Phylogeny phy, final TreePanel tp, final List<SearchField> fields) {
+        if (_date_filter_panel == null) {
+            return;
+        }
+        SearchField found = null;
+        for (final SearchField f : fields) {
+            if (f.isNumeric() && (f.kind() == SearchField.Kind.PROPERTY) && DATE_FIELD.matcher(f.label()).find()) {
+                found = f;
+                break;
+            }
+        }
+        double lo = Double.POSITIVE_INFINITY;
+        double hi = Double.NEGATIVE_INFINITY;
+        if ((found != null) && (phy != null) && !phy.isEmpty() && (tp != null)) {
+            final SearchField field = found;
+            // (every tip, also those Show Only Matches holds back)
+            final double[] range = tp.readWholeTree(() -> {
+                final double[] r = { Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY };
+                for (final PhylogenyNodeIterator it = phy.iteratorPreorder(); it.hasNext(); ) {
+                    final PhylogenyNode n = it.next();
+                    if (n.isExternal()) {
+                        for (final double v : field.numericValues(n)) {
+                            if (!Double.isNaN(v) && !Double.isInfinite(v)) {
+                                r[0] = Math.min(r[0], v);
+                                r[1] = Math.max(r[1], v);
+                            }
+                        }
+                    }
+                }
+                return r;
+            });
+            lo = range[0];
+            hi = range[1];
+        }
+        final boolean offered = (found != null) && (hi > lo);
+        _date_filter_field = offered ? found : null;
+        _date_filter_min = lo;
+        _date_filter_max = hi;
+        if (_date_filter_panel.isVisible() != offered) {
+            _date_filter_panel.setVisible(offered);
+            revalidate();
+            repaint();
+        }
+        syncDateFilter();
+    }
+
+    private double dateOfStep(final int step) {
+        return _date_filter_min + (((_date_filter_max - _date_filter_min) * step) / DATE_SLIDER_STEPS);
+    }
+
+    /** The range Search B asks of the date field, as { low, high }; null when it asks something else. */
+    private double[] dateRangeAsked() {
+        if ((_date_filter_field == null) || (_search_field_1 == null)) {
+            return null;
+        }
+        final SearchField f = (SearchField) _search_field_1.getSelectedItem();
+        if ((f == null) || !f.label().equals(_date_filter_field.label())
+                || (_search_mode_1.getSelectedItem() != SearchMode.RANGE)) {
+            return null;
+        }
+        final Double lo = SearchMatcher.parseFiniteDouble(_search_tf_1.getText().trim());
+        final Double hi = SearchMatcher.parseFiniteDouble(_search_range_tf_1.getText().trim());
+        return ((lo == null) || (hi == null)) ? null : new double[] { lo, hi };
+    }
+
+    /** The steps the sliders stand on for what Search B asks: the first step at or after the lower bound, the last at
+     *  or before the upper (the sliders' own range is half a step wider than its handles); the whole range when
+     *  Search B asks no date range. */
+    private int[] dateStepsAsked() {
+        final double[] asked = dateRangeAsked();
+        if (asked == null) {
+            return new int[] { 0, DATE_SLIDER_STEPS };
+        }
+        final double span = _date_filter_max - _date_filter_min;
+        final int from = (int) Math.max(0, Math.min(DATE_SLIDER_STEPS,
+                Math.ceil((((asked[0] - _date_filter_min) / span) * DATE_SLIDER_STEPS) - 1e-6)));
+        final int to = (int) Math.max(0, Math.min(DATE_SLIDER_STEPS,
+                Math.floor((((asked[1] - _date_filter_min) / span) * DATE_SLIDER_STEPS) + 1e-6)));
+        return new int[] { from, Math.max(from, to) };
+    }
+
+    private void showDateReadout(final int from, final int to) {
+        _date_filter_readout.setText(decimalYearToIsoDate(dateOfStep(from)) + " to " + decimalYearToIsoDate(dateOfStep(to)));
+    }
+
+    /** The sliders from the search: after every search, so a range typed into Search B and a cleared box move them.
+     *  Not while one is being dragged. */
+    void syncDateFilter() {
+        if ((_date_filter_field == null) || (_date_from_slider == null)
+                || _date_from_slider.getValueIsAdjusting() || _date_to_slider.getValueIsAdjusting()) {
+            return;
+        }
+        final int[] steps = dateStepsAsked();
+        _date_sliders_being_set = true;
+        try {
+            _date_from_slider.setValue(steps[0]);
+            _date_to_slider.setValue(steps[1]);
+        }
+        finally {
+            _date_sliders_being_set = false;
+        }
+        showDateReadout(steps[0], steps[1]);
+    }
+
+    /** A slider was moved: the other gives way so that From never passes To; the search follows shortly after the last
+     *  move, and at once on release. */
+    private void dateSliderMoved(final boolean from_moved, final boolean now) {
+        if (_date_filter_field == null) {
+            return;
+        }
+        int from = _date_from_slider.getValue();
+        int to = _date_to_slider.getValue();
+        if (from > to) {
+            _date_sliders_being_set = true;
+            try {
+                if (from_moved) {
+                    to = from;
+                    _date_to_slider.setValue(to);
+                } else {
+                    from = to;
+                    _date_from_slider.setValue(from);
+                }
+            }
+            finally {
+                _date_sliders_being_set = false;
+            }
+        }
+        showDateReadout(from, to);
+        if (_date_filter_timer != null) {
+            _date_filter_timer.stop();
+            _date_filter_timer = null;
+        }
+        final int f = from;
+        final int t = to;
+        if (now) {
+            applyDateFilter(f, t);
+        } else {
+            _date_filter_timer = new javax.swing.Timer(200, e -> applyDateFilter(f, t));
+            _date_filter_timer.setRepeats(false);
+            _date_filter_timer.start();
+        }
+    }
+
+    private void applyDateFilter(final int from, final int to) {
+        if (_date_filter_field == null) {
+            return;
+        }
+        final int[] asked = dateStepsAsked();
+        if ((asked[0] == from) && (asked[1] == to)) {
+            return; // what Search B asks already (a press on a knob that moves nothing fires a change too)
+        }
+        if ((from <= 0) && (to >= DATE_SLIDER_STEPS)) {
+            // the whole range: nothing to ask. Search B is cleared only when it is the sliders' own
+            if (dateRangeAsked() != null) {
+                _search_tf_1.setText("");
+                _search_range_tf_1.setText("");
+                reRunSearches();
+            }
+            return;
+        }
+        // half a step wider than the handles: a tip dated exactly at a handle is in
+        final double pad = (_date_filter_max - _date_filter_min) / DATE_SLIDER_STEPS / 2;
+        if (setSearchBox(false, _date_filter_field.label(), SearchMode.RANGE, sixDecimals(dateOfStep(from) - pad),
+                sixDecimals(dateOfStep(to) + pad))) {
+            showOnlyBySearch(false);
+        }
+    }
+
+    /** A number as JavaScript's {@code String(+x.toFixed(6))} writes it: six decimals, half up, no trailing zeros. */
+    static String sixDecimals(final double x) {
+        java.math.BigDecimal d = new java.math.BigDecimal(x).setScale(6, java.math.RoundingMode.HALF_UP);
+        if (d.signum() == 0) {
+            return "0";
+        }
+        d = d.stripTrailingZeros();
+        return d.toPlainString();
+    }
+
+    /** A decimal year as the day it falls on, {@code yyyy-mm-dd}: forester.js {@code decimalYearToIsoDate}. */
+    static String decimalYearToIsoDate(final double y) {
+        final int year = (int) Math.floor(y);
+        final int len = yearLength(year);
+        int doy = Math.min(len, (int) Math.floor((y - year) * len) + 1);
+        int month = 1;
+        while ((month < 12) && (doy > monthLength(year, month))) {
+            doy -= monthLength(year, month);
+            ++month;
+        }
+        return ((year < 0) ? "-" : "") + String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", Math.abs(year), month, doy);
+    }
+
+    private static int yearLength(final int y) {
+        return ((((y % 4) == 0) && ((y % 100) != 0)) || ((y % 400) == 0)) ? 366 : 365;
+    }
+
+    private static int monthLength(final int y, final int m) {
+        if (m == 2) {
+            return (yearLength(y) == 366) ? 29 : 28;
+        }
+        return ((m == 4) || (m == 6) || (m == 9) || (m == 11)) ? 30 : 31;
+    }
+
+    /** Test hooks: a search box's field and mode, as "label | mode label"; its upper bound; the Combine setting. */
+    String searchBoxForTest(final boolean box_a) {
+        return ((SearchField) (box_a ? _search_field_0 : _search_field_1).getSelectedItem()).label() + " | "
+                + ((SearchMode) (box_a ? _search_mode_0 : _search_mode_1).getSelectedItem()).label();
+    }
+
+    String rangeHighForTest(final boolean box_a) {
+        return (box_a ? _search_range_tf_0 : _search_range_tf_1).getText();
+    }
+
+    int searchCombineIndexForTest() {
+        return combineModeIndex();
+    }
+
+    /** Test hooks: the date sliders. */
+    boolean isDateFilterOfferedForTest() {
+        return (_date_filter_field != null) && _date_filter_panel.isVisible();
+    }
+
+    JSlider dateSliderForTest(final boolean from) {
+        return from ? _date_from_slider : _date_to_slider;
+    }
+
+    String dateReadoutForTest() {
+        return _date_filter_readout.getText();
     }
 
     /**
@@ -2173,6 +2473,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     void narrowToSearches(final TreePanel tp, final TipFilter was, final boolean after_work) {
         final Phylogeny tree = tp.getPhylogeny();
         if (!isShowOnlyMatches() || (tree == null) || tree.isEmpty()) {
+            tp.setTipFilterAsk(null);
             tp.showOnlyTips(null, false, was, after_work);
             return;
         }
@@ -2192,6 +2493,7 @@ final class ControlPanel extends JPanel implements ActionListener {
             tips = b;
         }
         // (the searches alone: a node selected by hand is highlighted, and holds no tip back)
+        tp.setTipFilterAsk((tips != null) ? searchStateForFigure() : null);
         tp.showOnlyTips(tips, tips != null, was, after_work);
     }
 
@@ -2222,6 +2524,172 @@ final class ControlPanel extends JPanel implements ActionListener {
             return tips;
         }
         return SearchTips.tips(tree, q);
+    }
+
+    /** The search field of the metadata field {@code ref}, as the field selectors offer it for this tree; else null. */
+    SearchField searchFieldForProperty(final String ref) {
+        if ((_search_field_0 == null) || (ref == null)) {
+            return null;
+        }
+        for (int i = 0; i < _search_field_0.getItemCount(); ++i) {
+            final SearchField f = _search_field_0.getItemAt(i);
+            if ((f.kind() == SearchField.Kind.PROPERTY) && ref.equals(f.label())) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Sets one search box as a hand on the search sets it (a legend row's count, the date sliders): the field by its
+     * label, the mode and the value(s). No search runs. False, and nothing changed, where the field is not offered.
+     */
+    boolean setSearchBox(final boolean box_a, final String field_label, final SearchMode mode, final String value,
+                         final String value2) {
+        final JComboBox<SearchField> fc = box_a ? _search_field_0 : _search_field_1;
+        final JComboBox<SearchMode> mc = box_a ? _search_mode_0 : _search_mode_1;
+        if ((fc == null) || (mc == null)) {
+            return false;
+        }
+        int index = -1;
+        for (int i = 0; i < fc.getItemCount(); ++i) {
+            if (fc.getItemAt(i).label().equals(field_label)) {
+                index = i;
+                break;
+            }
+        }
+        if ((index < 0) || (fc.getItemAt(index).isNumeric() != mode.isNumeric())) {
+            return false;
+        }
+        dismissAutocomplete(box_a);
+        final boolean was_adjusting = _search_controls_adjusting;
+        _search_controls_adjusting = true;
+        try {
+            fc.setSelectedIndex(index);
+            reconcileModeCombo(box_a);
+            mc.setSelectedItem(mode);
+            updateRangeFieldVisibility(box_a);
+        }
+        finally {
+            _search_controls_adjusting = was_adjusting;
+        }
+        if (box_a) {
+            _last_field_label_0 = field_label;
+        } else {
+            _last_field_label_1 = field_label;
+        }
+        (box_a ? _search_tf_0 : _search_tf_1).setText((value == null) ? "" : value);
+        (box_a ? _search_range_tf_0 : _search_range_tf_1).setText((value2 == null) ? "" : value2);
+        return true;
+    }
+
+    /** Whether a search box asks something that can match: not empty, a number on a numeric field, a regular
+     *  expression that compiles. */
+    private boolean searchBoxCanMatch(final boolean box_a) {
+        final JTextField tf = box_a ? _search_tf_0 : _search_tf_1;
+        if ((tf == null) || ForesterUtil.isEmptyTrimmed(tf.getText())) {
+            return false;
+        }
+        return !isSearchQueryInvalid((SearchField) (box_a ? _search_field_0 : _search_field_1).getSelectedItem(),
+                (SearchMode) (box_a ? _search_mode_0 : _search_mode_1).getSelectedItem(), tf.getText());
+    }
+
+    /**
+     * What a legend row's click and the date sliders share once their search box is set: they SHOW ONLY what they
+     * name. So Inverse is unticked (it would show the opposite), and where the other box asks something that can
+     * match the two narrow each other: Combine goes to "A AND B" from either other setting. An empty other box, or
+     * one that cannot match, leaves Combine as it was. archaeopteryx.js {@code showOnlyBySearch}.
+     */
+    void showOnlyBySearch(final boolean own_box_a) {
+        _search_inverse_cb.setSelected(false);
+        if ((_search_combine_combo != null) && (combineModeIndex() != 1) && searchBoxCanMatch(!own_box_a)) {
+            final boolean was_adjusting = _search_controls_adjusting;
+            _search_controls_adjusting = true;
+            try {
+                _search_combine_combo.setSelectedIndex(1);
+            }
+            finally {
+                _search_controls_adjusting = was_adjusting;
+            }
+        }
+        _search_only_matches_cb.setSelected(true);
+        searchOptionChanged(); // writes the options and runs the searches
+    }
+
+    private static final String[] COMBINE_WORDS = { "independent", "and", "or" };
+
+    /** The searches as a figure keeps them: { box A, box B, combine, match case, inverse }; a box is
+     *  {@code label~MODE~value~value2} ('%' and '~' inside a part as %25 and %7E), empty where it asks nothing. */
+    String[] searchStateForFigure() {
+        return new String[] { boxForFigure(true), boxForFigure(false), COMBINE_WORDS[Math.max(0, combineModeIndex())],
+                Boolean.toString(_search_case_sensitive_cb.isSelected()),
+                Boolean.toString(_search_inverse_cb.isSelected()) };
+    }
+
+    private String boxForFigure(final boolean box_a) {
+        final JTextField tf = box_a ? _search_tf_0 : _search_tf_1;
+        final SearchField f = (SearchField) (box_a ? _search_field_0 : _search_field_1).getSelectedItem();
+        final SearchMode m = (SearchMode) (box_a ? _search_mode_0 : _search_mode_1).getSelectedItem();
+        if ((tf == null) || (f == null) || (m == null) || ForesterUtil.isEmptyTrimmed(tf.getText())) {
+            return "";
+        }
+        final String high = (m == SearchMode.RANGE) ? (box_a ? _search_range_tf_0 : _search_range_tf_1).getText() : "";
+        return figurePart(f.label()) + "~" + m.name() + "~" + figurePart(tf.getText().trim()) + "~"
+                + figurePart(high.trim());
+    }
+
+    private static String figurePart(final String s) {
+        return s.replace("%", "%25").replace("~", "%7E");
+    }
+
+    private static String figurePartBack(final String s) {
+        return s.replace("%7E", "~").replace("%25", "%");
+    }
+
+    /**
+     * A saved figure's Show Only Matches: its searches into the two boxes (a box it does not name, or whose field
+     * this tree does not offer, is emptied), Match Case, Inverse and Combine as saved, the switch on, and the
+     * searches run. For the tab in front.
+     */
+    void applyFigureSearch(final String a, final String b, final String combine, final boolean match_case,
+                           final boolean inverse) {
+        if ((_search_field_0 == null) || (_search_only_matches_cb == null)) {
+            return;
+        }
+        rebuildSearchFields(false); // the field selectors are this tree's
+        boxFromFigure(true, a);
+        boxFromFigure(false, b);
+        _search_case_sensitive_cb.setSelected(match_case);
+        _search_inverse_cb.setSelected(inverse);
+        if (_search_combine_combo != null) {
+            final boolean was_adjusting = _search_controls_adjusting;
+            _search_controls_adjusting = true;
+            try {
+                _search_combine_combo.setSelectedIndex(Math.max(0, java.util.Arrays.asList(COMBINE_WORDS).indexOf(combine)));
+            }
+            finally {
+                _search_controls_adjusting = was_adjusting;
+            }
+        }
+        _search_only_matches_cb.setSelected(true); // (as saved: the figure names it)
+        searchOptionChanged(); // writes the options and runs the searches
+    }
+
+    private void boxFromFigure(final boolean box_a, final String saved) {
+        final String[] p = (saved == null) ? new String[0] : saved.split("~", -1);
+        SearchMode mode = null;
+        if (p.length == 4) {
+            try {
+                mode = SearchMode.valueOf(p[1]);
+            }
+            catch (final IllegalArgumentException e) {
+                // a mode this version does not know: a figure is a request, not a contract
+            }
+        }
+        if ((mode == null) || !setSearchBox(box_a, figurePartBack(p[0]), mode, figurePartBack(p[2]), figurePartBack(p[3]))) {
+            (box_a ? _search_tf_0 : _search_tf_1).setText("");
+            (box_a ? _search_range_tf_0 : _search_range_tf_1).setText("");
+        }
     }
 
     /** Whether Show Only Matches is ticked. */
@@ -2984,6 +3452,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         setupSearchTools1();
         nextRowGap(TIGHT_GAP);
         setupSearchCombine(); // adaptive "Combine A & B" control (hidden until both boxes have a query)
+        setupDateFilter(); // the From / To date sliders (hidden unless the tree has a numeric date field)
         setupSearchNavigation();
         addControlPanelGlue();
     }
@@ -3239,6 +3708,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         for (final SearchField f : fields) {
             sig.add(f.label() + "\t" + f.isNumeric());
         }
+        refreshDateFilter(phy, tp, fields); // (the tree, or its data, changed: the dates' range with it)
         _search_fields_tree = phy;
         if (sig.equals(_search_fields_sig)) {
             return; // same fields (label AND kind) -> keep the current selection untouched
