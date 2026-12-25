@@ -1707,7 +1707,7 @@ public final class PropertyColorSchemeTest {
      * THE ACCEPTANCE TEST: both Archaeopteryx.js contract fixtures, run through the desktop's own phyloXML parser and
      * classifier -- the NAMES (vis-contract.tsv: verdict, label, deprioritization, the rank priority) and the DATA
      * (vis-trees.tsv + vis-trees/*.xml: every column, the 15th being {@code high}). Copied from the JS repo's
-     * test/fixtures (at 38707a6: three events_source trees, 2026-12-22; before it ac1bcb1) into
+     * test/fixtures (at 31664b9: the events' source field refused only as text, 2026-12-25; before it 38707a6) into
      * forester/test_data/vis_contract/. When they regenerate, recopy; never edit a row to make this pass. The row
      * counts are pinned so a truncated copy cannot pass.
      */
@@ -1799,8 +1799,8 @@ public final class PropertyColorSchemeTest {
                     }
                 }
             }
-            if ( data_rows != 75 ) {
-                return fail( "data fixture: expected 75 rows, read " + data_rows );
+            if ( data_rows != 76 ) {
+                return fail( "data fixture: expected 76 rows, read " + data_rows );
             }
         }
         catch ( final Exception e ) {

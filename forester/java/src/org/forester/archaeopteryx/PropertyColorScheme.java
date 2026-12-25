@@ -1420,7 +1420,7 @@ final class PropertyColorScheme {
         // (TreeTime's Nexus annotation, kept as treetime:mutations beside the events made of it) repeats the
         // events, one list per node, and was the only candidate on a TreeTime tree: it opened coloured by a legend
         // with a row per node. It stays a label field, a search field and in files; without events the name is a
-        // field like any other.
+        // field like any other. Refused AS TEXT only: see where the values are known to be numbers or not, below.
         final boolean events_source_refused = Rerooting.hasBranchEvents( tree );
         int total = 0;
         final Map<String, VisStats> stats = new LinkedHashMap<String, VisStats>();
@@ -1453,9 +1453,7 @@ final class PropertyColorScheme {
                             // and the answer is a handful of regular expressions over the ref alone
                             String id = offered_refs.get( p.getRef() );
                             if ( id == null ) {
-                                id = ( isExcludedRef( p.getRef() )
-                                        || ( events_source_refused && isEventsSourceRef( p.getRef() ) ) ) ? ""
-                                                : ( "prop:" + p.getRef() );
+                                id = isExcludedRef( p.getRef() ) ? "" : ( "prop:" + p.getRef() );
                                 offered_refs.put( p.getRef(), id );
                             }
                             if ( !id.isEmpty() ) {
@@ -1557,6 +1555,11 @@ final class PropertyColorScheme {
             // a date or month as text is refused whatever its distribution; as numbers it goes on as a
             // measurement (VIS_DATE_WORD_RE). An element slot has a fixed name and is never one.
             if ( !numeric && !s._element_slot && isDateRef( s._ref ) ) {
+                continue;
+            }
+            // the events' source field, as TEXT (forester.js 31664b9; Christian, 2026-12-25): a field of that name
+            // holding numbers (a count of mutations) is a measurement like any other
+            if ( !numeric && !s._element_slot && events_source_refused && isEventsSourceRef( s._ref ) ) {
                 continue;
             }
             if ( numeric ) {
