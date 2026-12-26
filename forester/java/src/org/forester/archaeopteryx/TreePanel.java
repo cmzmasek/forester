@@ -4009,21 +4009,21 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                     return NOT_IN_UNROOTED;
                 }
                 if (isCurrentTreeIsSubtree()) {
-                    return "not in a subtree view: return to the whole tree first";
+                    return "Not in a subtree view: return to the whole tree first";
                 }
-                return node.isRoot() ? "this node is the root already" : null;
+                return node.isRoot() ? "This node is the root already" : null;
             case COLLAPSE_UNCOLLAPSE:
                 if (unrooted) {
                     return NOT_IN_UNROOTED;
                 }
-                return node.isRoot() ? "the root cannot be collapsed" : null;
+                return node.isRoot() ? "The root cannot be collapsed" : null;
             case SUBTREE:
                 if (unrooted) {
                     return NOT_IN_UNROOTED;
                 }
                 return atSubtreeCap() ? NO_DEEPER_SUBTREE : null;
             case OPEN_TAX_WEB:
-                return node.getNodeData().isHasTaxonomy() ? NO_TAXONOMY_PAGE : "this node has no taxonomy";
+                return node.getNodeData().isHasTaxonomy() ? NO_TAXONOMY_PAGE : "This node has no taxonomy";
             case OPEN_PDB_WEB:
                 return NO_PDB_ENTRY;
             case CUT_SUBTREE:
@@ -4043,11 +4043,11 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
 
-    private static final String NOT_IN_UNROOTED = "not in the unrooted layout";
-    static final String TIPS_HELD_BACK = "not while Show Only Matches holds tips back: show every tip first";
-    static final String NO_TAXONOMY_PAGE = "no identifier, scientific name or code that names a page";
-    static final String NO_PDB_ENTRY = "no PDB identifier: no accession, cross-reference or metadata field names one";
-    private static final String NO_DEEPER_SUBTREE = "no deeper subtree view: move up one level first";
+    private static final String NOT_IN_UNROOTED = "Not in the unrooted layout";
+    static final String TIPS_HELD_BACK = "Not while Show Only Matches holds tips back: show every tip first";
+    static final String NO_TAXONOMY_PAGE = "No identifier, scientific name or code that names a page";
+    static final String NO_PDB_ENTRY = "No PDB identifier: no accession, cross-reference or metadata field names one";
+    private static final String NO_DEEPER_SUBTREE = "No deeper subtree view: move up one level first";
 
     /** The warning colour for the delete entry: the look and feel's, else a plain red. */
     private static Color dangerColor() {

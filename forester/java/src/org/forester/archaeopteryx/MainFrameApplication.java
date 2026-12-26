@@ -1695,7 +1695,7 @@ public final class MainFrameApplication extends MainFrame {
         if (getConfiguration().isEditable()) {
             _file_jmenu.addSeparator();
             _file_jmenu.add(_new_item = new JMenuItem("New"));
-            _new_item.setToolTipText("to create a new tree with one node, as source for manual tree construction");
+            _new_item.setToolTipText("To create a new tree with one node, as source for manual tree construction");
         }
         _file_jmenu.addSeparator();
         _file_jmenu.add(_save_item = new JMenuItem("Save Tree As..."));
@@ -1810,7 +1810,7 @@ public final class MainFrameApplication extends MainFrame {
         _show_overview_cbmi = new JCheckBoxMenuItem(SHOW_OVERVIEW_LABEL);
         _show_scale_cbmi = new JCheckBoxMenuItem(DISPLAY_SCALE_LABEL);
         _show_tree_name_cbmi = new JCheckBoxMenuItem(SHOW_TREE_NAME_LABEL);
-        _show_tree_name_cbmi.setToolTipText("show the tree's name on the canvas (lower-left, or lower-right when the scale is shown)");
+        _show_tree_name_cbmi.setToolTipText("Show the tree's name on the canvas (lower-left, or lower-right when the scale is shown)");
         _show_scale_grid_cbmi = new JCheckBoxMenuItem(MainFrame.DISPLAY_SCALE_GRID_LABEL);
         _show_scale_grid_cbmi.setToolTipText(MainFrame.DISPLAY_SCALE_GRID_TIP);
         _show_scale_axis_cbmi = new JCheckBoxMenuItem(MainFrame.DISPLAY_SCALE_AXIS_LABEL);
@@ -1870,7 +1870,7 @@ public final class MainFrameApplication extends MainFrame {
         _replace_underscores_cbmi = new JCheckBoxMenuItem("Replace Underscores with Spaces");
         _parse_beast_style_extended_nexus_tags_cbmi = new JCheckBoxMenuItem(PARSE_BRACKET_ANNOTATIONS_LABEL);
         _parse_beast_style_extended_nexus_tags_cbmi
-                .setToolTipText("reads annotations such as \"[&posterior=0.98,height_95%_HPD={1.4,1.5}]\" in Newick/Nexus trees"
+                .setToolTipText("Reads annotations such as \"[&posterior=0.98,height_95%_HPD={1.4,1.5}]\" in Newick/Nexus trees"
                         + " as support values, node ages and dates, traits and FigTree colors;"
                         + " when off, they are kept as plain comments");
         _allow_errors_in_distance_to_parent_cbmi = new JCheckBoxMenuItem("Ignore Distance Values Format Errors");
@@ -1878,7 +1878,7 @@ public final class MainFrameApplication extends MainFrame {
         // enum + ParserUtils stay for the CLI/library and config); the GUI now reads with no extraction.
         _use_brackets_for_conf_in_nh_export_cbmi = new JCheckBoxMenuItem(USE_BRACKETS_FOR_CONF_IN_NH_LABEL);
         _use_brackets_for_conf_in_nh_export_cbmi
-                .setToolTipText("e.g. \"0.1[90]\" for a branch with support 90 and a length of 0.1");
+                .setToolTipText("For example, \"0.1[90]\" for a branch with support 90 and a length of 0.1");
         _use_internal_names_for_conf_in_nh_export_cbmi = new JCheckBoxMenuItem(USE_INTERNAL_NAMES_FOR_CONF_IN_NH_LABEL);
         customizeCheckBoxMenuItem(_show_default_node_shapes_external_cbmi,
                 getOptions().isShowDefaultNodeShapesExternal());
@@ -2015,15 +2015,15 @@ public final class MainFrameApplication extends MainFrame {
                 "Change the font (style, size, color) and node mark (shape, fill, size, color) of all selected / found nodes at once");
         _tools_menu.add(_color_rank_jmi = new JMenuItem("Colorize Subtrees via Taxonomic Rank"));
         customizeJMenuItem(_color_rank_jmi);
-        _color_rank_jmi.setToolTipText("for example, at \"Class\" level, colorize mammal specific subtree red");
+        _color_rank_jmi.setToolTipText("For example, at \"Class\" level, colorize mammal specific subtree red");
         _tools_menu.add(_clade_bands_jmi = new JMenuItem("Annotate Clades by Rank…"));
         customizeJMenuItem(_clade_bands_jmi);
-        _clade_bands_jmi.setToolTipText("mark clades at a chosen rank with shaded boxes (named in a legend or beside "
+        _clade_bands_jmi.setToolTipText("Mark clades at a chosen rank with shaded boxes (named in a legend or beside "
                 + "each box), bars or brackets");
         _tools_menu.add(_annotation_columns_jmi = new JMenuItem("Metadata Fields…"));
         customizeJMenuItem(_annotation_columns_jmi);
         _annotation_columns_jmi.setToolTipText(
-                "choose how each metadata field is shown -- as a tip-aligned column (color strip, symbol, heat map, bar, or text) or in the node label -- and in which order");
+                "Choose how each metadata field is shown (as a tip-aligned column: color strip, symbol, heat map, bar or text; or in the node label), and in which order");
         _tools_menu.addSeparator();
         _tools_menu.add(_clear_overlays_jmi = new JMenuItem("Clear All Overlays"));
         customizeJMenuItem(_clear_overlays_jmi);

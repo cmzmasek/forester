@@ -111,12 +111,12 @@ final class ControlPanel extends JPanel implements ActionListener {
     private static final int    CHECKBOX_GAP              = 0;
     // The P/A/C row carries no letters any more, so the words live in the tooltip + accessible name.
     static final String PHYLOGRAM_TIP =
-            "phylogram: branch lengths drawn to scale, so the tips end ragged. Greyed in the circular layout, where every "
-                    + "phylogram carries its labels to the outer ring instead -- there the aligned phylogram is the one drawn";
+            "Phylogram: branch lengths drawn to scale, so the tips end ragged. Greyed in the circular layout, where every "
+                    + "phylogram carries its labels to the outer ring instead; there the aligned phylogram is the one drawn";
     static final String ALIGNED_PHYLOGRAM_TIP =
-            "aligned phylogram: branch lengths to scale, with each tip carried on to a common tip column -- or, in the "
+            "Aligned phylogram: branch lengths to scale, with each tip carried on to a common tip column or, in the "
                     + "circular layout, to the outer ring. Greyed in unrooted, which has no column or ring to carry them to";
-    static final String CLADOGRAM_TIP = "cladogram: topology only -- branch lengths ignored, all tips flush";
+    static final String CLADOGRAM_TIP = "Cladogram: topology only; branch lengths ignored, all tips flush";
     private static final String SEARCH_TIP_TEXT = "Enter text to search for. Use ',' for logical OR and '+' for logical AND (not used in this manner for regular expression searches).";
     private static final long serialVersionUID = -8463483932821545633L;
     private JComboBox<String> _color_by_property_cb;
@@ -404,7 +404,7 @@ final class ControlPanel extends JPanel implements ActionListener {
                 // Zoom buttons are labeled by SCREEN direction (X = horizontal, Y = vertical); the screen-oriented
                 // helpers flip depth<->breadth automatically in a vertical orientation.
                 else if (e.getSource() == _zoom_in_x) {
-                    // In a radial layout X+ becomes "rotate clockwise" (X/Y zoom both drive the one radial diameter,
+                    // In a radial layout X+ becomes "Rotate clockwise" (X/Y zoom both drive the one radial diameter,
                     // so the second axis is free); otherwise it is the horizontal zoom-in.
                     if (isRadialLayout()) {
                         buttonMove(e, true, part -> tp.rotateRadial(true, part));
@@ -416,7 +416,7 @@ final class ControlPanel extends JPanel implements ActionListener {
                     buttonZoom(e, (f, xc) -> zoomInScreenY(f, xc), AptxConstants.BUTTON_ZOOM_IN_FACTOR,
                             AptxConstants.BUTTON_ZOOM_IN_X_CORRECTION_FACTOR);
                 } else if (e.getSource() == _zoom_out_x) {
-                    // In a radial layout X- becomes "rotate counter-clockwise" (see _zoom_in_x above).
+                    // In a radial layout X- becomes "Rotate counter-clockwise" (see _zoom_in_x above).
                     if (isRadialLayout()) {
                         buttonMove(e, true, part -> tp.rotateRadial(false, part));
                     } else {
@@ -911,16 +911,16 @@ final class ControlPanel extends JPanel implements ActionListener {
         _zoom_in_y = new TypomaticJButton("Y+");
         _zoom_out_y = new TypomaticJButton("Y-");
         _show_whole = new JButton(controlIcon(ControlButtonIcon.Kind.FIT_ALL));
-        describe(_show_whole, "fit and center tree display [Alt+C, Home, or Esc]");
+        describe(_show_whole, "Fit and center tree display [Alt+C, Home, or Esc]");
         _expand_y = new JButton(controlIcon(ControlButtonIcon.Kind.EXPAND_VERTICAL));
         describe(_expand_y,
-                "expand the tree in vertical direction so labels do not overlap at the current font size [Alt+E]");
+                "Expand the tree in vertical direction so labels do not overlap at the current font size [Alt+E]");
         _fit_width = new JButton(controlIcon(ControlButtonIcon.Kind.FIT_WIDTH));
-        describe(_fit_width, "fit the tree to the window width, keeping the current vertical zoom [Alt+W]");
-        _zoom_in_x.setToolTipText("zoom in horizontally [Alt+Right or Shift+Alt+mousewheel]");
-        _zoom_in_y.setToolTipText("zoom in vertically [Alt+Up or Shift+mousewheel]");
-        _zoom_out_x.setToolTipText("zoom out horizontally [Alt+Left or Shift+Alt+mousewheel]");
-        _zoom_out_y.setToolTipText("zoom out vertically [Alt+Down or Shift+mousewheel]");
+        describe(_fit_width, "Fit the tree to the window width, keeping the current vertical zoom [Alt+W]");
+        _zoom_in_x.setToolTipText("Zoom in horizontally [Alt+Right or Shift+Alt+mousewheel]");
+        _zoom_in_y.setToolTipText("Zoom in vertically [Alt+Up or Shift+mousewheel]");
+        _zoom_out_x.setToolTipText("Zoom out horizontally [Alt+Left or Shift+Alt+mousewheel]");
+        _zoom_out_y.setToolTipText("Zoom out vertically [Alt+Down or Shift+mousewheel]");
         _zoom_out_x.setPreferredSize(new Dimension(10, ZOOM_BUTTON_HEIGHT));
         _zoom_in_x.setPreferredSize(new Dimension(10, ZOOM_BUTTON_HEIGHT));
         _zoom_out_y.setPreferredSize(new Dimension(10, ZOOM_Y_BUTTON_HEIGHT));
@@ -938,16 +938,16 @@ final class ControlPanel extends JPanel implements ActionListener {
         _zoom_in_x.setMargin(tight);
         _return_to_whole_tree = new JButton(controlIcon(ControlButtonIcon.Kind.WHOLE_TREE));
         describe(_return_to_whole_tree,
-                "return all the way to the complete tree (if in a sub-tree) [Alt+Shift+R]");
+                "Return all the way to the complete tree (if in a sub-tree) [Alt+Shift+R]");
         _return_to_whole_tree.setEnabled(false);
         _return_to_super_tree = new JButton(controlIcon(ControlButtonIcon.Kind.UP_ONE_LEVEL));
         describe(_return_to_super_tree,
-                "move up by one level towards the complete tree (if in a sub-tree) [Alt+R]");
+                "Move up by one level towards the complete tree (if in a sub-tree) [Alt+R]");
         _return_to_super_tree.setEnabled(false);
         _order = new JButton(LADDERIZE_ICON_DESCENDING);
         _order.setToolTipText("Ladderize the whole tree; click again to flip the direction [Alt+O]");
         _uncollapse_all = new JButton(controlIcon(ControlButtonIcon.Kind.UNCOLLAPSE_ALL));
-        describe(_uncollapse_all, "uncollapse all [Alt+U]");
+        describe(_uncollapse_all, "Uncollapse all [Alt+U]");
         // Four buttons share the bottom row (ladderize, whole-tree, up-one-level, uncollapse-all); trim the
         // default padding so they are not clipped
         // to "..." under FlatLaf's minimum button width.
@@ -970,7 +970,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         bold(_font_size_label);
         _font_size_slider = new JSlider(TreeFontSet.MIN_FONT_SIZE, TreeFontSet.MAX_FONT_SIZE,
                 AptxConstants.DEFAULT_TREE_FONT_SIZE);
-        _font_size_slider.setToolTipText("tip-label font size [PageUp/PageDown, Alt+Shift +/-, or Ctrl+Shift+mousewheel]");
+        _font_size_slider.setToolTipText("Tip-label font size [PageUp/PageDown, Alt+Shift +/-, or Ctrl+Shift+mousewheel]");
         // a small preferred width so the slider does not widen the control panel; the full-width GridBag row
         // stretches it to the panel width (set by the comboboxes), like the zoom buttons do
         _font_size_slider.setPreferredSize(new Dimension(10, _font_size_slider.getPreferredSize().height));
@@ -983,7 +983,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         bold(_node_size_label);
         _node_size_slider = new JSlider(NODE_SIZE_SLIDER_MIN, NODE_SIZE_SLIDER_MAX,
                 AptxConstants.DEFAULT_NODE_SHAPE_SIZE_DEFAULT);
-        _node_size_slider.setToolTipText("size of the node shapes (Settings has the same value, and a wider range)");
+        _node_size_slider.setToolTipText("Size of the node shapes (Settings has the same value, and a wider range)");
         _node_size_slider.setPreferredSize(new Dimension(10, _node_size_slider.getPreferredSize().height));
         _node_size_slider.setBackground(getBackground());
         _node_size_slider.addChangeListener(e -> nodeSizeSliderChanged());
@@ -1011,7 +1011,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         _tree_share_slider = new JSlider(treeSharePercent(AptxConstants.TREE_WIDTH_SHARE_MIN),
                 treeSharePercent(AptxConstants.TREE_WIDTH_SHARE_MAX),
                 treeSharePercent(AptxConstants.TREE_WIDTH_SHARE_DEFAULT));
-        _tree_share_slider.setToolTipText("the LEAST of the width the tree itself keeps; the tip labels, domains, alignment and metadata "
+        _tree_share_slider.setToolTipText("The LEAST of the width the tree itself keeps; the tip labels, domains, alignment and metadata "
                 + "columns share the rest. Greyed out when the tree already has more than the largest "
                 + "share would give it, so nothing is competing for the width");
         _tree_share_slider.setPreferredSize(new Dimension(10, _tree_share_slider.getPreferredSize().height));
@@ -3075,7 +3075,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     void setupColorByProperty() {
         final JLabel label = new JLabel("Color by:");
         _color_by_property_cb = new JComboBox<String>();
-        _color_by_property_cb.setToolTipText("color leaves by the value of a metadata field");
+        _color_by_property_cb.setToolTipText("Color leaves by the value of a metadata field");
         _color_by_property_cb.addItem(COLOR_BY_PROPERTY_NONE);
         // show a friendly property name (no namespace prefix, underscores as spaces,
         // capitalized) in the dropdown -- the underlying ref is unchanged
@@ -3103,7 +3103,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     void setupSizeByProperty() {
         final JLabel label = new JLabel("Size by:");
         _size_by_property_cb = new JComboBox<String>();
-        _size_by_property_cb.setToolTipText("scale the tip symbols by the value of a numeric metadata field");
+        _size_by_property_cb.setToolTipText("Scale the tip symbols by the value of a numeric metadata field");
         _size_by_property_cb.addItem(COLOR_BY_PROPERTY_NONE);
         _size_by_property_cb.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -3161,7 +3161,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         _ancestral_pie_property_cb.setToolTipText(
                 "Draw an ancestral-state pie on each internal node for the chosen trait: the slices are that clade's states and their proportions");
         _ancestral_pie_property_cb
-                .setToolTipText("show an ancestral-state pie chart at each node for a discrete/geographic trait");
+                .setToolTipText("Show an ancestral-state pie chart at each node for a discrete/geographic trait");
         _ancestral_pie_property_cb.addItem(COLOR_BY_PROPERTY_NONE);
         _ancestral_pie_property_cb.addActionListener(this);
         add(_ancestral_pie_label);
@@ -3504,8 +3504,8 @@ final class ControlPanel extends JPanel implements ActionListener {
         add(header);
         _search_case_sensitive_cb = new JCheckBox(MainFrame.SEARCH_CASE_SENSITIVE_LABEL);
         _search_inverse_cb = new JCheckBox(MainFrame.INVERSE_SEARCH_RESULT_LABEL);
-        _search_case_sensitive_cb.setToolTipText("search is case sensitive");
-        _search_inverse_cb.setToolTipText("select the nodes that do NOT match");
+        _search_case_sensitive_cb.setToolTipText("Search is case sensitive");
+        _search_inverse_cb.setToolTipText("Select the nodes that do NOT match");
         final Options o = getOptions();
         if (o != null) {
             _search_case_sensitive_cb.setSelected(o.isSearchCaseSensitive());
@@ -3544,7 +3544,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JComboBox<SearchField> makeSearchFieldCombo(final boolean box_a) {
         final JComboBox<SearchField> combo = new JComboBox<>(SearchField.stringMenuFields());
         combo.setSelectedIndex(0); // "Any text field"
-        combo.setToolTipText("which node data to search");
+        combo.setToolTipText("Which node data to search");
         styleSearchCombo(combo);
         combo.addActionListener(e -> {
             if (!_search_controls_adjusting) {
@@ -3560,7 +3560,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     private JComboBox<SearchMode> makeSearchModeCombo(final boolean box_a) {
         final JComboBox<SearchMode> combo = new JComboBox<>(SearchMode.stringModes());
         combo.setSelectedIndex(0); // "contains"
-        combo.setToolTipText("how to match");
+        combo.setToolTipText("How to match");
         styleSearchCombo(combo);
         combo.addActionListener(e -> {
             if (!_search_controls_adjusting) {
@@ -3753,7 +3753,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     /** The range upper-bound text field for a box; typing in it re-runs that box's (numeric range) search. */
     private JTextField makeRangeField(final boolean box_a) {
         final JTextField tf = new JTextField(3);
-        tf.setToolTipText("range upper bound");
+        tf.setToolTipText("Range upper bound");
         installTextUndo(tf);
         tf.addKeyListener(new KeyAdapter() {
 
@@ -4043,7 +4043,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         final boolean dark = isDarkTheme();
         // the icon scales with the GUI font size, so it stays proportionate under a large-font / uiScale setup
         _theme_toggle_b.setIcon(new ThemeToggleIcon(dark, themeToggleIconSize())); // dark theme -> offer the sun (switch to light)
-        final String what = dark ? "switch to the light theme" : "switch to the dark theme";
+        final String what = dark ? "Switch to the light theme" : "Switch to the dark theme";
         _theme_toggle_b.setToolTipText(what);
         // the button carries no text, so spell the action out for assistive technology
         _theme_toggle_b.getAccessibleContext().setAccessibleName(what);
@@ -4173,15 +4173,15 @@ final class ControlPanel extends JPanel implements ActionListener {
     private static String layoutTooltip(final LayoutIcon.Kind kind) {
         switch (kind) {
             case ROOT_LEFT:
-                return "rectangular, root at left";
+                return "Rectangular, root at left";
             case ROOT_TOP:
-                return "rectangular, root at top";
+                return "Rectangular, root at top";
             case ROOT_BOTTOM:
-                return "rectangular, root at bottom";
+                return "Rectangular, root at bottom";
             case CIRCULAR:
-                return "circular";
+                return "Circular";
             default:
-                return "unrooted";
+                return "Unrooted";
         }
     }
 
@@ -4968,26 +4968,26 @@ final class ControlPanel extends JPanel implements ActionListener {
         final boolean vertical = isVerticalOrientation();
         if (_zoom_in_y != null) {
             _zoom_in_y.setText(radial ? "+" : "Y+");
-            _zoom_in_y.setToolTipText(radial ? "zoom in [mouse wheel, +, or Alt+Up]"
-                    : "zoom in vertically [Alt+Up or Shift+mousewheel]");
+            _zoom_in_y.setToolTipText(radial ? "Zoom in [mouse wheel, +, or Alt+Up]"
+                    : "Zoom in vertically [Alt+Up or Shift+mousewheel]");
         }
         if (_zoom_out_y != null) {
             _zoom_out_y.setText(radial ? "-" : "Y-");
-            _zoom_out_y.setToolTipText(radial ? "zoom out [mouse wheel, -, or Alt+Down]"
-                    : "zoom out vertically [Alt+Down or Shift+mousewheel]");
+            _zoom_out_y.setToolTipText(radial ? "Zoom out [mouse wheel, -, or Alt+Down]"
+                    : "Zoom out vertically [Alt+Down or Shift+mousewheel]");
         }
         // In a radial layout these two become ROTATE, and rotation is a picture rather than a word: the button
         // shows a glyph there and its X+/X- text everywhere else (a button can carry only one of the two, so the
         // unused one is cleared -- leaving stale text beside an icon is the classic bug here).
         if (_zoom_in_x != null) {
             setIconOrText(_zoom_in_x, radial ? controlIcon(ControlButtonIcon.Kind.ROTATE_CW) : null, "X+");
-            describe(_zoom_in_x, radial ? "rotate clockwise [S or Shift+mousewheel]"
-                    : "zoom in horizontally [Alt+Right or Shift+Alt+mousewheel]");
+            describe(_zoom_in_x, radial ? "Rotate clockwise [S or Shift+mousewheel]"
+                    : "Zoom in horizontally [Alt+Right or Shift+Alt+mousewheel]");
         }
         if (_zoom_out_x != null) {
             setIconOrText(_zoom_out_x, radial ? controlIcon(ControlButtonIcon.Kind.ROTATE_CCW) : null, "X-");
-            describe(_zoom_out_x, radial ? "rotate counter-clockwise [A or Shift+mousewheel]"
-                    : "zoom out horizontally [Alt+Left or Shift+Alt+mousewheel]");
+            describe(_zoom_out_x, radial ? "Rotate counter-clockwise [A or Shift+mousewheel]"
+                    : "Zoom out horizontally [Alt+Left or Shift+Alt+mousewheel]");
         }
         if (_expand_y != null) {
             _expand_y.setEnabled(!radial);
@@ -4996,10 +4996,10 @@ final class ControlPanel extends JPanel implements ActionListener {
             _expand_y.setIcon(controlIcon(vertical ? ControlButtonIcon.Kind.EXPAND_HORIZONTAL
                     : ControlButtonIcon.Kind.EXPAND_VERTICAL));
             describe(_expand_y, radial
-                    ? "expand to fit labels -- not available in radial (circular/unrooted) display"
+                    ? "Expand to fit labels: not available in radial (circular/unrooted) display"
                     : (vertical
-                            ? "expand the tree horizontally so labels do not overlap at the current font size [Alt+E]"
-                            : "expand the tree in vertical direction so labels do not overlap at the current font size [Alt+E]"));
+                            ? "Expand the tree horizontally so labels do not overlap at the current font size [Alt+E]"
+                            : "Expand the tree in vertical direction so labels do not overlap at the current font size [Alt+E]"));
         }
         if (_fit_width != null) {
             if (radial) {
@@ -5016,8 +5016,8 @@ final class ControlPanel extends JPanel implements ActionListener {
                 setIconOrText(_fit_width, controlIcon(vertical ? ControlButtonIcon.Kind.FIT_HEIGHT
                         : ControlButtonIcon.Kind.FIT_WIDTH), null);
                 describe(_fit_width, vertical
-                        ? "fit the tree to the window height, keeping the current horizontal zoom [Alt+W]"
-                        : "fit the tree to the window width, keeping the current vertical zoom [Alt+W]");
+                        ? "Fit the tree to the window height, keeping the current horizontal zoom [Alt+W]"
+                        : "Fit the tree to the window width, keeping the current vertical zoom [Alt+W]");
             }
         }
     }
@@ -5025,7 +5025,7 @@ final class ControlPanel extends JPanel implements ActionListener {
     /** The state-reflecting tooltip for the radial "L" (label-direction flip) button. Null-guarded like the
      *  glyph selection it accompanies -- the two must agree even before the options are wired up. */
     private String labelDirectionButtonTooltip() {
-        return "node labels: " + (radialLabelsSelected() ? "radial" : "horizontal") + " -- click to flip [Alt+W]";
+        return "Node labels: " + (radialLabelsSelected() ? "radial" : "horizontal") + "; click to flip [Alt+W]";
     }
 
     /** Whether the node labels currently ride the spoke (RADIAL) rather than staying upright. */

@@ -181,7 +181,7 @@ public abstract class MainFrame extends JPanel implements ActionListener {
     final static PdfFilter pdffilter = new PdfFilter();
     final static GraphicsFileFilter graphicsfilefilter = new GraphicsFileFilter();
     final static DefaultFilter defaultfilter = new DefaultFilter();
-    static final String USE_MOUSEWHEEL_SHIFT_TO_ROTATE = "rotate with mousewheel + Shift (or A and S), D toggles between horizontal and radial labels";
+    static final String USE_MOUSEWHEEL_SHIFT_TO_ROTATE = "Rotate with mousewheel + Shift (or A and S), D toggles between horizontal and radial labels";
     private static final long serialVersionUID = 3655000897845508358L;
     static final String TYPE_MENU_HEADER = "Type";
     // The four rectangular SUB-STYLES (they differ only in how a branch joint is drawn); the rectangular family
@@ -1860,8 +1860,8 @@ public abstract class MainFrame extends JPanel implements ActionListener {
                 b.setMargin(new java.awt.Insets(0, 4, 0, 4));
                 b.setFocusable(false); // keep tabbing through the dialog on the fields, not the move buttons
             }
-            _up.setToolTipText("move this field one place earlier");
-            _down.setToolTipText("move this field one place later");
+            _up.setToolTipText("Move this field one place earlier");
+            _down.setToolTipText("Move this field one place later");
         }
     }
 

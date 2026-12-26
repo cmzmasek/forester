@@ -141,20 +141,20 @@ final class ClockPlotWindow extends JDialog {
         final JPanel options = new JPanel();
         options.setLayout( new BoxLayout( options, BoxLayout.X_AXIS ) );
         _line_cb = new JCheckBox( "Regression line", _line_option );
-        _line_cb.setToolTipText( "to show/hide the least-squares line through the tips" );
+        _line_cb.setToolTipText( "To show/hide the least-squares line through the tips" );
         _line_cb.addActionListener( e -> {
             _line_option = _line_cb.isSelected();
             _plot.setShowLine( _line_option );
         } );
         _internal_cb = new JCheckBox( "Internal nodes", _internal_option );
-        _internal_cb.setToolTipText( "to show/hide the internal nodes: their dates were inferred, and they take no part in the line" );
+        _internal_cb.setToolTipText( "To show/hide the internal nodes: their dates were inferred, and they take no part in the line" );
         _internal_cb.addActionListener( e -> {
             _internal_option = _internal_cb.isSelected();
             _plot.setShowInternal( _internal_option );
             _seen_colors = null;
         } );
         _deselect = new JButton( "Deselect all" );
-        _deselect.setToolTipText( "deselect every selected node of the tree" );
+        _deselect.setToolTipText( "Deselect every selected node of the tree" );
         _deselect.addActionListener( e -> {
             if ( _tp != null ) {
                 _tp.deselectAllFromClockPlot();

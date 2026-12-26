@@ -337,8 +337,8 @@ final class TreePropertiesForm extends JPanel implements EditorFrame.Form {
             register( TreePropertiesDraft.DISTANCE_UNIT, unit );
             g.row( "Type", type, "Branch-length unit", unit );
             final JCheckBox rerootable = new JCheckBox( "Re-rootable", d.rerootable );
-            rerootable.setToolTipText( "<html>phyloXML's <code>rerootable</code> attribute. Clear it to declare that "
-                    + "this tree's root is fixed -- a published or curated rooting.<br>Tools that have to choose a new "
+            rerootable.setToolTipText( "<html>The <code>rerootable</code> attribute of phyloXML. Clear it to declare that "
+                    + "this tree's root is fixed (a published or curated rooting).<br>Tools that have to choose a new "
                     + "root are then greyed out: <i>MAD-Root</i>, <i>Midpoint-Root</i>, both <i>GSDIR</i> "
                     + "reconciliations, and the node menu's <i>Root/Reroot</i>.</html>" );
             rerootable.addActionListener( e -> fireChanged() );

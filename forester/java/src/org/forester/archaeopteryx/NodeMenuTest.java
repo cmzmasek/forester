@@ -263,7 +263,7 @@ public final class NodeMenuTest {
         ok &= ck( item( on_tip, "Delete Node/Subtree…" ) == null, "a tip has no subtree to delete" );
         final JPopupMenu on_root = tp.buildNodeMenu( root );
         ok &= ck( !enabled( on_root, "Root/Reroot" )
-                  && "this node is the root already".equals( item( on_root, "Root/Reroot" ).getToolTipText() ),
+                  && "This node is the root already".equals( item( on_root, "Root/Reroot" ).getToolTipText() ),
                   "on the root, Root/Reroot is greyed and says why" );
         ok &= ck( !enabled( on_root, "Switch to Subtree" ) && !enabled( on_root, "Cut Subtree" )
                   && !enabled( on_root, "Delete Node/Subtree…" ) && enabled( on_root, "Select/Deselect Tips" )
@@ -272,7 +272,7 @@ public final class NodeMenuTest {
         ok &= ck( item( on_root, "Root/Reroot" ).getToolTipText() != null && item( on_root, "Copy Subtree" ).getToolTipText() == null,
                   "only a greyed entry carries a reason" );
         ok &= ck( !enabled( on_root, "Collapse/Uncollapse" )
-                  && "the root cannot be collapsed".equals( item( on_root, "Collapse/Uncollapse" ).getToolTipText() ),
+                  && "The root cannot be collapsed".equals( item( on_root, "Collapse/Uncollapse" ).getToolTipText() ),
                   "on the root, Collapse/Uncollapse is greyed and says why (collapse() skips the root)" );
         final JPopupMenu on_b = tp.buildNodeMenu( b );
         ok &= ck( ( item( on_b, "Open Sequence DB [P38398]" ) != null ) && enabled( on_b, "Open Sequence DB [P38398]" )
@@ -282,7 +282,7 @@ public final class NodeMenuTest {
         //      a submenu of them with several, greyed with its reason with none; listed between the sequence and
         //      the taxonomy links, where it sat before 0.11.80
         ok &= ck( !enabled( on_tip, "Open PDB" ) && TreePanel.NO_PDB_ENTRY.equals( item( on_tip, "Open PDB" ).getToolTipText() ),
-                  "no PDB identifier: greyed, and says why: " + item( on_tip, "Open PDB" ).getToolTipText() );
+                  "No PDB identifier: greyed, and says why: " + item( on_tip, "Open PDB" ).getToolTipText() );
         final Sequence b_seq = b.getNodeData().getSequence();
         final Accession x1 = new Accession( "1JM7", "pdb" );
         b_seq.addCrossReference( x1 );
@@ -399,7 +399,7 @@ public final class NodeMenuTest {
                   "a common name alone: greyed" );
         c.getNodeData().setTaxonomy( c_tax );
         c_tax.setIdentifier( null );
-        ok &= ck( "this node has no taxonomy".equals( item( tp.buildNodeMenu( a ), "Open Taxonomy DB" ).getToolTipText() ),
+        ok &= ck( "This node has no taxonomy".equals( item( tp.buildNodeMenu( a ), "Open Taxonomy DB" ).getToolTipText() ),
                   "no taxonomy: greyed, and says so: " + item( tp.buildNodeMenu( a ), "Open Taxonomy DB" ).getToolTipText() );
         // the per-sequence entries open what the node window's accession links: the source's database, by format
         final Sequence pp = new Sequence(); // a Pathoplexus record: the window links it, the menu's own reading not
@@ -434,7 +434,7 @@ public final class NodeMenuTest {
                   && enabled( on_sub_root, "Return to Whole Tree" ),
                   "a view's root right under the tree's root has the one way back: " + words( on_sub_root ) );
         ok &= ck( !enabled( on_sub_root, "Root/Reroot" )
-                  && "not in a subtree view: return to the whole tree first".equals( item( on_sub_root, "Root/Reroot" ).getToolTipText() ),
+                  && "Not in a subtree view: return to the whole tree first".equals( item( on_sub_root, "Root/Reroot" ).getToolTipText() ),
                   "in a subtree view Root/Reroot is greyed and says why" );
         final JPopupMenu on_sub_tip = tp.buildNodeMenu( a );
         ok &= ck( !enabled( on_sub_tip, "Switch to Subtree" ), "a tip under the displayed root has no smaller clade to show" );
@@ -450,7 +450,7 @@ public final class NodeMenuTest {
                 "Colorize Subtree", "Root/Reroot", "Cut Subtree", "Copy Subtree", "Paste Subtree", "Add New Node",
                 "Delete Node/Subtree\u2026" } ) {
             ok &= ck( !enabled( unrooted, off )
-                      && "not in the unrooted layout".equals( item( unrooted, off ).getToolTipText() ),
+                      && "Not in the unrooted layout".equals( item( unrooted, off ).getToolTipText() ),
                       "in the unrooted layout '" + off + "' is greyed and says so" );
         }
         for ( final String on : new String[] { "Display Node Data", "Edit Node Data", "Edit Node Style",
@@ -601,7 +601,7 @@ public final class NodeMenuTest {
                                    "precondition: 100 subtree views deep, on " + tp.getPhylogeny().getRoot().getName() );
                     final JPopupMenu at_cap = tp.buildNodeMenu( tp.getPhylogeny().getNode( "n101" ) );
                     ok[ 0 ] &= ck( !enabled( at_cap, "Switch to Subtree" )
-                                   && "no deeper subtree view: move up one level first".equals( item( at_cap, "Switch to Subtree" ).getToolTipText() ),
+                                   && "No deeper subtree view: move up one level first".equals( item( at_cap, "Switch to Subtree" ).getToolTipText() ),
                                    "at the cap the subtree entry is greyed and says so" );
                     tp.superTree();
                     ok[ 0 ] &= ck( enabled( tp.buildNodeMenu( tp.getPhylogeny().getNode( "n100" ) ), "Switch to Subtree" ),

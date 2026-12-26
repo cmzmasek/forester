@@ -953,8 +953,8 @@ final class NodeDataForm extends JPanel implements EditorFrame.Form {
                      NodeDataDraft.TAX_PROVIDER, d.taxProvider, "e.g. ncbi" );
             addText( g, "Common name", NodeDataDraft.TAX_COMMON_NAME, d.taxCommonName, null );
             addText( g, "Authority", NodeDataDraft.TAX_AUTHORITY, d.taxAuthority, "e.g. Linnaeus, 1758" );
-            addArea( g, "Synonyms", NodeDataDraft.TAX_SYNONYMS, d.taxSynonyms, "one per line", 2, false );
-            addArea( g, "URIs", NodeDataDraft.TAX_URIS, d.taxUris, "one per line, e.g. https://...", 2, false );
+            addArea( g, "Synonyms", NodeDataDraft.TAX_SYNONYMS, d.taxSynonyms, "One per line", 2, false );
+            addArea( g, "URIs", NodeDataDraft.TAX_URIS, d.taxUris, "One per line, for example https://...", 2, false );
             if ( !isEditable() && nd.isHasTaxonomy() && !ForesterUtil.isEmpty( nd.getTaxonomy().getLineage() ) ) {
                 viewRow( g, "Lineage", String.join( " > ", nonEmpty( nd.getTaxonomy().getLineage() ) ) );
             }
