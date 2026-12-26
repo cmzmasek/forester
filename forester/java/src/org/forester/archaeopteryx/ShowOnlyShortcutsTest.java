@@ -249,7 +249,7 @@ public final class ShowOnlyShortcutsTest {
                 if ( america != null ) {
                     final MouseEvent over = new MouseEvent( tp, MouseEvent.MOUSE_MOVED, 0, 0, america.bounds.x + 3,
                                                             america.bounds.y + ( america.bounds.height / 2 ), 0, false );
-                    ok[ 0 ] &= eq( tp.getToolTipText( over ), "not among the tips shown", "the hover, as the panel answers it" );
+                    ok[ 0 ] &= eq( tp.getToolTipText( over ), "Not among the tips shown", "the hover, as the panel answers it" );
                     // dimmed: the swatch is the value's own colour gone most of the way to the background
                     final Color want = plain.get( "America" );
                     final Color got = new Color( img.getRGB( america.bounds.x + 4, america.bounds.y + ( america.bounds.height / 2 ) + 1 ) );
@@ -373,11 +373,11 @@ public final class ShowOnlyShortcutsTest {
                 if ( h == null ) {
                     return;
                 }
-                ok[ 0 ] &= eq( h.hover, "show only the 4 tips with \"America\"", "the count's hover" );
-                ok[ 0 ] &= eq( hit( tp, "Africa", true ).hover, "show only the tip with \"Africa\"", "one tip" );
+                ok[ 0 ] &= eq( h.hover, "Show only the 4 tips with \"America\"", "the count's hover" );
+                ok[ 0 ] &= eq( hit( tp, "Africa", true ).hover, "Show only the tip with \"Africa\"", "one tip" );
                 ok[ 0 ] &= eq( tp.getToolTipText( new MouseEvent( tp, MouseEvent.MOUSE_MOVED, 0, 0, (int) h.bounds.getCenterX(),
                                                                   (int) h.bounds.getCenterY(), 0, false ) ),
-                               "show only the 4 tips with \"America\"", "the hover, as the panel answers it" );
+                               "Show only the 4 tips with \"America\"", "the hover, as the panel answers it" );
                 // Inverse would show the opposite: it is unticked
                 cp.setSearchInverseForTest( true );
                 tp.handleLegendClick( click( tp, h.bounds ) );
@@ -393,7 +393,7 @@ public final class ShowOnlyShortcutsTest {
                 if ( h == null ) {
                     return;
                 }
-                ok[ 0 ] &= eq( h.hover, "show only the 3 tips with \"Europe\"", "a dimmed row's count hover" );
+                ok[ 0 ] &= eq( h.hover, "Show only the 3 tips with \"Europe\"", "a dimmed row's count hover" );
                 tp.handleLegendClick( click( tp, h.bounds ) );
                 ok[ 0 ] &= eq( shown( tp ), "A/Paris/2012, A/Rome/2014, A/goose/Berlin/2013, A/isolate_31/2014",
                                "Europe: three tips state it, and the one without a region under the node that does" );

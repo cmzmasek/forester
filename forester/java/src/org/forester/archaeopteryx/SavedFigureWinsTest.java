@@ -430,13 +430,13 @@ public final class SavedFigureWinsTest {
             return _shows.equals( _widgets );
         }
 
-        /** The load's fit: a quarter of the window (ControlPanel.INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION), never the
+        /** The load's fit: a fifth of the window (ControlPanel.INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION), never the
          *  default -- asserted on a window where the two differ by more than a scrollbar can move the fit. */
         boolean domainTrackFitted() {
-            final double slack = 0.25 * SCROLLBAR_ALLOWANCE;
+            final double slack = 0.2 * SCROLLBAR_ALLOWANCE;
             return ( _viewport_width > 0 )
-                    && ( Math.abs( ( 0.25 * _viewport_width ) - AptxConstants.DOMAIN_STRUCTURE_DEFAULT_WIDTH ) > slack )
-                    && ( Math.abs( _domain_width - ( 0.25 * _viewport_width ) ) <= slack );
+                    && ( Math.abs( ( 0.2 * _viewport_width ) - AptxConstants.DOMAIN_STRUCTURE_DEFAULT_WIDTH ) > slack )
+                    && ( Math.abs( _domain_width - ( 0.2 * _viewport_width ) ) <= slack );
         }
     }
 

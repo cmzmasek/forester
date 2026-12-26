@@ -388,7 +388,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         }
     }
     private final static double DOMAIN_WIDTH_MIN = 20;
-    /** The largest share of a fixed-size export's depth axis the domain track takes (the window opens it at a quarter of
+    /** The largest share of a fixed-size export's depth axis the domain track takes (the window opens it at a fifth of
      *  its own width, ControlPanel's INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION; Christian, 2026-12-14, "cap + cut names"). */
     private final static double EXPORT_DOMAIN_TRACK_PAGE_SHARE = 0.25;   // the track width stops shrinking / growing at these
     private final static double DOMAIN_WIDTH_MAX = 2000;
@@ -6641,6 +6641,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 g.setStroke(LEADER_STROKE);
                 g.setColor(connectorColor());
                 drawLine(node.getXcoord(), node.getYcoord(), anchor.x, anchor.y, g);
+                ++_ring_leaders_drawn;
                 g.setStroke(leader_saved_stroke);
                 g.setColor(leader_saved_color);
             }
@@ -11307,7 +11308,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     /** What hovering a greyed legend row says. */
-    static final String         ONLY_IN_COLLAPSED = "only in collapsed clades";
+    static final String         ONLY_IN_COLLAPSED = "Only in collapsed clades";
     // how far a greyed row's swatch and text go towards the legend's background: an OPAQUE blend, never a translucent
     // ink (vector viewers draw translucent groups differently)
     private static final double LEGEND_GREYED_BLEND = 0.65;
@@ -11326,7 +11327,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
     }
 
     /** What hovering a legend row says whose value Show Only Matches took out of the picture. */
-    static final String         NOT_AMONG_TIPS_SHOWN = "not among the tips shown";
+    static final String         NOT_AMONG_TIPS_SHOWN = "Not among the tips shown";
 
     /** A place in a legend of the last screen paint that says something on hover, and (a count) shows only that row's
      *  tips on a click. */
@@ -14900,7 +14901,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
                 _legend_hits_recording.add(new LegendHit(
                         new Rectangle((ex + entry_w[entry]) - count_w - 2, eb - fm.getAscent(), count_w + 4, fm.getHeight()),
                         e.getKey(),
-                        "show only the " + (((grey && !out) || (n < 1)) ? "tips" : (n == 1) ? "tip"
+                        "Show only the " + (((grey && !out) || (n < 1)) ? "tips" : (n == 1) ? "tip"
                                 : (String.format(java.util.Locale.US, "%,d", n) + " tips")) + " with \"" + e.getKey() + "\"",
                         true));
             }
@@ -26447,6 +26448,12 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         return _band_names_refused;
     }
     private int _labels_drawn;          // external-tip labels the radial paint drew
+    private int _ring_leaders_drawn;    // the dotted leaders from a tip to its label on the circular ring
+
+    /** Test hook: how many leaders from a tip to the label ring the last circular paint drew. */
+    final int ringLeadersDrawnForTest() {
+        return _ring_leaders_drawn;
+    }
     private int _labels_hidden;         // ...and dropped for lying across a label already drawn
     private int _internal_labels_drawn; // the same for internal-node (clade) labels, painted after every tip
     private int _internal_labels_hidden;
@@ -26900,6 +26907,7 @@ public final class TreePanel extends JPanel implements MouseWheelListener {
         _numbers_off_branches = 0;
         _numbers_off_labels = 0;
         _labels_drawn = 0;
+        _ring_leaders_drawn = 0;
         _labels_hidden = 0;
         _internal_labels_drawn = 0;
         _internal_labels_hidden = 0;

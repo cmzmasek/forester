@@ -602,7 +602,7 @@ public final class CollapseNumbersTest {
         if ( !Arrays.asList( want ).equals( got ) ) {
             fail( ok, what + ": greyed are " + Arrays.toString( want ) + ", got " + got );
         }
-        if ( ( want.length > 0 ) && !hover.equals( Collections.singleton( "only in collapsed clades" ) ) ) {
+        if ( ( want.length > 0 ) && !hover.equals( Collections.singleton( "Only in collapsed clades" ) ) ) {
             fail( ok, what + ": hovering a greyed row says why, got " + hover );
         }
         // a row that is not greyed says nothing

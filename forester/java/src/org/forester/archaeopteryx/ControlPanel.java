@@ -1922,9 +1922,11 @@ final class ControlPanel extends JPanel implements ActionListener {
         });
     }
 
-    // On load, open the domain architectures at ~this fraction of the viewport width (the widest architecture), so
+    // On load, open the domain architectures at this fraction of the viewport width (the widest architecture), so
     // they read at a useful size out of the box instead of a fixed ~90px. The user's domain zoom (+/-) scales from here.
-    private static final double INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION = 0.25;
+    // A fifth, as Archaeopteryx.js (DOMAIN_WIDTH_VIEWPORT_FRACTION; Christian, 2026-12-25: was a quarter). The gene
+    // track keeps its quarter (GeneTrack.WIDTH_VIEWPORT_FRACTION).
+    private static final double INITIAL_DOMAIN_WIDTH_SCREEN_FRACTION = 0.2;
 
     /**
      * A freshly loaded tree with domain architectures: switch the "Domain Architectures" display on (most users never
