@@ -812,6 +812,44 @@ public final class MainFrameApplication extends MainFrame {
     }
 
     /**
+     * "Tree from Tips Shown": the tips Show Only Matches leaves in the picture, cut out of a copy of the
+     * whole tree into a new tab, named {@code <parent>_Ntips}, its description saying which search showed them. The
+     * tab it is cut from, and its filter, are left as they are. Does nothing where the control panel's button is
+     * greyed ({@link ControlPanel#tipsShownTreeRefusal}).
+     */
+    void createTreeFromTipsShown() {
+        final TreePanel tp = getCurrentTreePanel();
+        if ((tp == null) || (_mainpanel.getControlPanel().tipsShownTreeRefusal() != null)) {
+            return;
+        }
+        final Phylogeny phy = tp.getPhylogeny();
+        final Set<Long> shown = new HashSet<>();
+        for (final PhylogenyNode tip : phy.getExternalNodes()) { // (the narrowed tree: a collapsed clade's tips too)
+            shown.add(tip.getId());
+        }
+        if (shown.isEmpty()) {
+            return;
+        }
+        final String[] ask = tp.tipFilterAsk();
+        final int[] whole_tips = new int[1];
+        final Phylogeny copy = tp.readWholeTree(() -> {
+            whole_tips[0] = phy.getNumberOfExternalNodes();
+            return FilteredTree.cut(phy, shown);
+        });
+        final int parent_tab = _mainpanel.getTabbedPane().getSelectedIndex();
+        final String parent_title = (parent_tab >= 0) ? _mainpanel.getTabbedPane().getTitleAt(parent_tab) : null;
+        final String parent_display = resolveParentTreeName(phy.getName(), parent_title);
+        final int n = copy.getNumberOfExternalNodes();
+        copy.setName(FilteredTree.name(parent_display, n));
+        final String provenance = FilteredTree.description(ask, n, stripShortExtension(parent_display), whole_tips[0]);
+        final String existing_desc = copy.getDescription();
+        copy.setDescription(ForesterUtil.isEmpty(existing_desc) ? provenance : existing_desc + " " + provenance);
+        addDerivedPhylogenyInNewTab(copy);
+        showWhole();
+        getCurrentTreePanel().setEdited(true);
+    }
+
+    /**
      * Opens a tree derived from the currently displayed one (e.g. the representative-tips extraction) in a new
      * tab, having the new tab inherit the source tab's phylogram/cladogram display type. Without this the new
      * tab falls back to the global config default (see {@link ControlPanel#phylogenyAdded(Configuration)}),

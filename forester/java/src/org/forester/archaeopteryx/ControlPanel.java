@@ -2477,6 +2477,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         if (!isShowOnlyMatches() || (tree == null) || tree.isEmpty()) {
             tp.setTipFilterAsk(null);
             tp.showOnlyTips(null, false, was, after_work);
+            syncTipsShownTreeButton();
             return;
         }
         final Set<PhylogenyNode> a = tipsSpokenFor(true, tree);
@@ -2497,6 +2498,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         // (the searches alone: a node selected by hand is highlighted, and holds no tip back)
         tp.setTipFilterAsk((tips != null) ? searchStateForFigure() : null);
         tp.showOnlyTips(tips, tips != null, was, after_work);
+        syncTipsShownTreeButton();
     }
 
     /** The tips one search box speaks for; null where the box asks nothing. */
@@ -2644,7 +2646,7 @@ final class ControlPanel extends JPanel implements ActionListener {
         return s.replace("%", "%25").replace("~", "%7E");
     }
 
-    private static String figurePartBack(final String s) {
+    static String figurePartBack(final String s) {
         return s.replace("%7E", "~").replace("%25", "%");
     }
 
@@ -3536,6 +3538,52 @@ final class ControlPanel extends JPanel implements ActionListener {
         add(searchOptionsRow(_search_case_sensitive_cb, _search_inverse_cb));
         nextRowGap(CHECKBOX_GAP);
         add(_search_only_matches_cb);
+        _tips_shown_tree_button = new JButton(TIPS_SHOWN_TREE_LABEL);
+        _tips_shown_tree_button.setFocusPainted(false);
+        // (never the widest thing in the panel: the panel's width is the search boxes')
+        _tips_shown_tree_button.setPreferredSize(new Dimension(10, _tips_shown_tree_button.getPreferredSize().height));
+        _tips_shown_tree_button.setMargin(new Insets(2, 2, 2, 2));
+        _tips_shown_tree_button.addActionListener(e -> {
+            if (getMainFrame() instanceof MainFrameApplication) {
+                ((MainFrameApplication) getMainFrame()).createTreeFromTipsShown();
+            }
+        });
+        nextRowGap(CHECKBOX_GAP);
+        add(_tips_shown_tree_button);
+        syncTipsShownTreeButton();
+    }
+
+    static final String TIPS_SHOWN_TREE_LABEL = "Tree from Tips Shown";
+    static final String TIPS_SHOWN_TREE_TIP = TIPS_SHOWN_TREE_LABEL
+            + ": cut the tips shown out into a new tree, opened in a new tab (this tree is left as it is)";
+    static final String TIPS_SHOWN_TREE_IN_VIEW = TIPS_SHOWN_TREE_LABEL
+            + ": return to the whole tree first (not in a subtree view)";
+    static final String TIPS_SHOWN_TREE_NO_FILTER = TIPS_SHOWN_TREE_LABEL
+            + ": cut the tips shown out into a new tree. Tick Show Only Matches first, so that a search is holding"
+            + " tips back";
+    private JButton _tips_shown_tree_button;
+
+    /** Why "Tree from Tips Shown" does not apply to the tab in front, as the button's tooltip; null where
+     *  it does. */
+    String tipsShownTreeRefusal() {
+        final TreePanel tp = getCurrentTreePanel();
+        if ((tp == null) || !tp.isTipFilterOn()) {
+            return TIPS_SHOWN_TREE_NO_FILTER;
+        }
+        return tp.isCurrentTreeIsSubtree() ? TIPS_SHOWN_TREE_IN_VIEW : null;
+    }
+
+    /** Greys the button, with the reason as its tooltip, wherever no search holds tips back or a subtree is shown. */
+    void syncTipsShownTreeButton() {
+        if (_tips_shown_tree_button != null) {
+            final String why = tipsShownTreeRefusal();
+            _tips_shown_tree_button.setEnabled(why == null);
+            _tips_shown_tree_button.setToolTipText((why == null) ? TIPS_SHOWN_TREE_TIP : why);
+        }
+    }
+
+    JButton tipsShownTreeButtonForTest() {
+        return _tips_shown_tree_button;
     }
 
     /** A field selector (what a query is matched against) for one search box. Seeded with the static text fields;

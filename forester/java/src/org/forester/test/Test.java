@@ -1521,6 +1521,14 @@ public final class Test {
             System.out.println("failed.");
             failed++;
         }
+        System.out.print("Tree from Tips Shown (name, provenance, cut, button): ");
+        if (org.forester.archaeopteryx.FilteredTreeTest.test()) {
+            System.out.println("OK.");
+            succeeded++;
+        } else {
+            System.out.println("failed.");
+            failed++;
+        }
         System.out.print("Tooltips (every one in sentence case): ");
         if (org.forester.archaeopteryx.TooltipSentenceCaseTest.test()) {
             System.out.println("OK.");
