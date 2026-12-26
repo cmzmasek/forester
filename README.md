@@ -217,7 +217,7 @@ ant jpackage-app-image    # -> dist/Archaeopteryx.app only
 
 The version comes from `AptxConstants.java`. macOS and Windows reject a bundle
 version with a leading zero, so the bundle's is written without the leading `0.`
-(`0.11.220` → `11.218`); the app's `Info.plist` and the file names carry the real
+(`0.11.220` → `11.220`); the app's `Info.plist` and the file names carry the real
 one. The icons are in `archaeopteryx_icon_assets/`.
 
 `.github/workflows/installers.yml` builds all four installers when a **version
